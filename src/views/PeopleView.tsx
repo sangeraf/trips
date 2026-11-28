@@ -96,6 +96,7 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
       </button>
       <h1 className="text-xl font-semibold">{s.person.name}</h1>
       <StatTiles
+        paired
         tiles={[
           { label: t('stats.trips'), value: String(s.count) },
           { label: t('people.tripTime'), value: f.hours(s.minutes) },

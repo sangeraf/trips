@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { BarList } from '../components/BarList'
 import { ColumnChart } from '../components/ColumnChart'
 import { PieChart } from '../components/PieChart'
-import { Card, Field, inputCls, Section, Segmented } from '../components/ui'
+import { Card, CardRow, Field, inputCls, Section, Segmented } from '../components/ui'
 import { FLIGHT_CLASS_LABEL, type Dataset, type Flight } from '../db/types'
 import { useFormat } from '../i18n'
 import { formatDuration } from '../lib/duration'
@@ -45,9 +45,10 @@ function Small({ rows }: { rows: string[] }) {
   )
 }
 
-const Pair = ({ children, narrow }: { children: ReactNode; narrow?: boolean }) => (
-  <div className={`grid gap-2 ${narrow ? 'grid-cols-[5.5rem_minmax(0,1fr)]' : 'grid-cols-2'}`}>{children}</div>
-)
+const Pair = ({ children, narrow, merged }: { children: ReactNode; narrow?: boolean; merged?: boolean }) => {
+  const cols = narrow ? 'grid-cols-[5.5rem_minmax(0,1fr)]' : 'grid-cols-2'
+  return merged ? <CardRow className={cols}>{children}</CardRow> : <div className={`grid gap-2 ${cols}`}>{children}</div>
+}
 
 export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) => void }) {
   const { t } = useTranslation()
@@ -127,7 +128,7 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
 
       <Section title={t('fstats.totals')}>
         <div className="space-y-2">
-          <Pair>
+          <Pair merged>
             <Tile value={String(s.total.count)} label={t('fstats.flights')} />
             <PieChart
               slices={[
@@ -143,12 +144,12 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
               ['flight.flightTime', s.flightMin],
             ] as const
           ).map(([label, min]) => (
-            <Pair key={label}>
+            <Pair key={label} merged>
               <Tile value={formatDuration(min)} label={t(label)} />
               <Small rows={asUnits(min)} />
             </Pair>
           ))}
-          <Pair>
+          <Pair merged>
             <Tile value={f.km(s.total.km)} label={t('fstats.distance')} />
             <Small
               rows={[
@@ -158,7 +159,7 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
               ]}
             />
           </Pair>
-          <Pair>
+          <Pair merged>
             <PieChart title={t('fstats.classes')} slices={s.classes.map((c) => ({ label: FLIGHT_CLASS_LABEL[c.key], value: c.count }))} />
             <PieChart title={t('fstats.seatTypes')} slices={s.seatTypes.map((c) => ({ label: t(`seatType.${c.key}`), value: c.count }))} />
           </Pair>

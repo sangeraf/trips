@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react'
+import { createContext, useContext, useId, type ReactNode } from 'react'
 
 export const inputCls =
   'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100'
@@ -67,11 +67,24 @@ export function Segmented<T extends string>({
   )
 }
 
+const cardCls = 'rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800'
+const InCardRow = createContext(false)
+
+/** One white box around a row of cards; the inner cards keep their layout but lose their own frame. */
+export function CardRow({ children, className = 'grid-cols-2' }: { children: ReactNode; className?: string }) {
+  return (
+    <div className={`grid gap-2 ${cardCls} ${className}`}>
+      <InCardRow.Provider value={true}>{children}</InCardRow.Provider>
+    </div>
+  )
+}
+
 export function Card({ children, className = '', onClick }: { children: ReactNode; className?: string; onClick?: () => void }) {
+  const flat = useContext(InCardRow)
   return (
     <div
       onClick={onClick}
-      className={`rounded-xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-slate-800 ${
+      className={`p-3 ${flat ? 'rounded-xl' : cardCls} ${
         onClick ? 'cursor-pointer active:bg-slate-50 dark:active:bg-slate-700' : ''
       } ${className}`}
     >
