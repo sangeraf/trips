@@ -42,7 +42,10 @@ function NewAirport({ code, onSaved, onCancel }: { code: string; onSaved: (a: Ai
   const f = useFormat()
   const [a, setA] = useState({ code, name: '', city: '', country: '', tz: '', lat: '', lon: '' })
   const countries = useMemo(() => COUNTRY_CODES.map((c) => ({ c, name: f.country(c) })).sort((x, y) => x.name.localeCompare(y.name)), [f])
-  const num = (s: string) => (s.trim() === '' || Number.isNaN(Number(s)) ? null : Number(s))
+  const num = (s: string) => {
+    const n = Number(s.trim().replace(',', '.'))
+    return s.trim() === '' || Number.isNaN(n) ? null : n
+  }
   const ok = a.code.trim() && a.name.trim() && a.country && isValidTz(a.tz)
   const save = async () => {
     const rec = await saveCustomAirport({ code: a.code, name: a.name, city: a.city, country: a.country, tz: a.tz, lat: num(a.lat), lon: num(a.lon) })
