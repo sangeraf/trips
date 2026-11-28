@@ -195,8 +195,6 @@ const hu: Messages = {
   },
   people: {
     empty: 'Még nincs személy. Útitársat utazás rögzítésekor adhatsz hozzá.',
-    drove_one: '{{count}}× vezetett',
-    drove_other: '{{count}}× vezetett',
     driven: 'Vezetett',
     trips: 'Utazások',
     tripTime: 'Utazási idő',

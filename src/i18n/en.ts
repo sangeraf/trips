@@ -193,8 +193,6 @@ const en = {
   },
   people: {
     empty: 'No people yet. Add companions when logging a trip.',
-    drove_one: 'drove once',
-    drove_other: 'drove {{count}} times',
     driven: 'Drove',
     trips: 'Trips',
     tripTime: 'Trip time',

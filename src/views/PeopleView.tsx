@@ -10,8 +10,25 @@ import { useFormat, lineLabel } from '../i18n'
 import { airlineKey, flightRouteKey, groupBy, groupFlights, lineKey, one, PEOPLE_SORTS, peopleStats, RANKS, routeKey, sortPeople, type PeopleSortBy, type PersonStats } from '../lib/stats'
 
 
+function useModeLine() {
+  const { t } = useTranslation()
+  return (s: PersonStats) =>
+    (
+      [
+        [t('mode.long'), s.perMode.long],
+        [t('mode.city'), s.perMode.city],
+        [t('mode.car'), s.perMode.car],
+        [t('people.driven'), s.driven],
+      ] as const
+    )
+      .filter(([, n]) => n > 0)
+      .map(([label, n]) => `${label}: ${n}`)
+      .join(' · ')
+}
+
 export function PeopleView({ ds }: { ds: Dataset }) {
   const { t } = useTranslation()
+  const modeLine = useModeLine()
   const f = useFormat()
   const [openId, setOpenId] = useState<string | null>(null)
   const [sort, setSort] = useState<PeopleSortBy>('count')
@@ -28,20 +45,7 @@ export function PeopleView({ ds }: { ds: Dataset }) {
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="break-words text-lg font-semibold">{s.person.name}</div>
-              <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500">
-                <span>
-                  {t('mode.city')}: {s.perMode.city}
-                </span>
-                <span>
-                  {t('mode.car')}: {s.perMode.car}
-                </span>
-                {s.perMode.long > 0 && (
-                  <span>
-                    {t('mode.long')}: {s.perMode.long}
-                  </span>
-                )}
-                {s.driven > 0 && <span>{t('people.drove', { count: s.driven })}</span>}
-              </div>
+              {s.count > 0 && <div className="mt-0.5 text-xs text-slate-500">{modeLine(s)}</div>}
             </div>
             <div className="grid shrink-0 grid-cols-[auto_auto_auto] items-center gap-x-2 gap-y-1 text-sm tabular-nums text-slate-600 dark:text-slate-300">
               <span className="text-teal-700 dark:text-teal-400" title={t('people.trips')}>
@@ -66,6 +70,7 @@ export function PeopleView({ ds }: { ds: Dataset }) {
 
 function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: () => void }) {
   const { t } = useTranslation()
+  const modeLine = useModeLine()
   const f = useFormat()
   const [name, setName] = useState(s.person.name)
   const [rank, setRank] = useState<RankBy>('count')
@@ -104,13 +109,14 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
           { label: t('people.flightTime'), value: f.hours(s.flights.minutes) },
         ]}
       />
-      <Section title={t('stats.byMode')}>
-        <Card className="text-sm">
-          {t('mode.city')}: {s.perMode.city} · {t('mode.car')}: {s.perMode.car} · {t('mode.long')}: {s.perMode.long} · {t('people.driven')}:{' '}
-          {s.driven}
-          {s.first && <div className="mt-1 text-slate-500">{f.date(s.first)} – {f.date(s.last)}</div>}
-        </Card>
-      </Section>
+      {s.count > 0 && (
+        <Section title={t('stats.byMode')}>
+          <Card className="text-sm">
+            {modeLine(s)}
+            {s.first && <div className="mt-1 text-slate-500">{f.date(s.first)} – {f.date(s.last)}</div>}
+          </Card>
+        </Section>
+      )}
       {(top.lines.length > 0 || top.routes.length > 0 || s.flights.count > 0) && (
         <Segmented
           value={rank}
