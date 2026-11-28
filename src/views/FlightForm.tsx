@@ -37,7 +37,18 @@ const TIME_ZONES: string[] = (() => {
   }
 })()
 
-function NewAirport({ code, onSaved, onCancel }: { code: string; onSaved: (a: Airport) => void; onCancel: () => void }) {
+function NewAirport({
+  code,
+  builtIn,
+  onSaved,
+  onCancel,
+}: {
+  code: string
+  /** True when the built-in list already has this code, which a custom airport must not shadow. */
+  builtIn: (code: string) => boolean
+  onSaved: (a: Airport) => void
+  onCancel: () => void
+}) {
   const { t } = useTranslation()
   const f = useFormat()
   const [a, setA] = useState({ code, name: '', city: '', country: '', tz: '', lat: '', lon: '' })
@@ -46,7 +57,8 @@ function NewAirport({ code, onSaved, onCancel }: { code: string; onSaved: (a: Ai
     const n = Number(s.trim().replace(',', '.'))
     return s.trim() === '' || Number.isNaN(n) ? null : n
   }
-  const ok = a.code.trim() && a.name.trim() && a.country && isValidTz(a.tz)
+  const taken = builtIn(a.code)
+  const ok = a.code.trim() && !taken && a.name.trim() && a.country && isValidTz(a.tz)
   const save = async () => {
     const rec = await saveCustomAirport({ code: a.code, name: a.name, city: a.city, country: a.country, tz: a.tz, lat: num(a.lat), lon: num(a.lon) })
     onSaved({ ...rec, icao: '', custom: true })
@@ -56,7 +68,12 @@ function NewAirport({ code, onSaved, onCancel }: { code: string; onSaved: (a: Ai
       <h3 className="text-sm font-semibold">{t('flight.newAirport')}</h3>
       <div className="grid grid-cols-2 gap-2">
         <Field label={t('flight.code')}>
-          <input className={inputCls} autoCapitalize="characters" value={a.code} onChange={(e) => setA({ ...a, code: e.target.value.toUpperCase() })} />
+          <input
+            className={`${inputCls} ${taken ? '!border-red-500' : ''}`}
+            autoCapitalize="characters"
+            value={a.code}
+            onChange={(e) => setA({ ...a, code: e.target.value.toUpperCase() })}
+          />
         </Field>
         <Field label={t('flight.city')}>
           <input className={inputCls} autoCapitalize="sentences" value={a.city} onChange={(e) => setA({ ...a, city: e.target.value })} />
@@ -273,6 +290,10 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
       {adding && (
         <NewAirport
           code={adding.code}
+          builtIn={(c) => {
+            const hit = index?.get(c)
+            return !!hit && !hit.custom
+          }}
           onCancel={() => setAdding(null)}
           onSaved={(a) => {
             setD((s) => ({ ...s, [adding.side]: a.code, [`${adding.side}Country`]: a.country, [`${adding.side}Tz`]: a.tz }))
