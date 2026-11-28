@@ -418,21 +418,24 @@ export async function deleteRecord(
 export async function mergeIntoLocal(remote: Dataset, d: TripsDb = db): Promise<Dataset> {
   return d.transaction('rw', ALL_TABLES(d), async () => {
     const local = await loadAll(d)
-    const { dataset } = dedupe(mergeDatasets(local, remote))
-    const changedOnly = <T extends SyncRecord>(merged: T[], before: T[]) => {
+    const { dataset, changed } = dedupe(mergeDatasets(local, remote))
+    // Records newer than the local copy, plus relinks from the dedupe, which keep their timestamp.
+    const toWrite = <T extends SyncRecord>(merged: T[], before: T[], relinked: T[]) => {
       const prev = new Map(before.map((r) => [r.id, r]))
-      return merged.filter((r) => {
+      const out = new Map(relinked.map((r) => [r.id, r]))
+      for (const r of merged) {
         const p = prev.get(r.id)
-        return !p || p.updatedAt !== r.updatedAt || !!p.deleted !== !!r.deleted
-      })
+        if (!p || p.updatedAt !== r.updatedAt || !!p.deleted !== !!r.deleted) out.set(r.id, r)
+      }
+      return [...out.values()]
     }
     await Promise.all([
-      d.trips.bulkPut(changedOnly(dataset.trips, local.trips)),
-      d.vehicleTypes.bulkPut(changedOnly(dataset.vehicleTypes, local.vehicleTypes)),
-      d.vehicleUnits.bulkPut(changedOnly(dataset.vehicleUnits, local.vehicleUnits)),
-      d.people.bulkPut(changedOnly(dataset.people, local.people)),
-      d.flights.bulkPut(changedOnly(dataset.flights, local.flights)),
-      d.airports.bulkPut(changedOnly(dataset.airports, local.airports)),
+      d.trips.bulkPut(toWrite(dataset.trips, local.trips, changed.trips)),
+      d.vehicleTypes.bulkPut(toWrite(dataset.vehicleTypes, local.vehicleTypes, changed.vehicleTypes)),
+      d.vehicleUnits.bulkPut(toWrite(dataset.vehicleUnits, local.vehicleUnits, changed.vehicleUnits)),
+      d.people.bulkPut(toWrite(dataset.people, local.people, changed.people)),
+      d.flights.bulkPut(toWrite(dataset.flights, local.flights, changed.flights)),
+      d.airports.bulkPut(toWrite(dataset.airports, local.airports, changed.airports)),
     ])
     return dataset
   })

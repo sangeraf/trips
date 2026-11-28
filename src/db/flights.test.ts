@@ -4,7 +4,7 @@ import { flightStats, longestFlights } from '../lib/flightStats'
 import { peopleStats, vehicleStats } from '../lib/stats'
 import { TripsDb } from './db'
 import { dedupe } from './merge'
-import { emptyDraft, emptyFlightDraft, flightToDraft, loadAll, renamePerson, saveCustomAirport, saveFlight, saveTrip, type FlightDraft } from './repo'
+import { emptyDraft, emptyFlightDraft, flightToDraft, loadAll, mergeIntoLocal, renamePerson, saveCustomAirport, saveFlight, saveTrip, type FlightDraft } from './repo'
 
 let d: TripsDb
 let n = 0
@@ -74,6 +74,13 @@ describe('saveFlight', () => {
     expect(alive).toHaveLength(1)
     expect(after.flights[0].companionIds).toEqual([alive[0].id])
     expect(dedupe(after).changed.flights).toHaveLength(0)
+  })
+
+  it('stores flights relinked to an older duplicate person arriving by sync', async () => {
+    await saveFlight({ ...draft(), companions: ['Anna'] }, null, d)
+    const remoteAnna = { id: 'remote-anna', name: 'Anna', createdAt: 0, updatedAt: 0 }
+    await mergeIntoLocal({ trips: [], vehicleTypes: [], vehicleUnits: [], people: [remoteAnna], flights: [], airports: [] }, d)
+    expect((await loadAll(d)).flights[0].companionIds).toEqual(['remote-anna'])
   })
 
   it('merges custom airports by code and keeps flights in backups', async () => {
