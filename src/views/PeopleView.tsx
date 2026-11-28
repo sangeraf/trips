@@ -7,9 +7,8 @@ import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, inputCls, Sectio
 import { deleteRecord, findPersonCollision, renamePerson } from '../db/repo'
 import type { Dataset } from '../db/types'
 import { useFormat, lineLabel } from '../i18n'
-import { airlineKey, flightRouteKey, groupBy, groupFlights, lineKey, one, PEOPLE_SORTS, peopleStats, routeKey, sortPeople, type PeopleSortBy, type PersonStats } from '../lib/stats'
+import { airlineKey, flightRouteKey, groupBy, groupFlights, lineKey, one, PEOPLE_SORTS, peopleStats, RANKS, routeKey, sortPeople, type PeopleSortBy, type PersonStats } from '../lib/stats'
 
-const PERSON_RANKS = ['count', 'time'] as const satisfies readonly RankBy[]
 
 export function PeopleView({ ds }: { ds: Dataset }) {
   const { t } = useTranslation()
@@ -115,7 +114,7 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
         <Segmented
           value={rank}
           onChange={setRank}
-          options={PERSON_RANKS.map((r) => ({ value: r, label: t(`stats.rankBy.${r}`) }))}
+          options={RANKS.map((r) => ({ value: r, label: t(`stats.rankBy.${r}`) }))}
         />
       )}
       {top.lines.length > 0 && (
