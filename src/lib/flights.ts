@@ -67,7 +67,9 @@ export function resolveTimes(input: FlightInput): Resolved {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date) || Number.isNaN(Date.parse(input.date))) {
     return Object.fromEntries(FLIGHT_TIMES.map((f) => [f, null])) as Resolved
   }
-  const tz = (f: FlightTime) => (DEP_SIDE.includes(f) ? input.fromTz : input.toTz) || 'UTC'
+  // Without both zones, convert neither: plain clock arithmetic beats mixing one real zone with UTC.
+  const zoned = !!input.fromTz && !!input.toTz
+  const tz = (f: FlightTime) => (zoned ? (DEP_SIDE.includes(f) ? input.fromTz : input.toTz) : 'UTC')
   const c = Object.fromEntries(FLIGHT_TIMES.map((f) => [f, candidates(input, f, tz(f))])) as Record<FlightTime, ResolvedTime[]>
   const noon = instantOn(input.date, '12:00', tz('schedDep'), false)?.ms ?? Date.parse(`${input.date}T12:00:00Z`)
   const schedDep = nearest(c.schedDep.filter((x) => x.dayOffset === 0), noon)

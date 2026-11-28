@@ -89,6 +89,7 @@ describe('actual times', () => {
 
   it('falls back to plain clock arithmetic without time zones', () => {
     expect(flight('2026-02-01', '', '', { schedDep: '22:00', schedArr: '01:15' }).d.schedDurationMin).toBe(195)
+    expect(flight('2026-02-01', 'Europe/Budapest', '', { schedDep: '10:00', schedArr: '12:00' }).d.schedDurationMin).toBe(120)
   })
 })
 
