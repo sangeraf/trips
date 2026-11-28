@@ -10,6 +10,10 @@ export interface ResolvedTime {
   gap: boolean
   /** The clock shows this time twice (fall back); `ms` follows the chosen occurrence. */
   ambiguous: boolean
+  /** The later of the two occurrences. */
+  later?: boolean
+  /** The later occurrence offered automatically, only where time must move forward (e.g. take-off after push-back). */
+  alt?: boolean
 }
 
 export type Resolved = Record<FlightTime, ResolvedTime | null>
@@ -28,7 +32,7 @@ const HOUR = 3600000
 
 function instantOn(date: string, time: string, tz: string, later: boolean): Omit<ResolvedTime, 'dayOffset'> | null {
   const all = localToUtc(date, time, tz)
-  if (all.length === 2) return { ms: later ? all[1] : all[0], gap: false, ambiguous: true }
+  if (all.length === 2) return { ms: later ? all[1] : all[0], gap: false, ambiguous: true, later }
   if (all.length === 1) return { ms: all[0], gap: false, ambiguous: false }
   // Inside a spring-forward gap: read the time with the offset from before the change.
   const [y, mo, d] = date.split('-').map(Number)
@@ -43,16 +47,18 @@ function candidates(input: FlightInput, field: FlightTime, tz: string) {
   const time = input.times[field]
   if (parseTime(time) === null) return []
   const later = input.laterFold.includes(field)
-  return [-1, 0, 1, 2, 3]
-    .map((d) => {
-      const r = instantOn(addDays(input.date, d), time, tz, later)
-      return r && { ...r, dayOffset: d }
-    })
-    .filter((x): x is ResolvedTime => !!x)
+  return [-1, 0, 1, 2, 3].flatMap((d): ResolvedTime[] => {
+    const r = instantOn(addDays(input.date, d), time, tz, later)
+    if (!r) return []
+    const chosen = { ...r, dayOffset: d }
+    if (!r.ambiguous || later) return [chosen]
+    const [, second] = localToUtc(addDays(input.date, d), time, tz)
+    return [chosen, { ...chosen, ms: second, later: true, alt: true }]
+  })
 }
 
 const nearest = (list: ResolvedTime[], anchor: number) =>
-  list.reduce<ResolvedTime | null>((best, c) => (!best || Math.abs(c.ms - anchor) < Math.abs(best.ms - anchor) ? c : best), null)
+  list.filter((c) => !c.alt).reduce<ResolvedTime | null>((best, c) => (!best || Math.abs(c.ms - anchor) < Math.abs(best.ms - anchor) ? c : best), null)
 
 /** The first candidate strictly after `after` (or at it when `allowEqual`). */
 const firstAfter = (list: ResolvedTime[], after: number, allowEqual = false) =>

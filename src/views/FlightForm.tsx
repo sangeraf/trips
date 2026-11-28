@@ -179,7 +179,7 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
     const r = resolved[k]
     const tz = (DEP_SIDE.includes(k) ? full.fromTz : full.toTz) || ''
     const both = r?.ambiguous && tz ? localToUtc(addDays(d.date, r.dayOffset), d.times[k], tz) : []
-    const later = d.laterFold.includes(k)
+    const later = !!r?.later
     return (
       <Field label={t(`flight.${k}`)}>
         <TimeInput value={d.times[k]} onChange={(v) => setTime(k, v)} />

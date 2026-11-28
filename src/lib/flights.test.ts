@@ -46,6 +46,10 @@ describe('time zones', () => {
     const late = flight('2026-10-25', 'Europe/Budapest', 'Europe/London', { schedDep: '02:30', schedArr: '04:00' }, { laterFold: ['schedDep'] })
     expect(early.r.schedDep?.ambiguous).toBe(true)
     expect(early.d.schedDurationMin! - late.d.schedDurationMin!).toBe(60)
+    // Push-back in the first 02:50, take-off at the repeated 02:10 an hour of real time later.
+    const taxi = flight('2026-10-25', 'Europe/Budapest', 'Europe/London', { schedDep: '02:30', pushback: '02:50', takeoff: '02:10' })
+    expect(taxi.d.taxiOutMin).toBe(20)
+    expect(taxi.r.takeoff?.later).toBe(true)
   })
 
   it('formats offsets', () => {
