@@ -1,22 +1,13 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BarList, StatTiles, type RankBy } from '../components/BarList'
+import { ColumnChart, type Bar } from '../components/ColumnChart'
 import { Card, Field, inputCls, Section, Segmented } from '../components/ui'
 import { hasBodyType, type Dataset, type Mode } from '../db/types'
 import { bodyTypeLabel, carriageLabel, lineLabel, seatColorLabel, subtypeLabel, useFormat } from '../i18n'
 import { avgMin, byMonth, byWeekday, delayStats, ON_TIME_MIN, filterTrips, groupBy, lineKey, one, placeKeys, rankValue, routeKey, STATS_RANKS, subtypeOf, summarize, type Agg } from '../lib/stats'
-import { normalize, todayIso } from '../lib/text'
-
-type Preset = 'all' | 'year' | 'month' | 'd30' | 'custom'
-
-function presetRange(p: Preset): { from: string; to: string } {
-  const now = new Date()
-  const today = todayIso(now)
-  if (p === 'year') return { from: `${now.getFullYear()}-01-01`, to: today }
-  if (p === 'month') return { from: today.slice(0, 8) + '01', to: today }
-  if (p === 'd30') return { from: todayIso(new Date(now.getTime() - 29 * 86400000)), to: today }
-  return { from: '', to: '' }
-}
+import { presetRange, type Preset } from '../lib/range'
+import { normalize } from '../lib/text'
 
 export function StatsView({ ds }: { ds: Dataset }) {
   const { t } = useTranslation()
@@ -94,23 +85,7 @@ export function StatsView({ ds }: { ds: Dataset }) {
             ? '—'
             : f.avg(avgMin(m)!)
   const multiYear = new Set(s.months.map((m) => m.key.slice(0, 4))).size > 1
-  const chart = (bars: { agg: Agg; label: string; sub?: string }[]) => {
-    const max = Math.max(1, ...bars.map((b) => rankValue(b.agg, rank)))
-    return (
-      <Card>
-        <div className="flex h-40 items-end gap-1 overflow-x-auto">
-          {bars.map(({ agg, label, sub }) => (
-            <div key={agg.key} className="flex min-w-[2.5rem] flex-1 flex-col items-center justify-end gap-1" title={f.agg(agg, true)}>
-              <span className="whitespace-nowrap text-[10px] text-slate-500">{monthValue(agg)}</span>
-              <div className="w-full rounded-t bg-teal-600" style={{ height: `${(rankValue(agg, rank) / max) * 100}px` }} />
-              <span className="text-[10px] text-slate-500">{label}</span>
-              {sub !== undefined && <span className="h-3 text-[10px] leading-3 text-slate-400">{sub}</span>}
-            </div>
-          ))}
-        </div>
-      </Card>
-    )
-  }
+  const chart = (bars: Bar[]) => <ColumnChart bars={bars} value={(a) => rankValue(a, rank)} format={monthValue} />
   const ranked = (title: string, items: Agg[], opts: { showKm?: boolean; limit?: number; hideEmpty?: boolean } = {}) =>
     opts.hideEmpty && !items.length ? null : (
       <Section title={title}>

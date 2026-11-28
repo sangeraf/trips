@@ -5,7 +5,7 @@ import { mergeIntoLocal } from '../db/repo'
 import type { Dataset } from '../db/types'
 import { useFormat } from '../i18n'
 import { syncNow, useSyncState } from '../lib/autosync'
-import { exportCsv, exportJson, parseBackup, saveFile } from '../lib/backup'
+import { exportCsv, exportFlightsCsv, exportJson, parseBackup, saveFile } from '../lib/backup'
 import { repoInfo } from '../lib/github'
 import { todayIso } from '../lib/text'
 import { isConfigured, TEXT_SIZE_PX, useSettings, type Lang, type TextSize } from '../store/settings'
@@ -127,6 +127,9 @@ export function SettingsView({ ds }: { ds: Dataset }) {
           </button>
           <button className={btnGhostCls} onClick={() => saveFile(`trips-${todayIso()}.csv`, exportCsv(ds), 'text/csv')}>
             {t('settings.exportCsv')}
+          </button>
+          <button className={btnGhostCls} onClick={() => saveFile(`flights-${todayIso()}.csv`, exportFlightsCsv(ds), 'text/csv')}>
+            {t('settings.exportFlightsCsv')}
           </button>
           <button className={btnGhostCls} onClick={() => fileRef.current?.click()}>
             {t('settings.importJson')}

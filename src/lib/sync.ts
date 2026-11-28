@@ -1,5 +1,5 @@
 import { mergeIntoLocal } from '../db/repo'
-import type { Dataset, SyncRecord, Trip } from '../db/types'
+import type { Dataset, Flight, SyncRecord, Trip } from '../db/types'
 import { ConflictError, getFile, listDir, putFile, repoInfo, type GhConfig } from './github'
 
 const FORMAT = 1
@@ -18,6 +18,15 @@ export function stableStringify(v: unknown): string {
 
 const byId = <T extends SyncRecord>(xs: T[]) => [...xs].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 
+function byYear<T extends Trip | Flight>(list: T[]): Map<string, T[]> {
+  const years = new Map<string, T[]>()
+  for (const t of list) {
+    const y = /^\d{4}/.exec(t.date)?.[0] ?? 'undated'
+    years.set(y, [...(years.get(y) ?? []), t])
+  }
+  return years
+}
+
 export function serialize(ds: Dataset): Map<string, string> {
   const files = new Map<string, string>()
   files.set('people.json', stableStringify({ format: FORMAT, people: byId(ds.people) }))
@@ -25,24 +34,23 @@ export function serialize(ds: Dataset): Map<string, string> {
     'vehicles.json',
     stableStringify({ format: FORMAT, vehicleTypes: byId(ds.vehicleTypes), vehicleUnits: byId(ds.vehicleUnits) }),
   )
-  const years = new Map<string, Trip[]>()
-  for (const t of ds.trips) {
-    const y = /^\d{4}/.exec(t.date)?.[0] ?? 'undated'
-    years.set(y, [...(years.get(y) ?? []), t])
-  }
-  for (const [y, trips] of years) files.set(`trips/${y}.json`, stableStringify({ format: FORMAT, trips: byId(trips) }))
+  if (ds.airports.length) files.set('airports.json', stableStringify({ format: FORMAT, airports: byId(ds.airports) }))
+  for (const [y, trips] of byYear(ds.trips)) files.set(`trips/${y}.json`, stableStringify({ format: FORMAT, trips: byId(trips) }))
+  for (const [y, flights] of byYear(ds.flights)) files.set(`flights/${y}.json`, stableStringify({ format: FORMAT, flights: byId(flights) }))
   return files
 }
 
 export function parse(files: Map<string, string>): Dataset {
-  const ds: Dataset = { trips: [], vehicleTypes: [], vehicleUnits: [], people: [] }
+  const ds: Dataset = { trips: [], vehicleTypes: [], vehicleUnits: [], people: [], flights: [], airports: [] }
   for (const [path, text] of files) {
     const j = JSON.parse(text) as Partial<Dataset>
     if (path === 'people.json') ds.people.push(...(j.people ?? []))
     else if (path === 'vehicles.json') {
       ds.vehicleTypes.push(...(j.vehicleTypes ?? []))
       ds.vehicleUnits.push(...(j.vehicleUnits ?? []))
-    } else ds.trips.push(...(j.trips ?? []))
+    } else if (path === 'airports.json') ds.airports.push(...(j.airports ?? []))
+    else if (path.startsWith('flights/')) ds.flights.push(...(j.flights ?? []))
+    else ds.trips.push(...(j.trips ?? []))
   }
   return ds
 }
@@ -56,7 +64,14 @@ export interface SyncResult {
 export async function syncWithGitHub(cfg: GhConfig, deviceName = 'device'): Promise<SyncResult> {
   if (!(await repoInfo(cfg)).private) throw new Error(`${cfg.owner}/${cfg.repo} is public; trips are only synced to a private repository`)
   for (let attempt = 0; ; attempt++) {
-    const paths = ['people.json', 'vehicles.json', ...(await listDir(cfg, 'trips')).map((n) => `trips/${n}`)]
+    const [tripFiles, flightFiles] = await Promise.all([listDir(cfg, 'trips'), listDir(cfg, 'flights')])
+    const paths = [
+      'people.json',
+      'vehicles.json',
+      'airports.json',
+      ...tripFiles.map((n) => `trips/${n}`),
+      ...flightFiles.map((n) => `flights/${n}`),
+    ]
     const remote = new Map<string, { sha: string; text: string }>()
     await Promise.all(
       paths.map(async (p) => {

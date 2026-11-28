@@ -2,12 +2,14 @@ import { App as CapApp } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { emptyDraft, tripToDraft, type TripDraft } from './db/repo'
+import { emptyDraft, emptyFlightDraft, flightToDraft, tripToDraft, type FlightDraft, type TripDraft } from './db/repo'
 import type { Mode } from './db/types'
 import { startAutoSync, useSyncState } from './lib/autosync'
 import { todayIso } from './lib/text'
 import { useDataset } from './lib/useData'
 import { isConfigured, TEXT_SIZE_PX, useSettings } from './store/settings'
+import { FlightForm } from './views/FlightForm'
+import { FlightsView, type FlightsPage } from './views/FlightsView'
 import { PeopleView } from './views/PeopleView'
 import { SettingsView } from './views/SettingsView'
 import { StatsView } from './views/StatsView'
@@ -15,8 +17,8 @@ import { TripForm } from './views/TripForm'
 import { TripList } from './views/TripList'
 import { VehiclesView } from './views/VehiclesView'
 
-type Tab = 'trips' | 'stats' | 'vehicles' | 'people' | 'settings'
-const TABS: Tab[] = ['trips', 'stats', 'vehicles', 'people', 'settings']
+type Tab = 'trips' | 'flights' | 'stats' | 'vehicles' | 'people' | 'settings'
+const TABS: Tab[] = ['trips', 'stats', 'flights', 'vehicles', 'people', 'settings']
 
 function SyncDot() {
   const running = useSyncState((s) => s.running)
@@ -31,16 +33,18 @@ export default function App() {
   const ds = useDataset()
   const [tab, setTab] = useState<Tab>('trips')
   const [draft, setDraft] = useState<TripDraft | null>(null)
+  const [flightDraft, setFlightDraft] = useState<FlightDraft | null>(null)
+  const [flightsPage, setFlightsPage] = useState<FlightsPage>('list')
   const [chooser, setChooser] = useState(false)
   const [formKey, setFormKey] = useState(0)
   const textSize = useSettings((s) => s.textSize)
   useEffect(() => {
     document.documentElement.style.fontSize = `${TEXT_SIZE_PX[textSize]}px`
   }, [textSize])
-  const state = useRef({ tab, draft, chooser })
+  const state = useRef({ tab, draft, chooser, flightDraft })
   useEffect(() => {
-    state.current = { tab, draft, chooser }
-  }, [tab, draft, chooser])
+    state.current = { tab, draft, chooser, flightDraft }
+  }, [tab, draft, chooser, flightDraft])
 
   useEffect(() => startAutoSync(), [])
 
@@ -49,6 +53,7 @@ export default function App() {
     const sub = CapApp.addListener('backButton', () => {
       const s = state.current
       if (s.draft) setDraft(null)
+      else if (s.flightDraft) setFlightDraft(null)
       else if (s.chooser) setChooser(false)
       else if (s.tab !== 'trips') setTab('trips')
       else void CapApp.exitApp()
@@ -63,10 +68,22 @@ export default function App() {
     window.scrollTo(0, 0)
   }
 
+  const openFlight = (d: FlightDraft) => {
+    setFormKey((k) => k + 1)
+    setFlightDraft(d)
+    window.scrollTo(0, 0)
+  }
+  const editing = !!draft || !!flightDraft
+  const title = draft
+    ? t(draft.id ? 'app.editTrip' : 'app.newTrip')
+    : flightDraft
+      ? t(flightDraft.id ? 'app.editFlight' : 'app.newFlightTitle')
+      : t(`nav.${tab}`)
+
   return (
     <div className="mx-auto min-h-screen max-w-2xl">
       <header className="sticky top-0 z-20 flex items-center justify-between bg-teal-700 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white shadow">
-        <span className="text-lg font-semibold">{draft ? t(draft.id ? 'app.editTrip' : 'app.newTrip') : t(`nav.${tab}`)}</span>
+        <span className="text-lg font-semibold">{title}</span>
         <SyncDot />
       </header>
 
@@ -82,6 +99,22 @@ export default function App() {
               setDraft({ ...d, id: undefined, createdAt: undefined, date: todayIso() })
               window.scrollTo(0, 0)
             }}
+          />
+        ) : flightDraft ? (
+          <FlightForm
+            key={formKey}
+            initial={flightDraft}
+            ds={ds}
+            onClose={() => setFlightDraft(null)}
+            onCopy={(d) => openFlight({ ...d, id: undefined, createdAt: undefined, date: todayIso() })}
+          />
+        ) : tab === 'flights' ? (
+          <FlightsView
+            ds={ds}
+            page={flightsPage}
+            onPage={setFlightsPage}
+            onOpen={(f) => openFlight(flightToDraft(f, ds))}
+            onNew={() => openFlight(emptyFlightDraft())}
           />
         ) : tab === 'trips' ? (
           <TripList
@@ -103,7 +136,7 @@ export default function App() {
         )}
       </main>
 
-      {!draft && tab === 'trips' && (
+      {!editing && tab === 'trips' && (
         <div className="fixed bottom-20 right-4 z-30 flex flex-col items-end gap-2 pb-[env(safe-area-inset-bottom)] sm:right-[max(1rem,calc(50%-20rem))]">
           {chooser && (
             <>
@@ -128,7 +161,7 @@ export default function App() {
         </div>
       )}
 
-      {!draft && (
+      {!editing && (
         <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] dark:border-slate-700 dark:bg-slate-800">
           <div className="mx-auto flex max-w-2xl">
             {TABS.map((x) => (
@@ -138,7 +171,7 @@ export default function App() {
                   setTab(x)
                   setChooser(false)
                 }}
-                className={`flex-1 py-3 text-xs font-medium ${tab === x ? 'text-teal-700 dark:text-teal-400' : 'text-slate-500'}`}
+                className={`min-w-0 flex-1 px-0.5 py-3 text-[0.7rem] font-medium leading-tight [hyphens:auto] ${tab === x ? 'text-teal-700 dark:text-teal-400' : 'text-slate-500'}`}
               >
                 {t(`nav.${x}`)}
               </button>

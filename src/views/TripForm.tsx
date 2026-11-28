@@ -1,36 +1,23 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Autocomplete } from '../components/Autocomplete'
 import { PeopleSelect } from '../components/PeopleSelect'
 import { TimeInput } from '../components/TimeInput'
 import { btnCls, btnDangerCls, btnGhostCls, Field, inputCls, Segmented } from '../components/ui'
 import { alive, deleteTrip, saveTrip, type TripDraft } from '../db/repo'
-import { BUS_BODY_TYPES, CAR_TYPES, HEV_CARRIAGES, LONG_TYPES, SEAT_COLORS, hasBodyType, CITY_TYPES, plateKind, vehicleSubtype, type Dataset } from '../db/types'
+import { CAR_TYPES, HEV_CARRIAGES, LONG_TYPES, SEAT_COLORS, hasBodyType, CITY_TYPES, plateKind, vehicleSubtype, type Dataset } from '../db/types'
 import { bodyTypeFromText, bodyTypeLabel, carriageFromText, seatColorFromText, seatColorLabel, useFormat } from '../i18n'
 import { calcDelay, calcDuration, formatDuration, parseDuration, parseTime } from '../lib/duration'
 import { peopleStats } from '../lib/stats'
-import { cityOptions, companyOptions, lineOptions, longOptions, placeOptions, type Option } from '../lib/suggest'
-import { normalize } from '../lib/text'
+import { cityOptions, companyOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
+import { useNoAutofocus } from '../lib/useNoAutofocus'
+import { mergeOptions, unitUsage, vehicleOptions } from '../lib/vehicleOptions'
 
 interface Props {
   initial: TripDraft
   ds: Dataset
   onClose: () => void
   onCopy: (d: TripDraft) => void
-}
-
-type VehicleData = { manufacturer: string; model: string; bodyType: string }
-
-function mergeOptions(entries: { value: string; count: number; label?: string; data?: VehicleData }[]) {
-  const m = new Map<string, Option<VehicleData>>()
-  for (const e of entries) {
-    if (!e.value) continue
-    const k = `${normalize(e.value)}|${e.label ?? ''}`
-    const cur = m.get(k)
-    if (cur) cur.count += e.count
-    else m.set(k, { ...e })
-  }
-  return [...m.values()]
 }
 
 export function TripForm({ initial, ds, onClose, onCopy }: Props) {
@@ -45,26 +32,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const [saving, setSaving] = useState(false)
   const set = <K extends keyof TripDraft>(k: K, v: TripDraft[K]) => setD((s) => ({ ...s, [k]: v }))
 
-  // Opening the form must not pop up the keyboard: drop any focus the WebView gives a field without a tap.
-  useEffect(() => {
-    ;(document.activeElement as HTMLElement | null)?.blur()
-    let tapped = false
-    const onDown = () => (tapped = true)
-    const onFocus = (e: FocusEvent) => {
-      if (!tapped) (e.target as HTMLElement).blur()
-    }
-    document.addEventListener('pointerdown', onDown, true)
-    document.addEventListener('focusin', onFocus, true)
-    const stop = setTimeout(() => {
-      document.removeEventListener('pointerdown', onDown, true)
-      document.removeEventListener('focusin', onFocus, true)
-    }, 800)
-    return () => {
-      clearTimeout(stop)
-      document.removeEventListener('pointerdown', onDown, true)
-      document.removeEventListener('focusin', onFocus, true)
-    }
-  }, [])
+  useNoAutofocus()
 
   const trips = ds.trips
   const computed = calcDuration(d.departureTime, d.arrivalTime)
@@ -86,42 +54,14 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const lines = useMemo(() => lineOptions(trips, d.city, d.transitType), [trips, d.city, d.transitType])
   const companies = useMemo(() => companyOptions(trips, d.city), [trips, d.city])
   const people = useMemo(
-    () => peopleStats(trips, ds.people).map((p) => ({ value: p.person.name, count: p.count })),
-    [trips, ds.people],
+    () => peopleStats(trips, ds.people, ds.flights).map((p) => ({ value: p.person.name, count: p.count })),
+    [trips, ds.people, ds.flights],
   )
 
-  const vehicle = useMemo(() => {
-    const unitUse = new Map<string, number>()
-    for (const tr of trips) if (!tr.deleted && tr.vehicleUnitId) unitUse.set(tr.vehicleUnitId, (unitUse.get(tr.vehicleUnitId) ?? 0) + 1)
-    const types = ds.vehicleTypes.filter((vt) => alive(vt) && vt.mode === d.mode && vt.subtype === subtype)
-    const units = ds.vehicleUnits.filter((u) => alive(u))
-    const typeUse = (id: string) => units.filter((u) => u.vehicleTypeId === id).reduce((n, u) => n + (unitUse.get(u.id) ?? 0), 0)
-    const mf = normalize(d.manufacturer)
-    const md = normalize(d.model)
-    const matching = types.filter((vt) => (!mf || normalize(vt.manufacturer) === mf) && (!md || normalize(vt.model) === md))
-    return {
-      manufacturers: mergeOptions(types.map((vt) => ({ value: vt.manufacturer, count: typeUse(vt.id) }))),
-      models: mergeOptions(
-        types.filter((vt) => !mf || normalize(vt.manufacturer) === mf).map((vt) => ({ value: vt.model, count: typeUse(vt.id) })),
-      ),
-      licences: mergeOptions(
-        (matching.length ? matching : types).flatMap((vt) =>
-          units
-            .filter((u) => u.vehicleTypeId === vt.id && u.licence)
-            .map((u) => ({
-              value: u.licence,
-              label: `${vt.manufacturer} ${vt.model}`.trim(),
-              count: unitUse.get(u.id) ?? 0,
-              data: { manufacturer: vt.manufacturer, model: vt.model, bodyType: vt.bodyType },
-            })),
-        ),
-      ),
-      bodyTypes: mergeOptions([
-        ...BUS_BODY_TYPES.map((k) => ({ value: bodyTypeLabel(k), count: 0 })),
-        ...types.filter((vt) => vt.bodyType).map((vt) => ({ value: bodyTypeLabel(vt.bodyType), count: typeUse(vt.id) })),
-      ]),
-    }
-  }, [trips, ds.vehicleTypes, ds.vehicleUnits, d.mode, subtype, d.manufacturer, d.model])
+  const vehicle = useMemo(
+    () => vehicleOptions(unitUsage(trips), ds.vehicleTypes, ds.vehicleUnits, d.mode, subtype, d.manufacturer, d.model),
+    [trips, ds.vehicleTypes, ds.vehicleUnits, d.mode, subtype, d.manufacturer, d.model],
+  )
 
   const onDuration = (text: string) => {
     setDurationText(text)

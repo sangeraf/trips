@@ -1,4 +1,5 @@
-import type { Dataset, Mode, Person, Trip, VehicleType, VehicleUnit } from '../db/types'
+import type { Dataset, Flight, Mode, Person, Trip, VehicleType, VehicleUnit } from '../db/types'
+import { flightElapsed, routeOf } from './flights'
 import i18n from 'i18next'
 import { normalize } from './text'
 
@@ -26,20 +27,43 @@ export interface Agg {
   last: string
 }
 
-const emptyAgg = (key: string, label: string): Agg => ({ key, label, count: 0, minutes: 0, timed: 0, km: 0, first: '', last: '' })
+export const emptyAgg = (key: string, label: string): Agg => ({ key, label, count: 0, minutes: 0, timed: 0, km: 0, first: '', last: '' })
 
 /** Time spent: the actual duration of a long-distance trip when known, otherwise the (scheduled) duration. */
 export const elapsedMin = (t: Trip) => (t.mode === 'long' ? (t.actualDurationMin ?? t.durationMin) : t.durationMin)
 
-function add(a: Agg, t: Trip) {
-  const min = elapsedMin(t)
+/** Adds one trip or flight given its date, elapsed minutes and distance. */
+export function addRaw(a: Agg, date: string, min: number | null, km: number) {
   a.count++
   a.minutes += min ?? 0
   if (min != null) a.timed++
-  a.km += t.mode === 'city' ? 0 : (t.distanceKm ?? 0)
-  if (!a.first || t.date < a.first) a.first = t.date
-  if (!a.last || t.date > a.last) a.last = t.date
+  a.km += km
+  if (!a.first || date < a.first) a.first = date
+  if (!a.last || date > a.last) a.last = date
 }
+
+function add(a: Agg, t: Trip) {
+  addRaw(a, t.date, elapsedMin(t), t.mode === 'city' ? 0 : (t.distanceKm ?? 0))
+}
+
+export const addFlight = (a: Agg, f: Flight) => addRaw(a, f.date, flightElapsed(f), f.distanceKm ?? 0)
+
+/** Aggregates flights by zero or more keys each, sorted by count. */
+export function groupFlights(flights: Flight[], keys: (f: Flight) => { key: string; label: string }[] | null): Agg[] {
+  const m = new Map<string, Agg>()
+  for (const f of flights) {
+    for (const k of keys(f) ?? []) {
+      if (!k.key) continue
+      const a = m.get(k.key) ?? emptyAgg(k.key, k.label)
+      addFlight(a, f)
+      m.set(k.key, a)
+    }
+  }
+  return [...m.values()].sort((a, b) => b.count - a.count || b.minutes - a.minutes || a.label.localeCompare(b.label))
+}
+
+export const flightRouteKey = (f: Flight) => (f.from || f.to ? one(routeOf(f)) : null)
+export const airlineKey = (f: Flight) => (f.airline ? one(normalize(f.airline), f.airline) : null)
 
 export function summarize(trips: Trip[]): Agg {
   const a = emptyAgg('all', '')
@@ -137,13 +161,28 @@ export interface PersonStats extends Agg {
   person: Person
   perMode: Record<Mode, number>
   driven: number
+  /** Flights are counted separately and never added to the trip totals. */
+  flights: Agg
 }
 
-export function peopleStats(trips: Trip[], people: Person[]): PersonStats[] {
+export function peopleStats(trips: Trip[], people: Person[], flights: Flight[] = []): PersonStats[] {
   const byId = new Map<string, PersonStats>()
   for (const p of people) {
     if (p.deleted) continue
-    byId.set(p.id, { ...emptyAgg(p.id, p.name), person: p, perMode: { car: 0, city: 0, long: 0 }, driven: 0 })
+    byId.set(p.id, {
+      ...emptyAgg(p.id, p.name),
+      person: p,
+      perMode: { car: 0, city: 0, long: 0 },
+      driven: 0,
+      flights: emptyAgg(p.id, p.name),
+    })
+  }
+  for (const f of flights) {
+    if (f.deleted) continue
+    for (const id of new Set(f.companionIds)) {
+      const s = byId.get(id)
+      if (s) addFlight(s.flights, f)
+    }
   }
   for (const t of trips) {
     if (t.deleted) continue
@@ -166,6 +205,9 @@ export interface UnitStats extends Agg {
   /** HÉV only, labels are the stored values. */
   carriages: Agg[]
   seatColors: Agg[]
+  /** Aircraft only. */
+  airlines: Agg[]
+  routes: Agg[]
 }
 
 export interface TypeStats extends Agg {
@@ -174,15 +216,24 @@ export interface TypeStats extends Agg {
   lines: Agg[]
 }
 
-export function vehicleStats(ds: Pick<Dataset, 'trips' | 'vehicleTypes' | 'vehicleUnits'>): TypeStats[] {
-  const trips = ds.trips.filter((t) => !t.deleted)
-  const byUnit = new Map<string, Trip[]>()
-  for (const t of trips) {
-    if (!t.vehicleUnitId) continue
-    const list = byUnit.get(t.vehicleUnitId) ?? []
-    list.push(t)
-    byUnit.set(t.vehicleUnitId, list)
+function byUnitId<T extends { vehicleUnitId: string | null; deleted?: boolean }>(list: T[]): Map<string, T[]> {
+  const m = new Map<string, T[]>()
+  for (const t of list) {
+    if (t.deleted || !t.vehicleUnitId) continue
+    m.set(t.vehicleUnitId, [...(m.get(t.vehicleUnitId) ?? []), t])
   }
+  return m
+}
+
+function flightSummary(list: Flight[]): Agg {
+  const a = emptyAgg('all', '')
+  for (const f of list) addFlight(a, f)
+  return a
+}
+
+export function vehicleStats(ds: Pick<Dataset, 'trips' | 'vehicleTypes' | 'vehicleUnits'> & { flights?: Flight[] }): TypeStats[] {
+  const byUnit = byUnitId(ds.trips)
+  const flightsByUnit = byUnitId(ds.flights ?? [])
   return ds.vehicleTypes
     .filter((t) => !t.deleted)
     .map((type) => {
@@ -190,16 +241,30 @@ export function vehicleStats(ds: Pick<Dataset, 'trips' | 'vehicleTypes' | 'vehic
         .filter((u) => !u.deleted && u.vehicleTypeId === type.id)
         .map((unit) => {
           const list = byUnit.get(unit.id) ?? []
+          const flights = flightsByUnit.get(unit.id) ?? []
           return {
-            ...summarize(list),
+            ...(type.mode === 'air' ? flightSummary(flights) : summarize(list)),
             key: unit.id,
             label: unit.licence,
             unit,
             carriages: groupBy(list, (t) => (t.mode === 'city' && t.carriage ? one(normalize(t.carriage), t.carriage) : null)),
             seatColors: groupBy(list, (t) => (t.mode === 'city' && t.seatColor ? one(normalize(t.seatColor), t.seatColor) : null)),
+            airlines: groupFlights(flights, airlineKey),
+            routes: groupFlights(flights, flightRouteKey),
           }
         })
         .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+      if (type.mode === 'air') {
+        const flights = units.flatMap((u) => flightsByUnit.get(u.unit.id) ?? [])
+        return {
+          ...flightSummary(flights),
+          key: type.id,
+          label: `${type.manufacturer} ${type.model}`.trim(),
+          type,
+          units,
+          lines: groupFlights(flights, flightRouteKey),
+        }
+      }
       const typeTrips = units.flatMap((u) => byUnit.get(u.unit.id) ?? [])
       return {
         ...summarize(typeTrips),
@@ -226,6 +291,15 @@ export const STATS_RANKS = [...RANKS, 'distance'] as const
 export type RankBy = (typeof STATS_RANKS)[number]
 export const SORTS = ['abc', ...RANKS] as const
 export type SortBy = (typeof SORTS)[number]
+/** People can also be sorted by their separate flight totals. */
+export const PEOPLE_SORTS = [...SORTS, 'flightCount', 'flightTime'] as const
+export type PeopleSortBy = (typeof PEOPLE_SORTS)[number]
+
+export function sortPeople(list: PersonStats[], by: PeopleSortBy): PersonStats[] {
+  if (by === 'flightCount') return [...list].sort((a, b) => b.flights.count - a.flights.count || b.flights.minutes - a.flights.minutes)
+  if (by === 'flightTime') return [...list].sort((a, b) => b.flights.minutes - a.flights.minutes || b.flights.count - a.flights.count)
+  return sortAgg(list, by)
+}
 
 /** A–Z ascending (unnamed last), count / time descending, or average either way (no average last). */
 export function sortAgg<T extends Agg>(list: T[], by: SortBy | 'distance'): T[] {

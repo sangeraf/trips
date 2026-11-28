@@ -134,6 +134,8 @@ describe('sync merge', () => {
       vehicleTypes: [],
       vehicleUnits: [],
       people: [{ id: 'remote-anna', name: 'Anna', createdAt: 0, updatedAt: 0 }],
+      flights: [],
+      airports: [],
     }
     await mergeIntoLocal(remote, d)
     const ds = await loadAll(d)

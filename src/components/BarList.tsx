@@ -34,9 +34,9 @@ export function BarList({
     <Card className="space-y-2">
       {top.map((a) => (
         <div key={a.key} onClick={onClick && (() => onClick(a))} className={onClick ? 'cursor-pointer' : ''}>
-          <div className="flex items-baseline justify-between gap-2 text-sm">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
             <span className="min-w-0 break-words font-medium">{a.label || '—'}</span>
-            <span className="shrink-0 text-slate-500">
+            <span className="ml-auto shrink-0 text-slate-500">
               {countOnly ? `${a.count}×` : f.agg(a, showKm || rank === 'distance')}
             </span>
           </div>

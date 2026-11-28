@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../db/db'
-import { emptyDraft, loadAll, saveTrip } from '../db/repo'
+import { emptyDraft, emptyFlightDraft, loadAll, saveFlight, saveTrip } from '../db/repo'
 import { fromBase64, toBase64 } from './github'
 import { syncWithGitHub } from './sync'
 
@@ -53,6 +53,20 @@ describe('syncWithGitHub', () => {
     await syncWithGitHub(cfg)
     const trip = (await loadAll()).trips.find((t) => t.date === '2026-03-01')!
     expect(trip.mode === 'city' && trip.line).toBe('6')
+  })
+
+  it('syncs flights in their own yearly files', async () => {
+    const gh = fakeGitHub()
+    vi.stubGlobal('fetch', gh.fetchMock)
+    await saveFlight({ ...emptyFlightDraft(), date: '2026-05-01', from: 'BUD', to: 'LTN', companions: ['Anna'] }, 1450)
+    await syncWithGitHub(cfg)
+    expect([...gh.files.keys()].sort()).toEqual(['flights/2026.json', 'people.json', 'vehicles.json'])
+    const remote = JSON.parse(gh.files.get('flights/2026.json')!.text)
+    remote.flights[0].airline = 'Wizz Air'
+    remote.flights[0].updatedAt += 10_000
+    gh.files.set('flights/2026.json', { sha: 'other', text: JSON.stringify(remote) })
+    await syncWithGitHub(cfg)
+    expect((await loadAll()).flights[0].airline).toBe('Wizz Air')
   })
 
   it('retries when another device pushed in between', async () => {

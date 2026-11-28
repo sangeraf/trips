@@ -1,0 +1,2 @@
+- `airports.json`: airports with an IATA code from [mwgg/Airports](https://github.com/mwgg/Airports) (MIT licence, © 2014 mwgg), as `[iata, icao, name, city, country, lat, lon, tz]`. Kosovo's `KS` is stored as `XK`.
+- `continents.ts`: country → continent from [OurAirports](https://ourairports.com/data/) (public domain).
