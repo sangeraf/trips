@@ -45,10 +45,10 @@ export default function App() {
   useEffect(() => {
     document.documentElement.style.fontSize = `${TEXT_SIZE_PX[textSize]}px`
   }, [textSize])
-  const state = useRef({ tab, draft, chooser, flightDraft })
+  const state = useRef({ tab, draft, chooser, flightDraft, tripsPage, flightsPage })
   useEffect(() => {
-    state.current = { tab, draft, chooser, flightDraft }
-  }, [tab, draft, chooser, flightDraft])
+    state.current = { tab, draft, chooser, flightDraft, tripsPage, flightsPage }
+  }, [tab, draft, chooser, flightDraft, tripsPage, flightsPage])
 
   useEffect(() => startAutoSync(), [])
 
@@ -58,6 +58,8 @@ export default function App() {
       const s = state.current
       if (s.draft) setDraft(null)
       else if (s.flightDraft) setFlightDraft(null)
+      else if (s.tab === 'trips' && s.tripsPage === 'stats') setTripsPage('list')
+      else if (s.tab === 'flights' && s.flightsPage === 'stats') setFlightsPage('list')
       else if (s.chooser) setChooser(false)
       else if (s.tab !== 'trips') setTab('trips')
       else void CapApp.exitApp()
