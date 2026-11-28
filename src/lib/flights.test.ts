@@ -83,6 +83,10 @@ describe('actual times', () => {
     expect(manual.d.schedDurationMin).toBe(25 * 60)
   })
 
+  it('resolves nothing without a valid date', () => {
+    expect(flight('', 'Europe/Budapest', 'Europe/London', { schedDep: '10:00', schedArr: '11:00' }).r.schedDep).toBeNull()
+  })
+
   it('falls back to plain clock arithmetic without time zones', () => {
     expect(flight('2026-02-01', '', '', { schedDep: '22:00', schedArr: '01:15' }).d.schedDurationMin).toBe(195)
   })
