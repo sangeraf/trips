@@ -47,11 +47,13 @@ export function PeopleView({ ds }: { ds: Dataset }) {
             <div className="grid shrink-0 grid-cols-[auto_auto_auto] items-center gap-x-2 gap-y-1 text-sm tabular-nums text-slate-600 dark:text-slate-300">
               <span className="text-teal-700 dark:text-teal-400" title={t('people.trips')}>
                 <BusIcon />
+                <span className="sr-only">{t('people.trips')}</span>
               </span>
               <span className="text-right">{s.count}×</span>
               <span className="text-right">{f.hours(s.minutes)}</span>
               <span className="text-sky-700 dark:text-sky-400" title={t('people.flights')}>
                 <PlaneIcon />
+                <span className="sr-only">{t('people.flights')}</span>
               </span>
               <span className="text-right">{s.flights.count}×</span>
               <span className="text-right">{f.hours(s.flights.minutes)}</span>
