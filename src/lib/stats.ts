@@ -292,7 +292,7 @@ export type RankBy = (typeof STATS_RANKS)[number]
 export const SORTS = ['abc', ...RANKS] as const
 export type SortBy = (typeof SORTS)[number]
 /** People can also be sorted by their separate flight totals. */
-export const PEOPLE_SORTS = [...SORTS, 'flightCount', 'flightTime'] as const
+export const PEOPLE_SORTS = ['abc', 'count', 'time', 'flightCount', 'flightTime'] as const
 export type PeopleSortBy = (typeof PEOPLE_SORTS)[number]
 
 export function sortPeople(list: PersonStats[], by: PeopleSortBy): PersonStats[] {

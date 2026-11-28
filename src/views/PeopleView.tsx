@@ -1,12 +1,15 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BarList, StatTiles, type RankBy } from '../components/BarList'
+import { BusIcon, PlaneIcon } from '../components/Icons'
 import { SortToggle } from '../components/SortToggle'
 import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, inputCls, Section, Segmented } from '../components/ui'
 import { deleteRecord, findPersonCollision, renamePerson } from '../db/repo'
 import type { Dataset } from '../db/types'
 import { useFormat, lineLabel } from '../i18n'
-import { airlineKey, avgMin, flightRouteKey, groupBy, groupFlights, lineKey, one, PEOPLE_SORTS, peopleStats, RANKS, routeKey, sortPeople, type PeopleSortBy, type PersonStats } from '../lib/stats'
+import { airlineKey, flightRouteKey, groupBy, groupFlights, lineKey, one, PEOPLE_SORTS, peopleStats, routeKey, sortPeople, type PeopleSortBy, type PersonStats } from '../lib/stats'
+
+const PERSON_RANKS = ['count', 'time'] as const satisfies readonly RankBy[]
 
 export function PeopleView({ ds }: { ds: Dataset }) {
   const { t } = useTranslation()
@@ -23,29 +26,37 @@ export function PeopleView({ ds }: { ds: Dataset }) {
       <SortToggle value={sort} onChange={setSort} options={PEOPLE_SORTS} />
       {sortPeople(stats, sort).map((s) => (
         <Card key={s.key} onClick={() => setOpenId(s.person.id)}>
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="font-medium">{s.person.name}</span>
-            <span className="text-sm text-slate-500">{f.agg(s)}</span>
-          </div>
-          <div className="mt-1 flex gap-3 text-xs text-slate-500">
-            <span>
-              {t('mode.city')}: {s.perMode.city}
-            </span>
-            <span>
-              {t('mode.car')}: {s.perMode.car}
-            </span>
-            {s.perMode.long > 0 && (
-              <span>
-                {t('mode.long')}: {s.perMode.long}
-              </span>
-            )}
-            {s.driven > 0 && <span>{t('people.drove', { count: s.driven })}</span>}
-          </div>
-          {s.flights.count > 0 && (
-            <div className="mt-1 text-xs text-slate-500">
-              {t('people.flights')}: {f.agg(s.flights)}
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="break-words text-lg font-semibold">{s.person.name}</div>
+              <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500">
+                <span>
+                  {t('mode.city')}: {s.perMode.city}
+                </span>
+                <span>
+                  {t('mode.car')}: {s.perMode.car}
+                </span>
+                {s.perMode.long > 0 && (
+                  <span>
+                    {t('mode.long')}: {s.perMode.long}
+                  </span>
+                )}
+                {s.driven > 0 && <span>{t('people.drove', { count: s.driven })}</span>}
+              </div>
             </div>
-          )}
+            <div className="grid shrink-0 grid-cols-[auto_auto_auto] items-center gap-x-2 gap-y-1 text-sm tabular-nums text-slate-600 dark:text-slate-300">
+              <span className="text-teal-700 dark:text-teal-400" title={t('people.trips')}>
+                <BusIcon />
+              </span>
+              <span className="text-right">{s.count}×</span>
+              <span className="text-right">{f.hours(s.minutes)}</span>
+              <span className="text-sky-700 dark:text-sky-400" title={t('people.flights')}>
+                <PlaneIcon />
+              </span>
+              <span className="text-right">{s.flights.count}×</span>
+              <span className="text-right">{f.hours(s.flights.minutes)}</span>
+            </div>
+          </div>
         </Card>
       ))}
     </div>
@@ -86,14 +97,15 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
       <StatTiles
         tiles={[
           { label: t('stats.trips'), value: String(s.count) },
-          { label: t('stats.time'), value: f.hours(s.minutes) },
-          { label: t('stats.avg'), value: avgMin(s) == null ? '—' : f.avg(avgMin(s)!) },
-          { label: t('people.driven'), value: String(s.driven) },
+          { label: t('people.tripTime'), value: f.hours(s.minutes) },
+          { label: t('fstats.flights'), value: String(s.flights.count) },
+          { label: t('people.flightTime'), value: f.hours(s.flights.minutes) },
         ]}
       />
       <Section title={t('stats.byMode')}>
         <Card className="text-sm">
-          {t('mode.city')}: {s.perMode.city} · {t('mode.car')}: {s.perMode.car} · {t('mode.long')}: {s.perMode.long}
+          {t('mode.city')}: {s.perMode.city} · {t('mode.car')}: {s.perMode.car} · {t('mode.long')}: {s.perMode.long} · {t('people.driven')}:{' '}
+          {s.driven}
           {s.first && <div className="mt-1 text-slate-500">{f.date(s.first)} – {f.date(s.last)}</div>}
         </Card>
       </Section>
@@ -101,7 +113,7 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
         <Segmented
           value={rank}
           onChange={setRank}
-          options={RANKS.map((r) => ({ value: r, label: t(`stats.rankBy.${r}`) }))}
+          options={PERSON_RANKS.map((r) => ({ value: r, label: t(`stats.rankBy.${r}`) }))}
         />
       )}
       {top.lines.length > 0 && (
@@ -116,15 +128,6 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
       )}
       {s.flights.count > 0 && (
         <>
-          <Section title={t('people.flights')}>
-            <StatTiles
-              tiles={[
-                { label: t('fstats.flights'), value: String(s.flights.count) },
-                { label: t('stats.time'), value: f.hours(s.flights.minutes) },
-                { label: t('stats.distance'), value: f.km(s.flights.km) },
-              ]}
-            />
-          </Section>
           <Section title={`${t('fstats.routes')} · ${t('people.flights')}`}>
             <BarList by={rank} items={flights.routes} showKm />
           </Section>
