@@ -139,6 +139,9 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
     const b = index?.get(d.to)
     return {
       ...d,
+      // A typed ICAO code is stored as the airport's IATA code so both spellings count as one airport.
+      from: a?.code ?? d.from,
+      to: b?.code ?? d.to,
       fromCountry: a?.country ?? d.fromCountry,
       fromTz: a?.tz ?? d.fromTz,
       toCountry: b?.country ?? d.toCountry,
