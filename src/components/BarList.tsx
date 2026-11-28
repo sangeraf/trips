@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { rankValue, sortAgg, type Agg, type RankBy } from '../lib/stats'
 import { useFormat } from '../i18n'
-import { Card } from './ui'
+import { Card, CardRow } from './ui'
 
 export type { RankBy }
 
@@ -36,7 +36,7 @@ export function BarList({
         <div key={a.key} onClick={onClick && (() => onClick(a))} className={onClick ? 'cursor-pointer' : ''}>
           <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
             <span className="min-w-0 break-words font-medium">{a.label || '—'}</span>
-            <span className="ml-auto shrink-0 text-slate-500">
+            <span className="ml-auto min-w-0 text-right text-slate-500">
               {countOnly ? `${a.count}×` : f.agg(a, showKm || rank === 'distance')}
             </span>
           </div>
@@ -49,14 +49,34 @@ export function BarList({
   )
 }
 
-export function StatTiles({ tiles }: { tiles: { label: string; value: string }[] }) {
+type TileData = { label: string; value: string }
+
+const Tile = ({ x }: { x: TileData }) => (
+  <Card className="text-center">
+    <div className="text-lg font-semibold">{x.value}</div>
+    <div className="text-xs text-slate-500">{x.label}</div>
+  </Card>
+)
+
+/** `paired`: every two tiles share one white box per row. */
+export function StatTiles({ tiles, paired }: { tiles: TileData[]; paired?: boolean }) {
+  if (paired)
+    return (
+      <div className="space-y-2">
+        {tiles
+          .filter((_, i) => i % 2 === 0)
+          .map((x, i) => (
+            <CardRow key={x.label}>
+              <Tile x={x} />
+              {tiles[i * 2 + 1] && <Tile x={tiles[i * 2 + 1]} />}
+            </CardRow>
+          ))}
+      </div>
+    )
   return (
     <div className={`grid gap-2 ${tiles.length === 4 ? 'grid-cols-2' : 'grid-cols-3'}`}>
       {tiles.map((x) => (
-        <Card key={x.label} className="text-center">
-          <div className="text-lg font-semibold">{x.value}</div>
-          <div className="text-xs text-slate-500">{x.label}</div>
-        </Card>
+        <Tile key={x.label} x={x} />
       ))}
     </div>
   )
