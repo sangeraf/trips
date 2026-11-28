@@ -38,7 +38,7 @@ export function PieChart({ slices, title }: { slices: { label: string; value: nu
             {shown.map((s, i) => (
               <li key={s.label} className="flex items-baseline gap-1.5">
                 <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />
-                <span className="min-w-0 flex-1 break-words">{s.label}</span>
+                <span className="min-w-0 flex-1 break-words [hyphens:auto]">{s.label}</span>
                 <span className="shrink-0 text-slate-500">
                   {s.value} · {Math.round((s.value / total) * 100)}%
                 </span>

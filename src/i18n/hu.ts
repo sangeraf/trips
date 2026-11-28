@@ -191,6 +191,7 @@ const hu: Messages = {
     companies: 'Társaságok',
     from: 'Ettől',
     to: 'Eddig',
+    period: 'Időszak',
     preset: { all: 'Mind', year: 'Idén', month: 'E hónap', d30: '30 nap', custom: 'Egyéni' },
   },
   people: {

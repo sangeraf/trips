@@ -21,7 +21,6 @@ import {
 } from '../lib/flightStats'
 import { rankValue, type Agg, type RankBy } from '../lib/stats'
 import { normalize } from '../lib/text'
-import { presetRange, type Preset } from '../lib/range'
 
 const FLIGHT_RANKS = ['count', 'time', 'distance'] as const satisfies readonly RankBy[]
 type FlightRank = (typeof FLIGHT_RANKS)[number]
@@ -30,7 +29,7 @@ function Tile({ value, label }: { value: string; label: string }) {
   return (
     <Card className="flex h-full flex-col justify-center text-center">
       <div className="text-lg font-semibold">{value}</div>
-      <div className="text-xs text-slate-500 [overflow-wrap:anywhere]">{label}</div>
+      <div className="text-xs text-slate-500 [hyphens:auto] [overflow-wrap:anywhere]">{label}</div>
     </Card>
   )
 }
@@ -53,12 +52,16 @@ const Pair = ({ children, narrow, merged }: { children: ReactNode; narrow?: bool
 export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) => void }) {
   const { t } = useTranslation()
   const f = useFormat()
-  const [preset, setPreset] = useState<Preset>('all')
+  const [period, setPeriod] = useState('all')
   const [custom, setCustom] = useState({ from: '', to: '' })
   const [dist, setDist] = useState<FlightRank>('count')
   const [tops, setTops] = useState<FlightRank>('count')
   const [longBy, setLongBy] = useState<LongestBy>('actual')
-  const { from, to } = preset === 'custom' ? custom : presetRange(preset)
+  const years = useMemo(
+    () => [...new Set(ds.flights.filter((x) => !x.deleted && /^\d{4}/.test(x.date)).map((x) => x.date.slice(0, 4)))].sort().reverse(),
+    [ds.flights],
+  )
+  const { from, to } = period === 'custom' ? custom : period === 'all' ? { from: '', to: '' } : { from: `${period}-01-01`, to: `${period}-12-31` }
 
   const flights = useMemo(
     () => ds.flights.filter((x) => !x.deleted && (!from || x.date >= from) && (!to || x.date <= to)),
@@ -109,12 +112,16 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
   return (
     <div className="space-y-5">
       <div className="space-y-2">
-        <Segmented
-          value={preset}
-          onChange={setPreset}
-          options={(['all', 'year', 'month', 'd30', 'custom'] as Preset[]).map((p) => ({ value: p, label: t(`stats.preset.${p}`) }))}
-        />
-        {preset === 'custom' && (
+        <select className={inputCls} value={period} onChange={(e) => setPeriod(e.target.value)} aria-label={t('stats.period')}>
+          <option value="all">{t('stats.preset.all')}</option>
+          {years.map((y) => (
+            <option key={y} value={y}>
+              {y}
+            </option>
+          ))}
+          <option value="custom">{t('stats.preset.custom')}</option>
+        </select>
+        {period === 'custom' && (
           <div className="grid grid-cols-2 gap-2">
             <Field label={t('stats.from')}>
               <input type="date" className={inputCls} value={custom.from} onChange={(e) => setCustom({ ...custom, from: e.target.value })} />
@@ -194,15 +201,15 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
 
       <Section title={t('fstats.destinations')}>
         <div className="space-y-2">
-          <Pair>
+          <Pair merged>
             <Tile value={String(s.continents.length)} label={t('fstats.continents')} />
             <PieChart slices={s.continents.map((c) => ({ label: t(`continent.${c.key}`), value: c.count }))} />
           </Pair>
-          <Pair narrow>
+          <Pair narrow merged>
             <Tile value={String(s.countries.length)} label={t('fstats.countries')} />
             <BarList items={s.countries.map((c) => ({ ...c, label: f.country(c.key) }))} countOnly />
           </Pair>
-          <Pair narrow>
+          <Pair narrow merged>
             <Tile value={String(s.airports.length)} label={t('fstats.airports')} />
             <BarList items={s.airports} countOnly />
           </Pair>
@@ -212,15 +219,15 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
       <Section title={t('fstats.tops')}>
         <div className="space-y-2">
           {rankToggle(tops, setTops)}
-          <Pair narrow>
+          <Pair narrow merged>
             <Tile value={String(s.airlines.length)} label={t('fstats.airlines')} />
             <BarList items={s.airlines} by={tops} showKm />
           </Pair>
-          <Pair narrow>
+          <Pair narrow merged>
             <Tile value={String(s.aircraft.length)} label={t('fstats.aircraft')} />
             <BarList items={s.aircraft} by={tops} showKm />
           </Pair>
-          <Pair narrow>
+          <Pair narrow merged>
             <Tile value={String(s.routes.length)} label={t('fstats.routes')} />
             <BarList items={s.routes} by={tops} showKm />
           </Pair>

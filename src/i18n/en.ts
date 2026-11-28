@@ -189,6 +189,7 @@ const en = {
     companies: 'Companies',
     from: 'From',
     to: 'To',
+    period: 'Period',
     preset: { all: 'All', year: 'This year', month: 'This month', d30: '30 days', custom: 'Custom' },
   },
   people: {
