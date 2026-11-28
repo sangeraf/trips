@@ -1,11 +1,13 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { Person, Trip, VehicleType, VehicleUnit } from './types'
+import type { CustomAirport, Flight, Person, Trip, VehicleType, VehicleUnit } from './types'
 
 export class TripsDb extends Dexie {
   trips!: EntityTable<Trip, 'id'>
   vehicleTypes!: EntityTable<VehicleType, 'id'>
   vehicleUnits!: EntityTable<VehicleUnit, 'id'>
   people!: EntityTable<Person, 'id'>
+  flights!: EntityTable<Flight, 'id'>
+  airports!: EntityTable<CustomAirport, 'id'>
 
   constructor(name = 'trips') {
     super(name)
@@ -14,6 +16,10 @@ export class TripsDb extends Dexie {
       vehicleTypes: 'id, mode, updatedAt',
       vehicleUnits: 'id, vehicleTypeId, updatedAt',
       people: 'id, updatedAt',
+    })
+    this.version(2).stores({
+      flights: 'id, date, updatedAt',
+      airports: 'id, code, updatedAt',
     })
   }
 }

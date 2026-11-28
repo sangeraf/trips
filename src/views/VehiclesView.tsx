@@ -4,14 +4,14 @@ import { BarList, StatTiles } from '../components/BarList'
 import { SortToggle } from '../components/SortToggle'
 import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, inputCls, Section, Segmented } from '../components/ui'
 import { deleteRecord, findTypeCollision, findUnitCollision, updateVehicleType, updateVehicleUnit } from '../db/repo'
-import { CITY_TYPES, LONG_TYPES, hasBodyType, plateKind, type Dataset, type Mode } from '../db/types'
+import { CITY_TYPES, LONG_TYPES, hasBodyType, plateKind, type Dataset, type Mode, type VehicleMode } from '../db/types'
 import { bodyTypeFromText, bodyTypeLabel, carriageLabel, seatColorLabel, useFormat, subtypeLabel } from '../i18n'
 import { avgMin, sortAgg, vehicleStats, type SortBy, type TypeStats, type UnitStats } from '../lib/stats'
 
 export function VehiclesView({ ds }: { ds: Dataset }) {
   const { t } = useTranslation()
   const f = useFormat()
-  const [mode, setMode] = useState<Mode>('city')
+  const [mode, setMode] = useState<VehicleMode>('city')
   const [openId, setOpenId] = useState<string | null>(null)
   const [typeSort, setTypeSort] = useState<SortBy>('count')
   const [unitSort, setUnitSort] = useState<SortBy>('count')
@@ -30,6 +30,7 @@ export function VehiclesView({ ds }: { ds: Dataset }) {
           { value: 'city' as const, label: t('mode.city') },
           { value: 'car' as const, label: t('mode.car') },
           { value: 'long' as const, label: t('mode.long') },
+          { value: 'air' as const, label: t('mode.air') },
         ]}
       />
       {ofMode.length > 0 && <SortToggle value={typeSort} onChange={setTypeSort} />}
@@ -41,7 +42,7 @@ export function VehiclesView({ ds }: { ds: Dataset }) {
         )
         if (!list.length) return null
         return (
-          <Section key={sub} title={sub ? subtypeLabel(mode, sub) : t('mode.car')}>
+          <Section key={sub} title={sub ? subtypeLabel(mode as Mode, sub) : t(`mode.${mode}`)}>
             {list.map((s) => (
               <Card key={s.key} onClick={() => setOpenId(s.type.id)}>
                 <div className="flex items-baseline justify-between gap-2">
@@ -102,7 +103,7 @@ function TypeDetail({
       <h1 className="text-xl font-semibold">
         {s.label || t('vehicles.unknownType')}
         <span className="ml-2 text-sm font-normal text-slate-500">
-          {[s.type.subtype ? subtypeLabel(s.type.mode, s.type.subtype) : t('mode.car'), s.type.bodyType && bodyTypeLabel(s.type.bodyType)]
+          {[s.type.subtype ? subtypeLabel(s.type.mode as Mode, s.type.subtype) : t(`mode.${s.type.mode}`), s.type.bodyType && bodyTypeLabel(s.type.bodyType)]
             .filter(Boolean)
             .join(' · ')}
         </span>
@@ -112,7 +113,7 @@ function TypeDetail({
           { label: t('stats.trips'), value: String(s.count) },
           { label: t('stats.time'), value: f.hours(s.minutes) },
           { label: t('stats.avg'), value: avgMin(s) == null ? '—' : f.avg(avgMin(s)!) },
-          s.type.mode === 'car'
+          s.type.mode === 'car' || s.type.mode === 'air'
             ? { label: t('stats.distance'), value: f.km(s.km) }
             : { label: t('vehicles.lines'), value: String(s.lines.length) },
         ]}
@@ -169,24 +170,25 @@ function TypeDetail({
       </Section>
 
       {s.type.mode !== 'car' && s.lines.length > 0 && (
-        <Section title={t('stats.topLines')}>
-          <BarList items={s.lines} />
+        <Section title={t(s.type.mode === 'air' ? 'vehicles.routes' : 'stats.topLines')}>
+          <BarList items={s.lines} showKm={s.type.mode === 'air'} />
         </Section>
       )}
     </div>
   )
 }
 
-function UnitRow({ u, ds, siblings, kind }: { u: UnitStats; ds: Dataset; siblings: TypeStats[]; kind: 'licence' | 'reg' }) {
+function UnitRow({ u, ds, siblings, kind }: { u: UnitStats; ds: Dataset; siblings: TypeStats[]; kind: 'licence' | 'reg' | 'registration' }) {
   const { t } = useTranslation()
   const f = useFormat()
   const [editing, setEditing] = useState(false)
   const [licence, setLicence] = useState(u.unit.licence)
   const [typeId, setTypeId] = useState(u.unit.vehicleTypeId)
 
+  const none = t(`vehicles.no${kind === 'reg' ? 'Reg' : kind === 'registration' ? 'Registration' : 'Licence'}`)
   const save = async () => {
     const target = findUnitCollision(ds.vehicleUnits, u.unit.id, typeId, licence)
-    if (target && !confirm(t('vehicles.confirmMergeLicence', { name: target.licence || t(`vehicles.no${kind === 'reg' ? 'Reg' : 'Licence'}`) }))) return
+    if (target && !confirm(t('vehicles.confirmMergeLicence', { name: target.licence || none }))) return
     await updateVehicleUnit(u.unit.id, { licence, vehicleTypeId: typeId })
     setEditing(false)
   }
@@ -194,7 +196,7 @@ function UnitRow({ u, ds, siblings, kind }: { u: UnitStats; ds: Dataset; sibling
   return (
     <Card>
       <div className="flex items-baseline justify-between gap-2" onClick={() => setEditing(!editing)}>
-        <span className="font-mono font-medium">{u.unit.licence || t(`vehicles.no${kind === 'reg' ? 'Reg' : 'Licence'}`)}</span>
+        <span className="font-mono font-medium">{u.unit.licence || none}</span>
         <span className="text-sm text-slate-500">{f.agg(u, true)}</span>
       </div>
       {u.first && (
@@ -205,6 +207,8 @@ function UnitRow({ u, ds, siblings, kind }: { u: UnitStats; ds: Dataset; sibling
       {[
         { title: t('field.seatColor'), items: u.seatColors, label: seatColorLabel },
         { title: t('field.carriage'), items: u.carriages, label: carriageLabel },
+        { title: t('vehicles.airlines'), items: u.airlines, label: (x: string) => x },
+        { title: t('vehicles.routes'), items: u.routes, label: (x: string) => x },
       ]
         .filter((g) => g.items.length > 0)
         .map((g) => (

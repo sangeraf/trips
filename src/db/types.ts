@@ -15,8 +15,12 @@ export const SEAT_COLORS = ['brown', 'red', 'blue', 'mav', 'new']
 export const BUS_BODY_TYPES = ['standard', 'articulated']
 export const hasBodyType = (subtype: string | null | undefined) => subtype === 'bus' || subtype === 'trolleybus'
 
-/** Rail vehicles and trolleybuses carry a registration number ("pályaszám"), road vehicles a licence plate. */
-export function plateKind(mode: Mode, subtype: string): 'licence' | 'reg' {
+/** Vehicle pools: the trip modes plus aircraft, which only flights use. */
+export type VehicleMode = Mode | 'air'
+
+/** Rail vehicles and trolleybuses carry a registration number ("pályaszám"), road vehicles a licence plate, aircraft a registration. */
+export function plateKind(mode: VehicleMode, subtype: string): 'licence' | 'reg' | 'registration' {
+  if (mode === 'air') return 'registration'
   return (mode === 'city' && subtype !== 'bus') || (mode === 'long' && subtype === 'train') ? 'reg' : 'licence'
 }
 
@@ -92,7 +96,7 @@ export type Trip = CarTrip | CityTrip | LongTrip
 
 /** Car vehicles form one pool (subtype ''); city vehicles are grouped by transit type. */
 export interface VehicleType extends SyncRecord {
-  mode: Mode
+  mode: VehicleMode
   subtype: string
   manufacturer: string
   model: string
@@ -109,11 +113,74 @@ export interface Person extends SyncRecord {
   name: string
 }
 
+export const FLIGHT_CLASSES = ['economy', 'premium', 'business', 'first'] as const
+export type FlightClass = (typeof FLIGHT_CLASSES)[number]
+/** Class names stay in English in both languages. */
+export const FLIGHT_CLASS_LABEL: Record<FlightClass, string> = { economy: 'Economy', premium: 'Economy+', business: 'Business', first: 'First' }
+export const SEAT_TYPES = ['window', 'middle', 'aisle'] as const
+export type SeatType = (typeof SEAT_TYPES)[number]
+
+/** The local clock times of a flight, each at its own airport. */
+export const FLIGHT_TIMES = ['schedDep', 'schedArr', 'pushback', 'takeoff', 'landing', 'blocksOn'] as const
+export type FlightTime = (typeof FLIGHT_TIMES)[number]
+export const DEP_SIDE: FlightTime[] = ['schedDep', 'pushback', 'takeoff']
+
+export interface Flight extends SyncRecord {
+  /** Local date of the scheduled departure, YYYY-MM-DD. */
+  date: string
+  /** Airport codes (IATA, or the code of a custom airport). */
+  from: string
+  to: string
+  /** Snapshot of the airports' country and IANA time zone at save time. */
+  fromCountry: string
+  toCountry: string
+  fromTz: string
+  toTz: string
+  airline: string
+  flightNumber: string
+  /** HH:MM local time at the departure (schedDep, pushback, takeoff) or arrival airport; '' when unknown. */
+  times: Record<FlightTime, string>
+  /** Scheduled arrival day relative to `date` when set by hand; null = automatic. */
+  arrDayOffset: number | null
+  /** Times that fall in the repeated hour of a clock change and mean the later occurrence. */
+  laterFold: FlightTime[]
+  /** Calculated UTC instants (ms) of `times`, stored so stats never depend on the device's time zone data. */
+  utc: Record<FlightTime, number | null>
+  schedDurationMin: number | null
+  /** Push-back to blocks-on (block time). */
+  actualDurationMin: number | null
+  /** Take-off to landing. */
+  flightTimeMin: number | null
+  depDelayMin: number | null
+  arrDelayMin: number | null
+  distanceKm: number | null
+  distanceManual: boolean
+  travelClass: FlightClass | ''
+  seatType: SeatType | ''
+  seat: string
+  vehicleUnitId: string | null
+  companionIds: string[]
+  notes: string
+}
+
+/** An airport missing from the built-in list, added by the user. */
+export interface CustomAirport extends SyncRecord {
+  code: string
+  name: string
+  city: string
+  country: string
+  tz: string
+  lat: number | null
+  lon: number | null
+}
+
 export interface Dataset {
   trips: Trip[]
   vehicleTypes: VehicleType[]
   vehicleUnits: VehicleUnit[]
   people: Person[]
+  flights: Flight[]
+  airports: CustomAirport[]
 }
 
 export function vehicleSubtype(trip: Pick<Trip, 'mode'> & { transitType?: CityType; longType?: LongType }): string {

@@ -109,6 +109,16 @@ export function useFormat() {
       month: (ym: string) => new Date(`${ym}-15T12:00:00`).toLocaleDateString(locale, { month: 'short' }),
       /** Short weekday name, 0 = Monday. */
       weekday: (i: number) => new Date(2024, 0, 1 + i, 12).toLocaleDateString(locale, { weekday: 'short' }),
+      /** Localized country name from an ISO code, e.g. "HU" → "Magyarország". */
+      country: (code: string) => {
+        try {
+          return (code && new Intl.DisplayNames([locale], { type: 'region' }).of(code.toUpperCase())) || code
+        } catch {
+          return code
+        }
+      },
+      /** Three significant digits, e.g. 0,000302 or 12,3. */
+      sig3: (n: number) => n.toLocaleString(locale, { minimumSignificantDigits: 3, maximumSignificantDigits: 3 }),
       dateTime: (ms: number) => new Date(ms).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }),
       t,
     }),

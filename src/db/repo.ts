@@ -1,14 +1,21 @@
 import { calcDelay, calcDuration } from '../lib/duration'
+import { deriveFlight, resolveTimes } from '../lib/flights'
 import { clean, newId, normalize, todayIso } from '../lib/text'
 import { db, emitLocalChange, type TripsDb } from './db'
-import { dedupe, mergeDatasets, personKey, typeKey, unitKey } from './merge'
+import { airportKey, dedupe, mergeDatasets, personKey, typeKey, unitKey } from './merge'
 import {
   vehicleSubtype,
   type CarType,
   type CityType,
   type LongType,
+  type CustomAirport,
   type Dataset,
+  type Flight,
+  type FlightClass,
+  type FlightTime,
   type Mode,
+  type SeatType,
+  type VehicleMode,
   type Person,
   type SyncRecord,
   type Trip,
@@ -97,14 +104,18 @@ export function emptyDraft(mode: Mode): TripDraft {
 export const alive = <T extends SyncRecord>(r: T | undefined): T | undefined => (r && !r.deleted ? r : undefined)
 
 export async function loadAll(d: TripsDb = db): Promise<Dataset> {
-  const [trips, vehicleTypes, vehicleUnits, people] = await Promise.all([
+  const [trips, vehicleTypes, vehicleUnits, people, flights, airports] = await Promise.all([
     d.trips.toArray(),
     d.vehicleTypes.toArray(),
     d.vehicleUnits.toArray(),
     d.people.toArray(),
+    d.flights.toArray(),
+    d.airports.toArray(),
   ])
-  return { trips, vehicleTypes, vehicleUnits, people }
+  return { trips, vehicleTypes, vehicleUnits, people, flights, airports }
 }
+
+const ALL_TABLES = (d: TripsDb) => [d.trips, d.vehicleTypes, d.vehicleUnits, d.people, d.flights, d.airports]
 
 export function tripToDraft(trip: Trip, ds: Pick<Dataset, 'vehicleTypes' | 'vehicleUnits' | 'people'>): TripDraft {
   const unit = ds.vehicleUnits.find((u) => u.id === trip.vehicleUnitId)
@@ -182,7 +193,7 @@ async function resolvePerson(d: TripsDb, rawName: string, now: number): Promise<
 
 async function resolveVehicle(
   d: TripsDb,
-  mode: Mode,
+  mode: VehicleMode,
   subtype: string,
   manufacturer: string,
   model: string,
@@ -310,13 +321,15 @@ export async function deleteTrip(id: string, d: TripsDb = db): Promise<void> {
 
 /** Runs the duplicate merge over the whole database; used after renames and after sync. */
 export async function runDedupe(d: TripsDb = db): Promise<void> {
-  await d.transaction('rw', [d.trips, d.vehicleTypes, d.vehicleUnits, d.people], async () => {
+  await d.transaction('rw', ALL_TABLES(d), async () => {
     const { changed } = dedupe(await loadAll(d))
     await Promise.all([
       d.trips.bulkPut(changed.trips),
       d.vehicleTypes.bulkPut(changed.vehicleTypes),
       d.vehicleUnits.bulkPut(changed.vehicleUnits),
       d.people.bulkPut(changed.people),
+      d.flights.bulkPut(changed.flights),
+      d.airports.bulkPut(changed.airports),
     ])
   })
 }
@@ -403,7 +416,7 @@ export async function deleteRecord(
 
 /** Merges a remote or imported dataset into the local database. Returns the merged dataset. */
 export async function mergeIntoLocal(remote: Dataset, d: TripsDb = db): Promise<Dataset> {
-  return d.transaction('rw', [d.trips, d.vehicleTypes, d.vehicleUnits, d.people], async () => {
+  return d.transaction('rw', ALL_TABLES(d), async () => {
     const local = await loadAll(d)
     const { dataset } = dedupe(mergeDatasets(local, remote))
     const changedOnly = <T extends SyncRecord>(merged: T[], before: T[]) => {
@@ -418,8 +431,171 @@ export async function mergeIntoLocal(remote: Dataset, d: TripsDb = db): Promise<
       d.vehicleTypes.bulkPut(changedOnly(dataset.vehicleTypes, local.vehicleTypes)),
       d.vehicleUnits.bulkPut(changedOnly(dataset.vehicleUnits, local.vehicleUnits)),
       d.people.bulkPut(changedOnly(dataset.people, local.people)),
+      d.flights.bulkPut(changedOnly(dataset.flights, local.flights)),
+      d.airports.bulkPut(changedOnly(dataset.airports, local.airports)),
     ])
     return dataset
   })
 }
 
+
+export interface FlightDraft {
+  id?: string
+  createdAt?: number
+  date: string
+  from: string
+  to: string
+  fromCountry: string
+  toCountry: string
+  fromTz: string
+  toTz: string
+  airline: string
+  flightNumber: string
+  times: Record<FlightTime, string>
+  arrDayOffset: number | null
+  laterFold: FlightTime[]
+  distanceKm: number | null
+  distanceManual: boolean
+  travelClass: FlightClass | ''
+  seatType: SeatType | ''
+  seat: string
+  manufacturer: string
+  model: string
+  licence: string
+  companions: string[]
+  notes: string
+}
+
+export function emptyFlightDraft(): FlightDraft {
+  return {
+    date: todayIso(),
+    from: '',
+    to: '',
+    fromCountry: '',
+    toCountry: '',
+    fromTz: '',
+    toTz: '',
+    airline: '',
+    flightNumber: '',
+    times: { schedDep: '', schedArr: '', pushback: '', takeoff: '', landing: '', blocksOn: '' },
+    arrDayOffset: null,
+    laterFold: [],
+    distanceKm: null,
+    distanceManual: false,
+    travelClass: '',
+    seatType: '',
+    seat: '',
+    manufacturer: '',
+    model: '',
+    licence: '',
+    companions: [],
+    notes: '',
+  }
+}
+
+export function flightToDraft(f: Flight, ds: Pick<Dataset, 'vehicleTypes' | 'vehicleUnits' | 'people'>): FlightDraft {
+  const unit = ds.vehicleUnits.find((u) => u.id === f.vehicleUnitId)
+  const type = unit && ds.vehicleTypes.find((t) => t.id === unit.vehicleTypeId)
+  const name = (id: string) => ds.people.find((p) => p.id === id)?.name ?? ''
+  return {
+    ...emptyFlightDraft(),
+    id: f.id,
+    createdAt: f.createdAt,
+    date: f.date,
+    from: f.from,
+    to: f.to,
+    fromCountry: f.fromCountry,
+    toCountry: f.toCountry,
+    fromTz: f.fromTz,
+    toTz: f.toTz,
+    airline: f.airline,
+    flightNumber: f.flightNumber,
+    times: { ...emptyFlightDraft().times, ...f.times },
+    arrDayOffset: f.arrDayOffset,
+    laterFold: f.laterFold ?? [],
+    distanceKm: f.distanceKm,
+    distanceManual: f.distanceManual,
+    travelClass: f.travelClass,
+    seatType: f.seatType,
+    seat: f.seat,
+    manufacturer: type?.manufacturer ?? '',
+    model: type?.model ?? '',
+    licence: unit?.licence ?? '',
+    companions: f.companionIds.map(name).filter(Boolean),
+    notes: f.notes,
+  }
+}
+
+/** `computedKm`: the airport-to-airport distance, used unless the draft's distance was typed by hand. */
+export async function saveFlight(draft: FlightDraft, computedKm: number | null, d: TripsDb = db): Promise<Flight> {
+  const now = Date.now()
+  const flight = await d.transaction('rw', [d.flights, d.vehicleTypes, d.vehicleUnits, d.people], async () => {
+    const vehicleUnitId = await resolveVehicle(d, 'air', '', draft.manufacturer, draft.model, draft.licence, '', now)
+    const companionIds: string[] = []
+    for (const n of draft.companions) {
+      const id = await resolvePerson(d, n, now)
+      if (id && !companionIds.includes(id)) companionIds.push(id)
+    }
+    const derived = deriveFlight(resolveTimes(draft))
+    const distanceManual = draft.distanceManual && draft.distanceKm !== null
+    const f: Flight = {
+      id: draft.id ?? newId(),
+      createdAt: draft.createdAt ?? now,
+      updatedAt: now,
+      date: draft.date,
+      from: clean(draft.from).toUpperCase(),
+      to: clean(draft.to).toUpperCase(),
+      fromCountry: draft.fromCountry,
+      toCountry: draft.toCountry,
+      fromTz: draft.fromTz,
+      toTz: draft.toTz,
+      airline: clean(draft.airline),
+      flightNumber: clean(draft.flightNumber).toUpperCase(),
+      times: draft.times,
+      arrDayOffset: draft.arrDayOffset,
+      laterFold: draft.laterFold.filter((k) => draft.times[k]),
+      utc: derived.utc,
+      schedDurationMin: derived.schedDurationMin,
+      actualDurationMin: derived.actualDurationMin,
+      flightTimeMin: derived.flightTimeMin,
+      depDelayMin: derived.depDelayMin,
+      arrDelayMin: derived.arrDelayMin,
+      distanceKm: distanceManual ? draft.distanceKm : computedKm,
+      distanceManual,
+      travelClass: draft.travelClass,
+      seatType: draft.seatType,
+      seat: clean(draft.seat).toUpperCase(),
+      vehicleUnitId,
+      companionIds,
+      notes: draft.notes.trim(),
+    }
+    await d.flights.put(f)
+    return f
+  })
+  emitLocalChange()
+  return flight
+}
+
+export async function deleteFlight(id: string, d: TripsDb = db): Promise<void> {
+  await d.flights.update(id, { deleted: true, updatedAt: Date.now() })
+  emitLocalChange()
+}
+
+/** Adds (or updates, by code) an airport missing from the built-in list. */
+export async function saveCustomAirport(a: Omit<CustomAirport, keyof SyncRecord>, d: TripsDb = db): Promise<CustomAirport> {
+  const now = Date.now()
+  const code = clean(a.code).toUpperCase()
+  const existing = (await d.airports.toArray()).find((x) => !x.deleted && airportKey(x) === airportKey({ code }))
+  const rec: CustomAirport = {
+    ...a,
+    code,
+    name: clean(a.name),
+    city: clean(a.city),
+    id: existing?.id ?? newId(),
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now,
+  }
+  await d.airports.put(rec)
+  emitLocalChange()
+  return rec
+}

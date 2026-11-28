@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core'
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
-import type { Dataset, Trip } from '../db/types'
+import { FLIGHT_CLASS_LABEL, type CustomAirport, type Dataset, type Flight, type Trip } from '../db/types'
 import { formatDuration } from './duration'
 
 export function exportJson(ds: Dataset): string {
@@ -18,7 +18,23 @@ export function parseBackup(text: string): Dataset {
     /^\d{4}-\d{2}-\d{2}$/.test(t.date) &&
     Array.isArray(t.companionIds) &&
     typeof t.updatedAt === 'number'
-  return { trips: j.trips.filter(valid), vehicleTypes: j.vehicleTypes ?? [], vehicleUnits: j.vehicleUnits ?? [], people: j.people ?? [] }
+  const validFlight = (f: Partial<Flight>) =>
+    typeof f.id === 'string' &&
+    typeof f.date === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(f.date) &&
+    !!f.times &&
+    !!f.utc &&
+    Array.isArray(f.companionIds) &&
+    typeof f.updatedAt === 'number'
+  const validAirport = (a: Partial<CustomAirport>) => typeof a.id === 'string' && typeof a.code === 'string' && typeof a.updatedAt === 'number'
+  return {
+    trips: j.trips.filter(valid),
+    vehicleTypes: j.vehicleTypes ?? [],
+    vehicleUnits: j.vehicleUnits ?? [],
+    people: j.people ?? [],
+    flights: (Array.isArray(j.flights) ? j.flights : []).filter(validFlight),
+    airports: (Array.isArray(j.airports) ? j.airports : []).filter(validAirport),
+  }
 }
 
 const csvCell = (v: unknown) => {
@@ -75,6 +91,36 @@ export function exportCsv(ds: Dataset): string {
         long ? t.delayMin : '',
         t.companionIds.map((id) => people.get(id)).join(', '),
         t.notes,
+      ].map(csvCell).join(',')
+    })
+  return [header.join(','), ...rows].join('\n') + '\n'
+}
+
+/** One row per flight; times are local at their airport, durations and delays in minutes as h:mm / signed minutes. */
+export function exportFlightsCsv(ds: Dataset): string {
+  const people = new Map(ds.people.map((p) => [p.id, p.name]))
+  const units = new Map(ds.vehicleUnits.map((u) => [u.id, u]))
+  const types = new Map(ds.vehicleTypes.map((t) => [t.id, t]))
+  const header = [
+    'date', 'from', 'to', 'from_country', 'to_country', 'airline', 'flight_number',
+    'scheduled_departure', 'scheduled_arrival', 'pushback', 'takeoff', 'landing', 'blocks_on',
+    'scheduled_duration', 'actual_duration', 'flight_time', 'departure_delay_min', 'arrival_delay_min', 'distance_km',
+    'manufacturer', 'model', 'registration', 'class', 'seat_type', 'seat', 'companions', 'notes',
+  ]
+  const rows = ds.flights
+    .filter((f) => !f.deleted)
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.utc.schedDep ?? 0) - (b.utc.schedDep ?? 0))
+    .map((f) => {
+      const unit = f.vehicleUnitId ? units.get(f.vehicleUnitId) : undefined
+      const type = unit ? types.get(unit.vehicleTypeId) : undefined
+      return [
+        f.date, f.from, f.to, f.fromCountry, f.toCountry, f.airline, f.flightNumber,
+        f.times.schedDep, f.times.schedArr, f.times.pushback, f.times.takeoff, f.times.landing, f.times.blocksOn,
+        formatDuration(f.schedDurationMin), formatDuration(f.actualDurationMin), formatDuration(f.flightTimeMin),
+        f.depDelayMin, f.arrDelayMin, f.distanceKm,
+        type?.manufacturer, type?.model, unit?.licence,
+        f.travelClass ? FLIGHT_CLASS_LABEL[f.travelClass] : '', f.seatType, f.seat,
+        f.companionIds.map((id) => people.get(id)).join(', '), f.notes,
       ].map(csvCell).join(',')
     })
   return [header.join(','), ...rows].join('\n') + '\n'

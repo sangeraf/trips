@@ -6,6 +6,8 @@ import { defineConfig } from 'vitest/config'
 // local and Android builds serve from the root.
 export default defineConfig({
   base: process.env.BASE_PATH ?? '/',
+  // The built-in airport list is one lazily loaded ~700 kB chunk.
+  build: { chunkSizeWarningLimit: 800 },
   plugins: [
     react(),
     VitePWA({

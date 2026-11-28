@@ -1,5 +1,5 @@
 import { normalize } from '../lib/text'
-import type { Dataset, Person, SyncRecord, Trip, VehicleType, VehicleUnit } from './types'
+import type { CustomAirport, Dataset, Flight, Person, SyncRecord, Trip, VehicleType, VehicleUnit } from './types'
 
 /** Last-writer-wins merge by id. On equal timestamps a tombstone wins so deletions are never lost. */
 export function mergeLww<T extends SyncRecord>(a: T[], b: T[]): T[] {
@@ -20,6 +20,8 @@ export function mergeDatasets(a: Dataset, b: Dataset): Dataset {
     vehicleTypes: mergeLww(a.vehicleTypes, b.vehicleTypes),
     vehicleUnits: mergeLww(a.vehicleUnits, b.vehicleUnits),
     people: mergeLww(a.people, b.people),
+    flights: mergeLww(a.flights ?? [], b.flights ?? []),
+    airports: mergeLww(a.airports ?? [], b.airports ?? []),
   }
 }
 
@@ -28,6 +30,7 @@ export const typeKey = (t: Pick<VehicleType, 'mode' | 'subtype' | 'manufacturer'
 export const unitKey = (u: Pick<VehicleUnit, 'vehicleTypeId' | 'licence'>) =>
   `${u.vehicleTypeId}|${normalize(u.licence).replace(/[\s-]/g, '')}`
 export const personKey = (p: Pick<Person, 'name'>) => normalize(p.name)
+export const airportKey = (a: Pick<CustomAirport, 'code'>) => normalize(a.code)
 
 const older = (a: SyncRecord, b: SyncRecord) =>
   a.createdAt !== b.createdAt ? a.createdAt < b.createdAt : a.id < b.id
@@ -62,10 +65,17 @@ function collapse<T extends SyncRecord>(
 
 export interface DedupeResult {
   dataset: Dataset
-  changed: { trips: Trip[]; vehicleTypes: VehicleType[]; vehicleUnits: VehicleUnit[]; people: Person[] }
+  changed: {
+    trips: Trip[]
+    vehicleTypes: VehicleType[]
+    vehicleUnits: VehicleUnit[]
+    people: Person[]
+    flights: Flight[]
+    airports: CustomAirport[]
+  }
 }
 
-/** Merges duplicate people, vehicle types and licences (e.g. created offline on two devices) and relinks trips. */
+/** Merges duplicate people, vehicle types, licences and custom airports (e.g. created offline on two devices) and relinks trips and flights. */
 export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
   const people = new Map<string, Person>()
   const personMap = collapse(ds.people, personKey, now, people)
@@ -83,6 +93,20 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
   })
   const unitMap = collapse(relinkedUnits, unitKey, now, units)
 
+  const airports = new Map<string, CustomAirport>()
+  collapse(ds.airports ?? [], airportKey, now, airports)
+
+  const relinkPeople = (ids: string[]) => [...new Set(ids.map((id) => personMap.get(id) ?? id))]
+  const flights = new Map<string, Flight>()
+  for (const f of ds.flights ?? []) {
+    if (f.deleted) continue
+    let next = f
+    const unit = f.vehicleUnitId ? unitMap.get(f.vehicleUnitId) : undefined
+    if (unit) next = { ...next, vehicleUnitId: unit }
+    if (f.companionIds.some((id) => personMap.has(id))) next = { ...next, companionIds: relinkPeople(f.companionIds) }
+    if (next !== f) flights.set(f.id, next)
+  }
+
   const trips = new Map<string, Trip>()
   for (const t of ds.trips) {
     if (t.deleted) continue
@@ -93,7 +117,7 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
       next = { ...next, driverId: personMap.get(next.driverId)! }
     }
     if (t.companionIds.some((id) => personMap.has(id))) {
-      next = { ...next, companionIds: [...new Set(t.companionIds.map((id) => personMap.get(id) ?? id))] }
+      next = { ...next, companionIds: relinkPeople(t.companionIds) }
     }
     // Relinking is deterministic on every device, so it keeps updatedAt and never beats a real edit.
     if (next !== t) trips.set(t.id, next)
@@ -106,12 +130,16 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
       vehicleTypes: apply(ds.vehicleTypes, types),
       vehicleUnits: apply(ds.vehicleUnits, units),
       people: apply(ds.people, people),
+      flights: apply(ds.flights ?? [], flights),
+      airports: apply(ds.airports ?? [], airports),
     },
     changed: {
       trips: [...trips.values()],
       vehicleTypes: [...types.values()],
       vehicleUnits: [...units.values()],
       people: [...people.values()],
+      flights: [...flights.values()],
+      airports: [...airports.values()],
     },
   }
 }
