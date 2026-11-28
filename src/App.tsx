@@ -171,7 +171,7 @@ export default function App() {
                   setTab(x)
                   setChooser(false)
                 }}
-                className={`min-w-0 flex-1 break-words px-0.5 py-3 text-xs font-medium ${tab === x ? 'text-teal-700 dark:text-teal-400' : 'text-slate-500'}`}
+                className={`min-w-0 flex-1 px-0.5 py-3 text-[0.7rem] font-medium leading-tight [hyphens:auto] ${tab === x ? 'text-teal-700 dark:text-teal-400' : 'text-slate-500'}`}
               >
                 {t(`nav.${x}`)}
               </button>
