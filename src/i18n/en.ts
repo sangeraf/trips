@@ -95,6 +95,7 @@ const en = {
     airports: 'Airports',
     tops: 'Tops',
     airlines: 'Airlines',
+    manufacturers: 'Manufacturers',
     aircraft: 'Aircraft types',
     routes: 'Routes',
     longest: 'Longest flights',

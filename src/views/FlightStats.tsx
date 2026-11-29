@@ -73,7 +73,7 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
     return flightStats(flights, (x) => {
       const vt = x.vehicleUnitId ? types.get(units.get(x.vehicleUnitId) ?? '') : undefined
       const label = vt ? `${vt.manufacturer} ${vt.model}`.trim() : ''
-      return label ? { key: normalize(label), label } : null
+      return label ? { key: normalize(label), label, manufacturer: vt?.manufacturer ?? '' } : null
     })
   }, [flights, ds.vehicleUnits, ds.vehicleTypes])
   const longest = useMemo(() => longestFlights(flights, longBy), [flights, longBy])
@@ -222,6 +222,10 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
           <Pair narrow merged>
             <Tile value={String(s.airlines.length)} label={t('fstats.airlines')} />
             <BarList items={s.airlines} by={tops} showKm />
+          </Pair>
+          <Pair narrow merged>
+            <Tile value={String(s.manufacturers.length)} label={t('fstats.manufacturers')} />
+            <BarList items={s.manufacturers} by={tops} showKm />
           </Pair>
           <Pair narrow merged>
             <Tile value={String(s.aircraft.length)} label={t('fstats.aircraft')} />

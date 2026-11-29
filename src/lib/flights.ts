@@ -127,8 +127,13 @@ export function deriveFlight(r: Resolved): Derived {
   }
 }
 
-/** Time spent: block time when known, otherwise the scheduled duration. */
-export const flightElapsed = (f: Pick<Flight, 'actualDurationMin' | 'schedDurationMin'>) => f.actualDurationMin ?? f.schedDurationMin
+type FlightDurations = Pick<Flight, 'actualDurationMin' | 'flightTimeMin' | 'schedDurationMin'>
+
+/** Time spent: block time, else flight time, else the scheduled duration. */
+export const flightElapsed = (f: FlightDurations) => f.actualDurationMin ?? f.flightTimeMin ?? f.schedDurationMin
+
+/** Airborne time: flight time, else block time, else the scheduled duration. */
+export const flightAirborne = (f: FlightDurations) => f.flightTimeMin ?? f.actualDurationMin ?? f.schedDurationMin
 
 /** Great-circle distance in km. */
 export function greatCircleKm(lat1: number, lon1: number, lat2: number, lon2: number): number {

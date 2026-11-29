@@ -15,9 +15,9 @@ export function ColumnChart({ bars, value, format }: { bars: Bar[]; value: (a: A
   const max = Math.max(1, ...bars.map((b) => value(b.agg)))
   return (
     <Card>
-      <div className="flex h-40 items-end gap-1 overflow-x-auto">
+      <div className="flex items-end gap-1 overflow-x-auto">
         {bars.map(({ agg, label, sub }) => (
-          <div key={agg.key} className="flex min-w-[2.5rem] flex-1 flex-col items-center justify-end gap-1" title={f.agg(agg, true)}>
+          <div key={agg.key} className="flex min-w-[1.5rem] flex-1 flex-col items-center justify-end gap-1" title={f.agg(agg, true)}>
             <span className="whitespace-nowrap text-[10px] text-slate-500">{format(agg)}</span>
             <div className="w-full rounded-t bg-teal-600" style={{ height: `${(value(agg) / max) * 100}px` }} />
             <span className="whitespace-nowrap text-[10px] text-slate-500">{label}</span>

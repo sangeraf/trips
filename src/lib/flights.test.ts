@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { FlightTime } from '../db/types'
-import { deriveFlight, greatCircleKm, resolveTimes, routeOf, type FlightInput } from './flights'
+import { deriveFlight, flightAirborne, flightElapsed, greatCircleKm, resolveTimes, routeOf, type FlightInput } from './flights'
+import { CONTINENTS, COUNTRY_CODES, continentOf } from '../data/continents'
 import { formatOffset, localToUtc, tzOffsetMin } from './tz'
 
 const empty: Record<FlightTime, string> = { schedDep: '', schedArr: '', pushback: '', takeoff: '', landing: '', blocksOn: '' }
@@ -102,5 +103,23 @@ describe('helpers', () => {
     expect(greatCircleKm(47.4394, 19.2617, 49.0097, 2.5478)).toBeGreaterThan(1240)
     expect(greatCircleKm(47.4394, 19.2617, 49.0097, 2.5478)).toBeLessThan(1260)
     expect(routeOf({ from: 'CDG', to: 'BUD' })).toBe(routeOf({ from: 'BUD', to: 'CDG' }))
+  })
+})
+
+describe('fallbacks and data', () => {
+  it('uses actual and flight time for each other before the scheduled time', () => {
+    const f = { actualDurationMin: null, flightTimeMin: 80, schedDurationMin: 100 }
+    expect(flightElapsed(f)).toBe(80)
+    expect(flightAirborne({ ...f, actualDurationMin: 95, flightTimeMin: null })).toBe(95)
+    expect(flightAirborne({ ...f, flightTimeMin: null })).toBe(100)
+    expect(flightElapsed({ ...f, actualDurationMin: 90 })).toBe(90)
+  })
+
+  it('maps every country to a real continent', () => {
+    for (const c of COUNTRY_CODES) expect(CONTINENTS).toContain(continentOf(c))
+    expect(continentOf('US')).toBe('NA')
+    expect(continentOf('SI')).toBe('EU')
+    expect(continentOf('TR')).toBe('AS')
+    expect(continentOf('SH')).toBe('AF')
   })
 })
