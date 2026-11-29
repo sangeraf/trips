@@ -1,4 +1,4 @@
-import { calcDelay, calcDuration } from '../lib/duration'
+import { calcDelay, calcDuration, formatDuration, parseDuration } from '../lib/duration'
 import { deriveFlight, resolveTimes } from '../lib/flights'
 import { clean, newId, normalize, todayIso } from '../lib/text'
 import { db, emitLocalChange, type TripsDb } from './db'
@@ -12,6 +12,7 @@ import {
   type Dataset,
   type Flight,
   type FlightClass,
+  type FlightDuration,
   type FlightTime,
   type Mode,
   type SeatType,
@@ -22,6 +23,8 @@ import {
   type VehicleType,
   type VehicleUnit,
   hasBodyType,
+  DURATION_FIELD,
+  FLIGHT_DURATIONS,
 } from './types'
 
 /** Editable form state; vehicles and people are entered as text and resolved to ids on save. */
@@ -459,6 +462,8 @@ export interface FlightDraft {
   laterFold: FlightTime[]
   distanceKm: number | null
   distanceManual: boolean
+  /** Durations typed by hand (h:mm); '' = calculated from the times. */
+  durations: Record<FlightDuration, string>
   travelClass: FlightClass | ''
   seatType: SeatType | ''
   seat: string
@@ -485,6 +490,7 @@ export function emptyFlightDraft(): FlightDraft {
     laterFold: [],
     distanceKm: null,
     distanceManual: false,
+    durations: { sched: '', actual: '', flight: '' },
     travelClass: '',
     seatType: '',
     seat: '',
@@ -518,6 +524,9 @@ export function flightToDraft(f: Flight, ds: Pick<Dataset, 'vehicleTypes' | 'veh
     laterFold: f.laterFold ?? [],
     distanceKm: f.distanceKm,
     distanceManual: f.distanceManual,
+    durations: Object.fromEntries(
+      FLIGHT_DURATIONS.map((k) => [k, f.manualDurations?.includes(k) ? formatDuration(f[DURATION_FIELD[k]]) : '']),
+    ) as Record<FlightDuration, string>,
     travelClass: f.travelClass,
     seatType: f.seatType,
     seat: f.seat,
@@ -541,6 +550,8 @@ export async function saveFlight(draft: FlightDraft, computedKm: number | null, 
     }
     const derived = deriveFlight(resolveTimes(draft))
     const distanceManual = draft.distanceManual && draft.distanceKm !== null
+    const manualDurations = FLIGHT_DURATIONS.filter((k) => parseDuration(draft.durations[k]) !== null)
+    for (const k of manualDurations) derived[DURATION_FIELD[k]] = parseDuration(draft.durations[k])
     const f: Flight = {
       id: draft.id ?? newId(),
       createdAt: draft.createdAt ?? now,
@@ -561,6 +572,7 @@ export async function saveFlight(draft: FlightDraft, computedKm: number | null, 
       schedDurationMin: derived.schedDurationMin,
       actualDurationMin: derived.actualDurationMin,
       flightTimeMin: derived.flightTimeMin,
+      manualDurations,
       depDelayMin: derived.depDelayMin,
       arrDelayMin: derived.arrDelayMin,
       distanceKm: distanceManual ? draft.distanceKm : computedKm,

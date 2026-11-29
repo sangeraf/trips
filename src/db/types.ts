@@ -124,6 +124,9 @@ export type SeatType = (typeof SEAT_TYPES)[number]
 export const FLIGHT_TIMES = ['schedDep', 'schedArr', 'pushback', 'takeoff', 'landing', 'blocksOn'] as const
 export type FlightTime = (typeof FLIGHT_TIMES)[number]
 export const DEP_SIDE: FlightTime[] = ['schedDep', 'pushback', 'takeoff']
+export const FLIGHT_DURATIONS = ['sched', 'actual', 'flight'] as const
+export type FlightDuration = (typeof FLIGHT_DURATIONS)[number]
+export const DURATION_FIELD = { sched: 'schedDurationMin', actual: 'actualDurationMin', flight: 'flightTimeMin' } as const
 
 export interface Flight extends SyncRecord {
   /** Local date of the scheduled departure, YYYY-MM-DD. */
@@ -151,6 +154,8 @@ export interface Flight extends SyncRecord {
   actualDurationMin: number | null
   /** Take-off to landing. */
   flightTimeMin: number | null
+  /** Durations typed by hand instead of calculated from the times. */
+  manualDurations?: FlightDuration[]
   depDelayMin: number | null
   arrDelayMin: number | null
   distanceKm: number | null

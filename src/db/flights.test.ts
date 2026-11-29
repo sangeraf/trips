@@ -28,6 +28,14 @@ const draft = (over: Partial<FlightDraft> = {}): FlightDraft => ({
 })
 
 describe('saveFlight', () => {
+  it('keeps typed durations over the calculated ones and restores them in the form', async () => {
+    const f = await saveFlight({ ...draft(), durations: { sched: '', actual: '2:50', flight: 'x' } }, 1450, d)
+    expect(f.actualDurationMin).toBe(170)
+    expect(f.flightTimeMin).toBe(140)
+    expect(f.manualDurations).toEqual(['actual'])
+    expect(flightToDraft(f, await loadAll(d)).durations).toEqual({ sched: '', actual: '2:50', flight: '' })
+  })
+
   it('stores UTC instants, durations and delays and keeps aircraft in their own pool', async () => {
     const f = await saveFlight({ ...draft(), manufacturer: 'Airbus', model: 'A321neo', licence: 'ha-lvb', companions: ['Anna'] }, 1450, d)
     expect(f.flightNumber).toBe('W6 2201')

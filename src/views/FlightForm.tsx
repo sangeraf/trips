@@ -7,10 +7,10 @@ import { TimeInput } from '../components/TimeInput'
 import { btnCls, btnDangerCls, btnGhostCls, Field, inputCls, Segmented } from '../components/ui'
 import { COUNTRY_CODES } from '../data/continents'
 import { deleteFlight, saveCustomAirport, saveFlight, type FlightDraft } from '../db/repo'
-import { DEP_SIDE, FLIGHT_CLASSES, FLIGHT_CLASS_LABEL, SEAT_TYPES, type Dataset, type FlightTime } from '../db/types'
+import { DEP_SIDE, DURATION_FIELD, FLIGHT_CLASSES, FLIGHT_CLASS_LABEL, SEAT_TYPES, type Dataset, type FlightDuration, type FlightTime } from '../db/types'
 import { useFormat } from '../i18n'
 import type { Airport } from '../lib/airports'
-import { formatDuration, parseTime } from '../lib/duration'
+import { formatDuration, parseDuration, parseTime } from '../lib/duration'
 import { deriveFlight, greatCircleKm, resolveTimes } from '../lib/flights'
 import { peopleStats } from '../lib/stats'
 import { countValues } from '../lib/suggest'
@@ -197,6 +197,8 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
   const timeInvalid = Object.values(d.times).some((v) => v !== '' && parseTime(v) === null)
   const anyTime = Object.values(d.times).some(Boolean)
   const distInvalid = d.distanceManual && d.distanceKm === null
+  const durInvalid = Object.values(d.durations).some((v) => v.trim() !== '' && parseDuration(v) === null)
+  const invalid = timeInvalid || distInvalid || durInvalid
 
   const timeField = (k: FlightTime) => {
     const r = resolved[k]
@@ -242,10 +244,40 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
       <strong>{value || '—'}</strong>
     </div>
   )
+  const durationField = (k: FlightDuration, label: string) => {
+    const text = d.durations[k]
+    const calc = derived[DURATION_FIELD[k]]
+    const bad = text.trim() !== '' && parseDuration(text) === null
+    return (
+      <div className="flex items-center justify-between gap-2 text-sm">
+        <span className="text-slate-500">{label}</span>
+        <span className="flex items-center gap-1">
+          {text !== '' && calc != null && (
+            <button
+              type="button"
+              className="text-teal-700 dark:text-teal-400"
+              title={t('form.useCalculated', { value: formatDuration(calc) })}
+              aria-label={t('form.useCalculated', { value: formatDuration(calc) })}
+              onClick={() => set('durations', { ...d.durations, [k]: '' })}
+            >
+              ↺
+            </button>
+          )}
+          <input
+            className={`${inputCls} !w-20 !py-1 text-right font-semibold ${bad ? '!border-red-500' : ''}`}
+            inputMode="numeric"
+            placeholder={calc != null ? formatDuration(calc) : t('form.durationHint')}
+            value={text}
+            onChange={(e) => set('durations', { ...d.durations, [k]: e.target.value })}
+          />
+        </span>
+      </div>
+    )
+  }
   const delay = (n: number | null) => (n == null ? '' : f.delay(n))
 
   const submit = async () => {
-    if (timeInvalid || distInvalid) return
+    if (invalid) return
     setSaving(true)
     try {
       await saveFlight(full, computedKm)
@@ -344,9 +376,9 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
       </div>
 
       <div className="space-y-1 rounded-xl bg-slate-100 p-3 dark:bg-slate-800">
-        {readout(t('flight.schedDuration'), formatDuration(derived.schedDurationMin))}
-        {readout(t('flight.actualDuration'), formatDuration(derived.actualDurationMin))}
-        {readout(t('flight.flightTime'), formatDuration(derived.flightTimeMin))}
+        {durationField('sched', t('flight.schedDuration'))}
+        {durationField('actual', t('flight.actualDuration'))}
+        {durationField('flight', t('flight.flightTime'))}
         {readout(t('flight.taxiOut'), formatDuration(derived.taxiOutMin))}
         {readout(t('flight.taxiIn'), formatDuration(derived.taxiInMin))}
         {readout(t('flight.depDelay'), delay(derived.depDelayMin))}
@@ -446,7 +478,7 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
               </button>
             </>
           )}
-          <button type="submit" className={`${btnCls} ml-auto`} disabled={saving || timeInvalid || distInvalid}>
+          <button type="submit" className={`${btnCls} ml-auto`} disabled={saving || invalid}>
             {t('common.save')}
           </button>
         </div>

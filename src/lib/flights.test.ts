@@ -107,15 +107,24 @@ describe('helpers', () => {
 })
 
 describe('fallbacks and data', () => {
-  it('falls back independently at each end before the schedule', () => {
+  it('lets push-back/take-off and landing/blocks-on stand in for each other, else uses the schedule', () => {
     const m = (h: number, min = 0) => Date.UTC(2026, 0, 1, h, min)
     const utc = { schedDep: m(10), schedArr: m(12), pushback: null, takeoff: m(10, 20), landing: null, blocksOn: m(12, 30) }
-    const f = { utc, schedDurationMin: 120 }
+    const f = { utc, schedDurationMin: 120, actualDurationMin: null, flightTimeMin: null }
     expect(flightElapsed(f)).toBe(130)
     expect(flightAirborne(f)).toBe(130)
-    expect(flightElapsed({ ...f, utc: { ...utc, pushback: m(10, 5), blocksOn: null } })).toBe(115)
-    expect(flightAirborne({ ...f, utc: { ...utc, landing: m(12, 10) } })).toBe(110)
-    expect(flightElapsed({ ...f, utc: { ...utc, takeoff: null, blocksOn: null } })).toBe(120)
+    expect(flightElapsed({ ...f, utc: { ...utc, pushback: m(10, 5), landing: m(12, 10) } })).toBe(145)
+    expect(flightAirborne({ ...f, utc: { ...utc, pushback: m(10, 5), landing: m(12, 10) } })).toBe(110)
+    expect(flightElapsed({ ...f, utc: { ...utc, blocksOn: null } })).toBe(120)
+    expect(flightAirborne({ ...f, utc: { ...utc, takeoff: null } })).toBe(120)
+  })
+
+  it('prefers typed durations, and a typed one stands in for the other before the schedule', () => {
+    const utc = { schedDep: null, schedArr: null, pushback: null, takeoff: null, landing: null, blocksOn: null }
+    const f = { utc, schedDurationMin: 120, actualDurationMin: 150, flightTimeMin: null, manualDurations: ['actual' as const] }
+    expect(flightElapsed(f)).toBe(150)
+    expect(flightAirborne(f)).toBe(150)
+    expect(flightAirborne({ ...f, manualDurations: [] })).toBe(120)
   })
 
   it('maps every country to a real continent', () => {
