@@ -265,7 +265,7 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
           )}
           <input
             className={`${inputCls} !w-20 !py-1 text-right font-semibold ${bad ? '!border-red-500' : ''}`}
-            inputMode="numeric"
+            aria-label={label}
             placeholder={calc != null ? formatDuration(calc) : t('form.durationHint')}
             value={text}
             onChange={(e) => set('durations', { ...d.durations, [k]: e.target.value })}
