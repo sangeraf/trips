@@ -127,13 +127,20 @@ export function deriveFlight(r: Resolved): Derived {
   }
 }
 
-type FlightDurations = Pick<Flight, 'actualDurationMin' | 'flightTimeMin' | 'schedDurationMin'>
+type FlightTimes = Pick<Flight, 'utc' | 'schedDurationMin'>
 
-/** Time spent: block time, else flight time, else the scheduled duration. */
-export const flightElapsed = (f: FlightDurations) => f.actualDurationMin ?? f.flightTimeMin ?? f.schedDurationMin
+const span = (f: FlightTimes, dep: FlightTime[], arr: FlightTime[]) => {
+  const first = (keys: FlightTime[]) => keys.map((k) => f.utc?.[k]).find((v) => v != null) ?? null
+  const a = first(dep)
+  const b = first(arr)
+  return a != null && b != null && b >= a && b - a < 3 * DAY ? Math.round((b - a) / 60000) : f.schedDurationMin
+}
 
-/** Airborne time: flight time, else block time, else the scheduled duration. */
-export const flightAirborne = (f: FlightDurations) => f.flightTimeMin ?? f.actualDurationMin ?? f.schedDurationMin
+/** Time spent: push-back → blocks-on, each end falling back to take-off/landing, then the schedule. */
+export const flightElapsed = (f: FlightTimes) => span(f, ['pushback', 'takeoff', 'schedDep'], ['blocksOn', 'landing', 'schedArr'])
+
+/** Airborne time: take-off → landing, each end falling back to push-back/blocks-on, then the schedule. */
+export const flightAirborne = (f: FlightTimes) => span(f, ['takeoff', 'pushback', 'schedDep'], ['landing', 'blocksOn', 'schedArr'])
 
 /** Great-circle distance in km. */
 export function greatCircleKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
