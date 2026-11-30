@@ -183,7 +183,7 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
               <ColumnChart bars={s.years.map((y) => ({ agg: y, label: y.key }))} value={(a) => rankValue(a, dist)} format={rankFormat(dist)} />
               <h3 className="text-xs font-semibold text-slate-500">{t('stats.perMonth')}</h3>
               <ColumnChart
-                bars={s.months.map((m) => ({ agg: m, label: f.month(`2000-${m.key}`) }))}
+                bars={s.months.map((m) => ({ agg: m, label: f.month(`2000-${m.key}`).replace('.', '').slice(0, 3) }))}
                 value={(a) => rankValue(a, dist)}
                 format={rankFormat(dist)}
               />
