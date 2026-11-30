@@ -53,9 +53,11 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const cities = useMemo(() => cityOptions(trips, d.mode), [trips, d.mode])
   const lines = useMemo(() => lineOptions(trips, d.city, d.transitType), [trips, d.city, d.transitType])
   const companies = useMemo(() => companyOptions(trips, d.city), [trips, d.city])
-  const people = useMemo(
-    () => peopleStats(trips, ds.people, ds.flights).map((p) => ({ value: p.person.name, count: p.count })),
-    [trips, ds.people, ds.flights],
+  const stats = useMemo(() => peopleStats(trips, ds.people), [trips, ds.people])
+  const people = useMemo(() => stats.map((p) => ({ value: p.person.name, count: p.count })), [stats])
+  const companions = useMemo(
+    () => stats.map((p) => ({ value: p.person.name, count: p.perMode[d.mode] })).sort((a, b) => b.count - a.count),
+    [stats, d.mode],
   )
 
   const vehicle = useMemo(
@@ -357,7 +359,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
         <PeopleSelect
           value={d.companions}
           onChange={(v) => set('companions', v)}
-          options={people}
+          options={companions}
           locked={isPersonal ? d.driver : undefined}
         />
       </Field>

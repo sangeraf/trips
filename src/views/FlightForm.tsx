@@ -190,7 +190,7 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
     [flights, ds.vehicleTypes, ds.vehicleUnits, d.manufacturer, d.model],
   )
   const people = useMemo(
-    () => peopleStats(ds.trips, ds.people, ds.flights).map((p) => ({ value: p.person.name, count: p.count + p.flights.count })),
+    () => peopleStats(ds.trips, ds.people, ds.flights).map((p) => ({ value: p.person.name, count: p.flights.count })).sort((a, b) => b.count - a.count),
     [ds.trips, ds.people, ds.flights],
   )
 
