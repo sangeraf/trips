@@ -73,7 +73,7 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
     return flightStats(flights, (x) => {
       const vt = x.vehicleUnitId ? types.get(units.get(x.vehicleUnitId) ?? '') : undefined
       const label = vt ? `${vt.manufacturer} ${vt.model}`.trim() : ''
-      return label ? { key: normalize(label), label } : null
+      return label ? { key: normalize(label), label, manufacturer: vt?.manufacturer ?? '' } : null
     })
   }, [flights, ds.vehicleUnits, ds.vehicleTypes])
   const longest = useMemo(() => longestFlights(flights, longBy), [flights, longBy])
@@ -88,7 +88,6 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
     `${f.sig3(min / 43200)} ${t('fstats.months')}`,
     `${f.sig3(min / 525600)} ${t('fstats.years')}`,
   ]
-  const multiYear = s.years.length > 1
   const none = <p className="text-sm text-slate-500">{t('stats.none')}</p>
   const delayList = (title: string, list: DelayGroup[]) => (
     <Section title={title}>
@@ -184,11 +183,7 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
               <ColumnChart bars={s.years.map((y) => ({ agg: y, label: y.key }))} value={(a) => rankValue(a, dist)} format={rankFormat(dist)} />
               <h3 className="text-xs font-semibold text-slate-500">{t('stats.perMonth')}</h3>
               <ColumnChart
-                bars={s.months.map((m, i) => ({
-                  agg: m,
-                  label: f.month(m.key),
-                  sub: multiYear ? (i === 0 || s.months[i - 1].key.slice(0, 4) !== m.key.slice(0, 4) ? m.key.slice(0, 4) : '') : undefined,
-                }))}
+                bars={s.months.map((m) => ({ agg: m, label: f.month(`2000-${m.key}`).replace('.', '').slice(0, 3) }))}
                 value={(a) => rankValue(a, dist)}
                 format={rankFormat(dist)}
               />
@@ -222,6 +217,10 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
           <Pair narrow merged>
             <Tile value={String(s.airlines.length)} label={t('fstats.airlines')} />
             <BarList items={s.airlines} by={tops} showKm />
+          </Pair>
+          <Pair narrow merged>
+            <Tile value={String(s.manufacturers.length)} label={t('fstats.manufacturers')} />
+            <BarList items={s.manufacturers} by={tops} showKm />
           </Pair>
           <Pair narrow merged>
             <Tile value={String(s.aircraft.length)} label={t('fstats.aircraft')} />

@@ -1,6 +1,6 @@
 import { FLIGHT_CLASSES, SEAT_TYPES, type Flight } from '../db/types'
 import { CONTINENTS, continentOf } from '../data/continents'
-import { isDomestic, routeOf } from './flights'
+import { flightAirborne, flightElapsed, isDomestic, routeOf } from './flights'
 import { addFlight, airlineKey, emptyAgg, flightRouteKey, groupFlights, one, type Agg } from './stats'
 import { normalize } from './text'
 
@@ -49,7 +49,7 @@ export function bucketOf(delay: number): (typeof DELAY_BUCKETS)[number] {
 }
 
 export function longestValue(f: Flight, by: LongestBy): number | null {
-  return by === 'actual' ? (f.actualDurationMin ?? f.schedDurationMin) : by === 'flightTime' ? f.flightTimeMin : f.distanceKm
+  return by === 'actual' ? flightElapsed(f) : by === 'flightTime' ? flightAirborne(f) : f.distanceKm
 }
 
 /** Each route once, with its longest flight by the chosen measure, longest first. */
@@ -69,7 +69,13 @@ export function longestFlights(flights: Flight[], by: LongestBy, limit = 10): { 
  * Everything the flight statistics page shows. Countries and continents count once per flight each,
  * so an international flight counts for both countries and a domestic one once.
  */
-export function flightStats(flights: Flight[], aircraftOf: (f: Flight) => { key: string; label: string } | null) {
+export interface AircraftType {
+  key: string
+  label: string
+  manufacturer: string
+}
+
+export function flightStats(flights: Flight[], aircraftOf: (f: Flight) => AircraftType | null) {
   const total = emptyAgg('all', '')
   for (const f of flights) addFlight(total, f)
   const domestic = flights.filter(isDomestic).length
@@ -79,6 +85,11 @@ export function flightStats(flights: Flight[], aircraftOf: (f: Flight) => { key:
   for (const f of flights) {
     const day = new Date(`${f.date}T12:00:00`).getDay()
     if (Number.isInteger(day)) addFlight(weekdays[(day + 6) % 7], f)
+  }
+  const months = Array.from({ length: 12 }, (_, i) => emptyAgg(String(i + 1).padStart(2, '0'), ''))
+  for (const f of flights) {
+    const m = months[Number(f.date.slice(5, 7)) - 1]
+    if (m) addFlight(m, f)
   }
 
   const arr = flights.filter((f) => f.arrDelayMin != null)
@@ -92,12 +103,12 @@ export function flightStats(flights: Flight[], aircraftOf: (f: Flight) => { key:
     domestic,
     international: known - domestic,
     schedMin: sum(flights, (f) => f.schedDurationMin),
-    actualMin: sum(flights, (f) => f.actualDurationMin),
-    flightMin: sum(flights, (f) => f.flightTimeMin),
+    actualMin: sum(flights, flightElapsed),
+    flightMin: sum(flights, flightAirborne),
     classes: FLIGHT_CLASSES.map((c) => ({ key: c, count: flights.filter((f) => f.travelClass === c).length })),
     seatTypes: SEAT_TYPES.map((c) => ({ key: c, count: flights.filter((f) => f.seatType === c).length })),
     years: groupFlights(flights, (f) => one(f.date.slice(0, 4))).sort((a, b) => a.key.localeCompare(b.key)),
-    months: groupFlights(flights, (f) => one(f.date.slice(0, 7))).sort((a, b) => a.key.localeCompare(b.key)),
+    months,
     weekdays,
     continents: groupFlights(flights, (f) =>
       [...new Set([continentOf(f.fromCountry), continentOf(f.toCountry)].filter(Boolean))].map((c) => ({ key: c, label: c })),
@@ -105,9 +116,13 @@ export function flightStats(flights: Flight[], aircraftOf: (f: Flight) => { key:
     countries: groupFlights(flights, (f) => [...new Set([f.fromCountry, f.toCountry].filter(Boolean))].map((c) => ({ key: c, label: c }))),
     airports: groupFlights(flights, (f) => [...new Set([f.from, f.to].filter(Boolean))].map((c) => ({ key: c, label: c }))),
     airlines: groupFlights(flights, airlineKey),
+    manufacturers: groupFlights(flights, (f) => {
+      const m = aircraftOf(f)?.manufacturer.trim()
+      return m ? [{ key: normalize(m), label: m }] : null
+    }),
     aircraft: groupFlights(flights, (f) => {
       const a = aircraftOf(f)
-      return a ? [a] : null
+      return a ? [{ key: a.key, label: a.label }] : null
     }),
     routes: groupFlights(flights, flightRouteKey),
     delays: {

@@ -1,4 +1,4 @@
-import { DEP_SIDE, FLIGHT_TIMES, type Flight, type FlightTime } from '../db/types'
+import { DEP_SIDE, DURATION_FIELD, FLIGHT_TIMES, type Flight, type FlightDuration, type FlightTime } from '../db/types'
 import { parseTime } from './duration'
 import { addDays, localToUtc, tzOffsetMin, wallClock } from './tz'
 
@@ -127,8 +127,23 @@ export function deriveFlight(r: Resolved): Derived {
   }
 }
 
-/** Time spent: block time when known, otherwise the scheduled duration. */
-export const flightElapsed = (f: Pick<Flight, 'actualDurationMin' | 'schedDurationMin'>) => f.actualDurationMin ?? f.schedDurationMin
+type FlightTimes = Pick<Flight, 'utc' | 'schedDurationMin' | 'actualDurationMin' | 'flightTimeMin' | 'manualDurations'>
+
+const span = (f: FlightTimes, dep: FlightTime[], arr: FlightTime[]) => {
+  const first = (keys: FlightTime[]) => keys.map((k) => f.utc?.[k]).find((v) => v != null) ?? null
+  const a = first(dep)
+  const b = first(arr)
+  return a != null && b != null && b >= a && b - a < 3 * DAY ? Math.round((b - a) / 60000) : null
+}
+const manual = (f: FlightTimes, k: FlightDuration) => (f.manualDurations?.includes(k) ? f[DURATION_FIELD[k]] : null)
+
+/** Time spent: a typed actual duration, else push-back/take-off → blocks-on/landing, else a typed flight time, else the schedule. */
+export const flightElapsed = (f: FlightTimes) =>
+  manual(f, 'actual') ?? span(f, ['pushback', 'takeoff'], ['blocksOn', 'landing']) ?? manual(f, 'flight') ?? f.schedDurationMin
+
+/** Airborne time: a typed flight time, else take-off/push-back → landing/blocks-on, else a typed actual duration, else the schedule. */
+export const flightAirborne = (f: FlightTimes) =>
+  manual(f, 'flight') ?? span(f, ['takeoff', 'pushback'], ['landing', 'blocksOn']) ?? manual(f, 'actual') ?? f.schedDurationMin
 
 /** Great-circle distance in km. */
 export function greatCircleKm(lat1: number, lon1: number, lat2: number, lon2: number): number {

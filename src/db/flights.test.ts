@@ -28,6 +28,14 @@ const draft = (over: Partial<FlightDraft> = {}): FlightDraft => ({
 })
 
 describe('saveFlight', () => {
+  it('keeps typed durations over the calculated ones and restores them in the form', async () => {
+    const f = await saveFlight({ ...draft(), durations: { sched: '', actual: '2:50', flight: 'x' } }, 1450, d)
+    expect(f.actualDurationMin).toBe(170)
+    expect(f.flightTimeMin).toBe(140)
+    expect(f.manualDurations).toEqual(['actual'])
+    expect(flightToDraft(f, await loadAll(d)).durations).toEqual({ sched: '', actual: '2:50', flight: '' })
+  })
+
   it('stores UTC instants, durations and delays and keeps aircraft in their own pool', async () => {
     const f = await saveFlight({ ...draft(), manufacturer: 'Airbus', model: 'A321neo', licence: 'ha-lvb', companions: ['Anna'] }, 1450, d)
     expect(f.flightNumber).toBe('W6 2201')
@@ -121,5 +129,12 @@ describe('flightStats', () => {
     expect(s.delays.biggest[0].id).toBe(b.id)
     expect(s.delays.byAirline[0].label).toBe('Malév')
     expect(longestFlights([a, b, c], 'distance').map((x) => x.route)).toEqual(['BUD–LTN', 'BUD–DEB'])
+  })
+
+  it('adds up each calendar month across years', async () => {
+    const a = await saveFlight(draft(), 1450, d)
+    const s = flightStats([{ ...a, date: '2025-01-10' }, { ...a, date: '2026-01-20' }, { ...a, date: '2026-03-05' }], () => null)
+    expect(s.months.map((m) => m.key)).toEqual(['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'])
+    expect(s.months.map((m) => m.count).slice(0, 3)).toEqual([2, 0, 1])
   })
 })

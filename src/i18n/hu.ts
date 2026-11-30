@@ -97,6 +97,7 @@ const hu: Messages = {
     airports: 'Repülőterek',
     tops: 'Toplisták',
     airlines: 'Légitársaságok',
+    manufacturers: 'Gyártók',
     aircraft: 'Repülőgéptípusok',
     routes: 'Útvonalak',
     longest: 'Leghosszabb repülések',
