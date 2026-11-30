@@ -88,7 +88,6 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
     `${f.sig3(min / 43200)} ${t('fstats.months')}`,
     `${f.sig3(min / 525600)} ${t('fstats.years')}`,
   ]
-  const multiYear = s.years.length > 1
   const none = <p className="text-sm text-slate-500">{t('stats.none')}</p>
   const delayList = (title: string, list: DelayGroup[]) => (
     <Section title={title}>
@@ -184,11 +183,7 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
               <ColumnChart bars={s.years.map((y) => ({ agg: y, label: y.key }))} value={(a) => rankValue(a, dist)} format={rankFormat(dist)} />
               <h3 className="text-xs font-semibold text-slate-500">{t('stats.perMonth')}</h3>
               <ColumnChart
-                bars={s.months.map((m, i) => ({
-                  agg: m,
-                  label: f.month(m.key),
-                  sub: multiYear ? (i === 0 || s.months[i - 1].key.slice(0, 4) !== m.key.slice(0, 4) ? m.key.slice(0, 4) : '') : undefined,
-                }))}
+                bars={s.months.map((m) => ({ agg: m, label: f.month(`2000-${m.key}`) }))}
                 value={(a) => rankValue(a, dist)}
                 format={rankFormat(dist)}
               />

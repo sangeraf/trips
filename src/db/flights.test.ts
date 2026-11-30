@@ -130,4 +130,11 @@ describe('flightStats', () => {
     expect(s.delays.byAirline[0].label).toBe('Malév')
     expect(longestFlights([a, b, c], 'distance').map((x) => x.route)).toEqual(['BUD–LTN', 'BUD–DEB'])
   })
+
+  it('adds up each calendar month across years', async () => {
+    const a = await saveFlight(draft(), 1450, d)
+    const s = flightStats([{ ...a, date: '2025-01-10' }, { ...a, date: '2026-01-20' }, { ...a, date: '2026-03-05' }], () => null)
+    expect(s.months.map((m) => m.key)).toEqual(['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'])
+    expect(s.months.map((m) => m.count).slice(0, 3)).toEqual([2, 0, 1])
+  })
 })

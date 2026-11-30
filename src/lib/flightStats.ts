@@ -86,6 +86,11 @@ export function flightStats(flights: Flight[], aircraftOf: (f: Flight) => Aircra
     const day = new Date(`${f.date}T12:00:00`).getDay()
     if (Number.isInteger(day)) addFlight(weekdays[(day + 6) % 7], f)
   }
+  const months = Array.from({ length: 12 }, (_, i) => emptyAgg(String(i + 1).padStart(2, '0'), ''))
+  for (const f of flights) {
+    const m = months[Number(f.date.slice(5, 7)) - 1]
+    if (m) addFlight(m, f)
+  }
 
   const arr = flights.filter((f) => f.arrDelayMin != null)
   const dep = flights.filter((f) => f.depDelayMin != null)
@@ -103,7 +108,7 @@ export function flightStats(flights: Flight[], aircraftOf: (f: Flight) => Aircra
     classes: FLIGHT_CLASSES.map((c) => ({ key: c, count: flights.filter((f) => f.travelClass === c).length })),
     seatTypes: SEAT_TYPES.map((c) => ({ key: c, count: flights.filter((f) => f.seatType === c).length })),
     years: groupFlights(flights, (f) => one(f.date.slice(0, 4))).sort((a, b) => a.key.localeCompare(b.key)),
-    months: groupFlights(flights, (f) => one(f.date.slice(0, 7))).sort((a, b) => a.key.localeCompare(b.key)),
+    months,
     weekdays,
     continents: groupFlights(flights, (f) =>
       [...new Set([continentOf(f.fromCountry), continentOf(f.toCountry)].filter(Boolean))].map((c) => ({ key: c, label: c })),
