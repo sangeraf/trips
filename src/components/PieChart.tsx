@@ -4,10 +4,8 @@ import { Card } from './ui'
 
 const COLORS = ['#0f766e', '#f59e0b', '#3b82f6', '#ef4444', '#8b5cf6', '#10b981', '#64748b', '#ec4899']
 
-/** Gap between the circle column and the legend, in px (`gap-3`). */
-const GAP = 12
-/** Width of the circle column beside the legend, in px (`w-24` and `w-14`). */
-const COLUMN = { full: 96, side: 56 }
+/** Circle column (`w-24`, `w-14`) plus the gap to the legend (`gap-3`), in rem so it follows the text size. */
+const COLUMN_REM = { full: 6 + 0.75, side: 3.5 + 0.75 }
 
 /**
  * Pie with a legend of labels, values and shares; empty slices are left out.
@@ -41,7 +39,10 @@ export function PieChart({
     const el = box.current
     const legend = measure.current
     if (variant === 'stacked' || !el || !legend) return
-    const check = () => setFits(el.clientWidth - COLUMN[variant] - GAP >= legend.offsetWidth)
+    const check = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+      setFits(el.clientWidth - COLUMN_REM[variant] * rem >= legend.offsetWidth)
+    }
     check()
     const ro = new ResizeObserver(check)
     ro.observe(el)
