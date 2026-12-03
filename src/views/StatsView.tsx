@@ -93,7 +93,7 @@ export function StatsView({ ds }: { ds: Dataset }) {
   const row = (count: number, label: string, items: Agg[], opts: { countOnly?: boolean } = {}) => (
     <Pair narrow merged>
       <Tile value={String(count)} label={label} />
-      <BarList items={items} by={rank} showKm={hasKm} countOnly={opts.countOnly} />
+      <BarList items={rank === 'distance' && !opts.countOnly ? items.filter((a) => a.km > 0) : items} by={rank} showKm={hasKm} countOnly={opts.countOnly} />
     </Pair>
   )
 
