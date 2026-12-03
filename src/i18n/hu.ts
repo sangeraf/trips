@@ -98,7 +98,7 @@ const hu: Messages = {
     tops: 'Toplisták',
     airlines: 'Légitársaság',
     manufacturers: 'Gyártó',
-    aircraft: 'Repülőgéptípus',
+    aircraft: 'Repülőgép\u00adtípus',
     routes: 'Útvonal',
     longest: 'Leghosszabb repülések',
     delays: 'Késések',
