@@ -164,6 +164,11 @@ const hu: Messages = {
   },
   list: { empty: 'Még nincs utazás. Koppints a + gombra.', noMatch: 'Nincs a szűrésnek megfelelő utazás.' },
   stats: {
+    places: 'Helyek',
+    stops: 'Megállók',
+    lines: 'Viszonylatok',
+    routes: 'Útvonalak',
+    other: 'Egyéb',
     none: 'Nincs adat',
     rankBy: { count: 'Darabszám', time: 'Idő', avgAsc: 'Átlag ↑', avgDesc: 'Átlag ↓', distance: 'Táv' },
     avg: 'Átlag',
@@ -193,7 +198,7 @@ const hu: Messages = {
     from: 'Ettől',
     to: 'Eddig',
     period: 'Időszak',
-    preset: { all: 'Mind', year: 'Idén', month: 'E hónap', d30: '30 nap', custom: 'Egyéni' },
+    preset: { all: 'Mind', custom: 'Egyéni' },
   },
   people: {
     empty: 'Még nincs személy. Útitársat utazás rögzítésekor adhatsz hozzá.',

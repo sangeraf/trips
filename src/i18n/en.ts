@@ -162,6 +162,11 @@ const en = {
   },
   list: { empty: 'No trips yet. Tap + to add one.', noMatch: 'No trips match the filter.' },
   stats: {
+    places: 'Places',
+    stops: 'Stops',
+    lines: 'Lines',
+    routes: 'Routes',
+    other: 'Other',
     none: 'No data',
     rankBy: { count: 'Count', time: 'Time', avgAsc: 'Avg ↑', avgDesc: 'Avg ↓', distance: 'Distance' },
     avg: 'Average',
@@ -191,7 +196,7 @@ const en = {
     from: 'From',
     to: 'To',
     period: 'Period',
-    preset: { all: 'All', year: 'This year', month: 'This month', d30: '30 days', custom: 'Custom' },
+    preset: { all: 'All', custom: 'Custom' },
   },
   people: {
     empty: 'No people yet. Add companions when logging a trip.',

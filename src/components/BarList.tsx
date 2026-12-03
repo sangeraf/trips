@@ -8,7 +8,7 @@ export type { RankBy }
 /** Ranked list with a proportional bar, used for most-used lines, places, people and so on. */
 export function BarList({
   items,
-  limit = 10,
+  limit = 5,
   showKm,
   onClick,
   by = 'count',
