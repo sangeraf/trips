@@ -35,7 +35,7 @@ export function PeopleView({ ds }: { ds: Dataset }) {
   const stats = useMemo(() => peopleStats(ds.trips, ds.people, ds.flights), [ds.trips, ds.people, ds.flights])
   const open = stats.find((s) => s.person.id === openId)
 
-  if (open) return <PersonDetail s={open} ds={ds} onBack={() => setOpenId(null)} />
+  if (open) return <PersonDetail key={open.person.updatedAt} s={open} ds={ds} onBack={() => setOpenId(null)} />
   if (!stats.length) return <Empty>{t('people.empty')}</Empty>
   return (
     <div className="space-y-2">

@@ -17,7 +17,7 @@ export function VehiclesView({ ds }: { ds: Dataset }) {
   const [unitSort, setUnitSort] = useState<SortBy>('count')
   const stats = useMemo(() => vehicleStats(ds), [ds])
   const open = stats.find((s) => s.type.id === openId)
-  if (open) return <TypeDetail s={open} all={stats} ds={ds} sort={unitSort} onSort={setUnitSort} onBack={() => setOpenId(null)} />
+  if (open) return <TypeDetail key={open.type.updatedAt} s={open} all={stats} ds={ds} sort={unitSort} onSort={setUnitSort} onBack={() => setOpenId(null)} />
 
   const subtypes: string[] = mode === 'city' ? CITY_TYPES : mode === 'long' ? LONG_TYPES : ['']
   const ofMode = stats.filter((s) => s.type.mode === mode)
@@ -165,7 +165,7 @@ function TypeDetail({
       <Section title={t(`vehicles.${kind}s`)}>
         {s.units.length > 0 && <SortToggle value={sort} onChange={onSort} />}
         {sortAgg(s.units, sort).map((u) => (
-          <UnitRow key={u.key} u={u} ds={ds} siblings={siblings} kind={kind} />
+          <UnitRow key={`${u.key}:${u.unit.updatedAt}`} u={u} ds={ds} siblings={siblings} kind={kind} />
         ))}
       </Section>
 
