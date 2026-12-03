@@ -53,7 +53,7 @@ export function longestValue(f: Flight, by: LongestBy): number | null {
 }
 
 /** Each route once, with its longest flight by the chosen measure, longest first. */
-export function longestFlights(flights: Flight[], by: LongestBy, limit = 10): { route: string; flight: Flight; value: number }[] {
+export function longestFlights(flights: Flight[], by: LongestBy, limit = 5): { route: string; flight: Flight; value: number }[] {
   const best = new Map<string, { route: string; flight: Flight; value: number }>()
   for (const f of flights) {
     const v = longestValue(f, by)
@@ -134,7 +134,7 @@ export function flightStats(flights: Flight[], aircraftOf: (f: Flight) => Aircra
       late: arr.filter((f) => f.arrDelayMin! > FLIGHT_ON_TIME_MIN).length,
       buckets,
       padding: avgOf(both.map((f) => f.actualDurationMin! - f.schedDurationMin!)),
-      biggest: [...arr].sort((a, b) => b.arrDelayMin! - a.arrDelayMin!).filter((f) => f.arrDelayMin! > 0).slice(0, 10),
+      biggest: [...arr].sort((a, b) => b.arrDelayMin! - a.arrDelayMin!).filter((f) => f.arrDelayMin! > 0).slice(0, 5),
       byAirline: delayGroups(arr, (f) => f.arrDelayMin, (f) => (f.airline ? { key: normalize(f.airline), label: f.airline } : null)),
       byAirport: delayGroups(dep, (f) => f.depDelayMin, (f) => (f.from ? { key: f.from, label: f.from } : null)),
       byRoute: delayGroups(arr, (f) => f.arrDelayMin, (f) => ({ key: routeOf(f), label: routeOf(f) })),

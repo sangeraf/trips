@@ -93,7 +93,7 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
     <Section title={title}>
       {list.length ? (
         <div className="space-y-1">
-          {list.slice(0, 10).map((g) => (
+          {list.slice(0, 5).map((g) => (
             <Card key={g.key} className="flex items-baseline justify-between gap-2 text-sm">
               <span className="min-w-0 break-words">{g.label}</span>
               <span className="shrink-0 text-slate-500">

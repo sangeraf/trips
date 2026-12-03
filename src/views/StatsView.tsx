@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BarList, StatTiles, type RankBy } from '../components/BarList'
 import { ColumnChart, type Bar } from '../components/ColumnChart'
+import { PieChart } from '../components/PieChart'
 import { Card, Field, inputCls, Section, Segmented } from '../components/ui'
 import { hasBodyType, type Dataset, type Mode } from '../db/types'
 import { bodyTypeLabel, carriageLabel, lineLabel, seatColorLabel, subtypeLabel, useFormat } from '../i18n'
@@ -84,6 +85,7 @@ export function StatsView({ ds }: { ds: Dataset }) {
           : avgMin(m) == null
             ? '—'
             : f.avg(avgMin(m)!)
+  const pieSlices = (items: Agg[]) => items.map((a) => ({ label: a.label, value: a.count }))
   const multiYear = new Set(s.months.map((m) => m.key.slice(0, 4))).size > 1
   const chart = (bars: Bar[]) => <ColumnChart bars={bars} value={(a) => rankValue(a, rank)} format={monthValue} />
   const ranked = (title: string, items: Agg[], opts: { showKm?: boolean; limit?: number; hideEmpty?: boolean } = {}) =>
@@ -173,7 +175,7 @@ export function StatsView({ ds }: { ds: Dataset }) {
 
       {mode === 'city' && (
         <>
-          {ranked(t('stats.topCities'), s.cities, { limit: 5 })}
+          {ranked(t('stats.topCities'), s.cities)}
           {ranked(t('stats.bySubtype'), s.subtypes)}
           {ranked(t('stats.topLines'), s.cityLines)}
           {ranked(t('stats.topRoutes'), s.routes)}
@@ -198,9 +200,17 @@ export function StatsView({ ds }: { ds: Dataset }) {
 
       {mode === 'city' && (
         <>
-          {ranked(t('stats.bodyTypes'), s.bodyTypes, { hideEmpty: true })}
-          {ranked(t('stats.carriages'), s.carriages, { hideEmpty: true })}
-          {ranked(t('stats.seatColors'), s.seatColors, { hideEmpty: true })}
+          {s.bodyTypes.length > 0 && (
+            <Section title={t('stats.bodyTypes')}>
+              <PieChart slices={pieSlices(s.bodyTypes)} />
+            </Section>
+          )}
+          {(s.carriages.length > 0 || s.seatColors.length > 0) && (
+            <div className="grid grid-cols-2 gap-2">
+              <PieChart title={t('stats.carriages')} slices={pieSlices(s.carriages)} />
+              <PieChart title={t('stats.seatColors')} slices={pieSlices(s.seatColors)} />
+            </div>
+          )}
         </>
       )}
 
@@ -222,7 +232,7 @@ export function StatsView({ ds }: { ds: Dataset }) {
           <Section title={t('stats.delayByLine')}>
             {s.delays.byLine.length > 0 ? (
               <div className="space-y-1">
-                {s.delays.byLine.slice(0, 10).map((l) => (
+                {s.delays.byLine.slice(0, 5).map((l) => (
                   <Card key={l.key} className="flex items-baseline justify-between gap-2 text-sm">
                     <span className="min-w-0 break-words">{l.label}</span>
                     <span className="shrink-0 text-slate-500">
