@@ -6,6 +6,8 @@ const COLORS = ['#0f766e', '#f59e0b', '#3b82f6', '#ef4444', '#8b5cf6', '#10b981'
 
 /** Gap between the circle column and the legend, in px (`gap-3`). */
 const GAP = 12
+/** Width of the circle column beside the legend, in px (`w-24` and `w-14`). */
+const COLUMN = { full: 96, side: 56 }
 
 /**
  * Pie with a legend of labels, values and shares; empty slices are left out.
@@ -31,30 +33,29 @@ export function PieChart({
   const ends = shown.map((_, i) => shown.slice(0, i + 1).reduce((n, s) => n + s.value, 0))
   const box = useRef<HTMLDivElement>(null)
   const measure = useRef<HTMLUListElement>(null)
-  const column = useRef<HTMLDivElement>(null)
   const [fits, setFits] = useState(true)
+
+  const legendKey = shown.map((s) => `${s.label}\t${format(s.value)}`).join('\n')
 
   useLayoutEffect(() => {
     const el = box.current
-    if (variant === 'stacked' || !el) return
-    const check = () => {
-      const need = measure.current?.offsetWidth ?? 0
-      const pie = column.current?.offsetWidth ?? 0
-      setFits(el.clientWidth - pie - GAP >= need)
-    }
+    const legend = measure.current
+    if (variant === 'stacked' || !el || !legend) return
+    const check = () => setFits(el.clientWidth - COLUMN[variant] - GAP >= legend.offsetWidth)
     check()
     const ro = new ResizeObserver(check)
     ro.observe(el)
+    ro.observe(legend)
     return () => ro.disconnect()
-  }, [variant, shown.length, total, format])
+  }, [variant, legendKey])
 
   const stacked = variant === 'stacked' || !fits
   const rows = (oneLine: boolean) =>
     shown.map((s, i) => (
-      <li key={s.label} className={`flex items-baseline gap-1.5 ${oneLine ? 'whitespace-nowrap' : ''}`}>
+      <li key={s.label} className={`flex items-baseline ${oneLine ? 'gap-1.5 whitespace-nowrap' : 'flex-wrap gap-x-1.5'}`}>
         <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />
         <span className={`min-w-0 flex-1 ${oneLine ? '' : 'break-words [hyphens:auto]'}`}>{s.label}</span>
-        <span className="ml-3 shrink-0 text-slate-500">
+        <span className="ml-auto shrink-0 pl-3 text-slate-500">
           {format(s.value)} · {Math.round((s.value / total) * 100)}%
         </span>
       </li>
@@ -92,15 +93,17 @@ export function PieChart({
       {!total ? (
         <p className="text-sm text-slate-500">{t('stats.none')}</p>
       ) : (
-        <div ref={box} className={`relative flex items-center overflow-hidden ${stacked ? 'flex-col gap-2' : 'gap-3'}`}>
-          <div ref={column} className={`flex shrink-0 justify-center ${variant === 'full' && !stacked ? 'w-24' : ''}`}>
+        <div ref={box} className={`relative flex items-center ${stacked ? 'flex-col gap-2' : 'gap-3'}`}>
+          <div className={`flex shrink-0 justify-center ${variant === 'full' && !stacked ? 'w-24' : ''}`}>
             {circle}
           </div>
           <ul className={`min-w-0 space-y-0.5 text-xs ${stacked ? 'w-max max-w-full' : 'flex-1'}`}>{rows(!stacked)}</ul>
           {variant !== 'stacked' && (
-            <ul ref={measure} aria-hidden="true" className="invisible absolute left-0 top-0 w-max space-y-0.5 text-xs">
-              {rows(true)}
-            </ul>
+            <div aria-hidden="true" className="invisible absolute left-0 top-0 h-0 w-0 overflow-hidden">
+              <ul ref={measure} className="w-max space-y-0.5 text-xs">
+                {rows(true)}
+              </ul>
+            </div>
           )}
         </div>
       )}
