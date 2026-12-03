@@ -17,7 +17,7 @@ export function VehiclesView({ ds }: { ds: Dataset }) {
   const [unitSort, setUnitSort] = useState<SortBy>('count')
   const stats = useMemo(() => vehicleStats(ds), [ds])
   const open = stats.find((s) => s.type.id === openId)
-  if (open) return <TypeDetail key={open.type.updatedAt} s={open} all={stats} ds={ds} sort={unitSort} onSort={setUnitSort} onBack={() => setOpenId(null)} />
+  if (open) return <TypeDetail s={open} all={stats} ds={ds} sort={unitSort} onSort={setUnitSort} onBack={() => setOpenId(null)} />
 
   const subtypes: string[] = mode === 'city' ? CITY_TYPES : mode === 'long' ? LONG_TYPES : ['']
   const ofMode = stats.filter((s) => s.type.mode === mode)
@@ -82,6 +82,13 @@ function TypeDetail({
   const [manufacturer, setManufacturer] = useState(s.type.manufacturer)
   const [model, setModel] = useState(s.type.model)
   const [bodyText, setBodyText] = useState(bodyTypeLabel(s.type.bodyType))
+  const [seen, setSeen] = useState(s.type.updatedAt)
+  if (seen !== s.type.updatedAt) {
+    setSeen(s.type.updatedAt)
+    setManufacturer(s.type.manufacturer)
+    setModel(s.type.model)
+    setBodyText(bodyTypeLabel(s.type.bodyType))
+  }
   const isBus = hasBodyType(s.type.subtype)
   const bodyType = isBus ? bodyTypeFromText(bodyText) : ''
   const dirty = manufacturer !== s.type.manufacturer || model !== s.type.model || bodyType !== s.type.bodyType

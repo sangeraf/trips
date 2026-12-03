@@ -35,7 +35,7 @@ export function PeopleView({ ds }: { ds: Dataset }) {
   const stats = useMemo(() => peopleStats(ds.trips, ds.people, ds.flights), [ds.trips, ds.people, ds.flights])
   const open = stats.find((s) => s.person.id === openId)
 
-  if (open) return <PersonDetail key={open.person.updatedAt} s={open} ds={ds} onBack={() => setOpenId(null)} />
+  if (open) return <PersonDetail s={open} ds={ds} onBack={() => setOpenId(null)} />
   if (!stats.length) return <Empty>{t('people.empty')}</Empty>
   return (
     <div className="space-y-2">
@@ -73,6 +73,11 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
   const modeLine = useModeLine()
   const f = useFormat()
   const [name, setName] = useState(s.person.name)
+  const [seen, setSeen] = useState(s.person.updatedAt)
+  if (seen !== s.person.updatedAt) {
+    setSeen(s.person.updatedAt)
+    setName(s.person.name)
+  }
   const [rank, setRank] = useState<RankBy>('count')
   const top = useMemo(() => {
     const trips = ds.trips.filter((x) => !x.deleted && x.companionIds.includes(s.person.id))
