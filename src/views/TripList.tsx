@@ -32,7 +32,7 @@ export function TripBadge({ trip }: { trip: Trip }) {
 }
 
 export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => void }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const f = useFormat()
   const [mode, setMode] = useState<Mode | ''>('')
   const [sub, setSub] = useState('')
@@ -62,7 +62,7 @@ export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => voi
         return normalize(hay).includes(nq)
       })
       .sort((a, b) => b.date.localeCompare(a.date) || b.departureTime.localeCompare(a.departureTime) || b.createdAt - a.createdAt)
-  }, [ds.trips, mode, sub, q, units, types, people])
+  }, [ds.trips, mode, sub, q, units, types, people, i18n.language])
 
   const groups = useMemo(() => {
     const m = new Map<string, Trip[]>()
