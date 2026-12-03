@@ -193,8 +193,8 @@ export function StatsView({ ds }: { ds: Dataset }) {
                 {s.bodyTypes.length > 0 && <PieChart title={t('stats.bodyTypes')} slices={other(s.bodyTypes)} format={otherFormat} />}
                 {(s.carriages.length > 0 || s.seatColors.length > 0) && (
                   <Pair merged>
-                    <PieChart stacked title={t('stats.carriages')} slices={other(s.carriages)} format={otherFormat} />
-                    <PieChart stacked title={t('stats.seatColors')} slices={other(s.seatColors)} format={otherFormat} />
+                    <PieChart variant="stacked" title={t('stats.carriages')} slices={other(s.carriages)} format={otherFormat} />
+                    <PieChart variant="stacked" title={t('stats.seatColors')} slices={other(s.seatColors)} format={otherFormat} />
                   </Pair>
                 )}
               </div>

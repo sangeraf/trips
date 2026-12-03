@@ -1,4 +1,5 @@
 import { avgMin, type Agg } from '../lib/stats'
+import { formatDuration } from '../lib/duration'
 import i18n from 'i18next'
 import { useMemo } from 'react'
 import { initReactI18next, useTranslation } from 'react-i18next'
@@ -87,7 +88,9 @@ export function useFormat() {
         if (!h) return hu ? `${m} p` : `${m} min`
         return hu ? `${h} ó ${m} p` : `${h} h ${m} min`
       },
+      /** "Ø 21.7 min" under an hour, "Ø 1:05" from an hour up. */
       avg: (min: number) => {
+        if (min >= 60) return `Ø ${formatDuration(Math.round(min))}`
         const n = min.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
         return inst.language === 'hu' ? `Ø ${n} p` : `Ø ${n} min`
       },
@@ -96,12 +99,13 @@ export function useFormat() {
         const n = Math.abs(min).toLocaleString(locale, { maximumFractionDigits: 1 })
         return `${min > 0 ? '+' : min < 0 ? '−' : '±'}${n} ${inst.language === 'hu' ? 'p' : 'min'}`
       },
-      /** "3× · 1 h 5 min · Ø 21.7 min", plus distance when asked and known. */
+      /** "3× · 1 h 5 min · Ø 21.7 min", plus distance when asked and known; lines break only after a "·". */
       agg(a: Agg, withKm = false) {
         const avg = avgMin(a)
         return [`${a.count}×`, this.hours(a.minutes), avg == null ? '' : this.avg(avg), withKm && a.km > 0 ? this.km(a.km) : '']
           .filter(Boolean)
-          .join(' · ')
+          .map((part) => part.replace(/ /g, '\u00a0'))
+          .join('\u00a0· ')
       },
       km: (n: number) => `${n.toLocaleString(locale, { maximumFractionDigits: 1 })} km`,
       date: (iso: string) =>

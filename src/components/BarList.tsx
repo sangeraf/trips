@@ -29,7 +29,12 @@ export function BarList({
   const sorted = rank === 'count' ? items : sortAgg(items, rank)
   const top = sorted.slice(0, limit)
   const max = Math.max(1, ...top.map(metric))
-  if (!top.length) return <p className="text-sm text-slate-500">{t('stats.none')}</p>
+  if (!top.length)
+    return (
+      <Card className="flex items-center">
+        <p className="text-sm text-slate-500">{t('stats.none')}</p>
+      </Card>
+    )
   return (
     <Card className="space-y-2">
       {top.map((a) => (
