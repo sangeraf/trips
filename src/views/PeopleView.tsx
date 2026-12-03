@@ -136,10 +136,10 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
       )}
       {s.flights.count > 0 && (
         <>
-          <Section title={`${t('fstats.routes')} · ${t('people.flights')}`}>
+          <Section title={`${t('vehicles.routes')} · ${t('people.flights')}`}>
             <BarList by={rank} items={flights.routes} showKm />
           </Section>
-          <Section title={`${t('fstats.airlines')} · ${t('people.flights')}`}>
+          <Section title={`${t('vehicles.airlines')} · ${t('people.flights')}`}>
             <BarList by={rank} items={flights.airlines} showKm />
           </Section>
         </>

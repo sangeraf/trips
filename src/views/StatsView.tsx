@@ -14,6 +14,7 @@ import { usePeriod } from '../lib/usePeriod'
 
 const DIST_RANKS = ['count', 'time', 'distance'] as const satisfies readonly RankBy[]
 type DistRank = (typeof DIST_RANKS)[number]
+const OTHER_RANKS = ['count', 'time'] as const satisfies readonly RankBy[]
 
 export function StatsView({ ds }: { ds: Dataset }) {
   const { t } = useTranslation()
@@ -23,6 +24,7 @@ export function StatsView({ ds }: { ds: Dataset }) {
   const [mode, setMode] = useState<Mode | ''>('')
   const [dist, setDist] = useState<DistRank>('count')
   const [rank, setRank] = useState<RankBy>('count')
+  const [otherBy, setOtherBy] = useState<(typeof OTHER_RANKS)[number]>('count')
   const hasKm = mode !== 'city'
 
   const chooseMode = (m: Mode | '') => {
@@ -88,7 +90,8 @@ export function StatsView({ ds }: { ds: Dataset }) {
   const distFormat = (v: number) => (dist === 'count' ? String(v) : dist === 'time' ? f.hours(v) : f.km(v))
   const distValue = (a: Agg) => rankValue(a, dist)
   const multiYear = new Set(s.months.map((m) => m.key.slice(0, 4))).size > 1
-  const counted = (items: Agg[]) => items.map((a) => ({ label: a.label, value: a.count }))
+  const other = (items: Agg[]) => items.map((a) => ({ label: a.label, value: rankValue(a, otherBy) }))
+  const otherFormat = (v: number) => (otherBy === 'count' ? String(v) : f.hours(v))
   const heading = (text: string) => <h3 className="text-xs font-semibold text-slate-500">{text}</h3>
   const row = (count: number, label: string, items: Agg[], opts: { countOnly?: boolean } = {}) => (
     <Pair narrow merged>
@@ -156,68 +159,77 @@ export function StatsView({ ds }: { ds: Dataset }) {
         </div>
       </Section>
 
-      <Section title={t('stats.places')}>
-        <div className="space-y-2">
-          {mode === 'city' && row(s.cities.length, t('stats.topCities'), s.cities, { countOnly: true })}
-          {row(s.places.length, t(mode === 'city' ? 'stats.stops' : 'stats.places'), s.places, { countOnly: true })}
-        </div>
-      </Section>
-
-      <Section title={t('fstats.tops')}>
-        <div className="space-y-2">
-          <Segmented
-            value={rank}
-            onChange={setRank}
-            options={STATS_RANKS.filter((r) => hasKm || r !== 'distance').map((r) => ({ value: r, label: t(`stats.rankBy.${r}`) }))}
-          />
-          {mode !== 'city' && (mode || s.companies.length > 0) && row(s.companies.length, t('stats.companies'), s.companies)}
-          {(mode === 'long' || (!mode && s.lineTypes.length > 0)) && row(s.lineTypes.length, t('stats.lineTypes'), s.lineTypes)}
-          {mode !== 'car' && (mode || s.lines.length > 0) && row(s.lines.length, t('stats.lines'), s.lines)}
-          {row(s.routes.length, t('stats.routes'), s.routes)}
-        </div>
-      </Section>
-
-      {(mode === '' || mode === 'city') && (s.bodyTypes.length > 0 || s.carriages.length > 0 || s.seatColors.length > 0) && (
-        <Section title={t('stats.other')}>
-          <div className="space-y-2">
-            {s.bodyTypes.length > 0 && <PieChart title={t('stats.bodyTypes')} slices={counted(s.bodyTypes)} />}
-            {(s.carriages.length > 0 || s.seatColors.length > 0) && (
-              <Pair merged>
-                <PieChart title={t('stats.carriages')} slices={counted(s.carriages)} />
-                <PieChart title={t('stats.seatColors')} slices={counted(s.seatColors)} />
-              </Pair>
-            )}
-          </div>
-        </Section>
-      )}
-
-      {(mode === '' || mode === 'long') && s.delays.count > 0 && (
+      {mode && (
         <>
-          <Section title={t('stats.delays')}>
-            <StatTiles
-              tiles={[
-                { label: t('stats.avgDelay'), value: f.delay(Math.round(s.delays.avg * 10) / 10) },
-                { label: t('stats.onTime', { n: ON_TIME_MIN }), value: `${Math.round((s.delays.onTime / s.delays.count) * 100)}%` },
-                { label: t('stats.maxDelay'), value: f.delay(s.delays.max) },
-              ]}
-            />
+          <Section title={t('stats.places')}>
+            <div className="space-y-2">
+              {mode === 'city' && row(s.cities.length, t('stats.topCities'), s.cities, { countOnly: true })}
+              {row(s.places.length, t(mode === 'city' ? 'stats.stops' : 'stats.placeCount'), s.places, { countOnly: true })}
+            </div>
           </Section>
-          <Section title={t('stats.delayByLine')}>
-            {s.delays.byLine.length > 0 ? (
-              <div className="space-y-1">
-                {s.delays.byLine.slice(0, 5).map((l) => (
-                  <Card key={l.key} className="flex items-baseline justify-between gap-2 text-sm">
-                    <span className="min-w-0 break-words">{l.label}</span>
-                    <span className="shrink-0 text-slate-500">
-                      {l.count}× · Ø {f.delay(Math.round(l.avg * 10) / 10)}
-                    </span>
-                  </Card>
-                ))}
+
+          <Section title={t('fstats.tops')}>
+            <div className="space-y-2">
+              <Segmented
+                value={rank}
+                onChange={setRank}
+                options={STATS_RANKS.filter((r) => hasKm || r !== 'distance').map((r) => ({ value: r, label: t(`stats.rankBy.${r}`) }))}
+              />
+              {mode !== 'city' && (mode || s.companies.length > 0) && row(s.companies.length, t('stats.companies'), s.companies)}
+              {(mode === 'long' || (!mode && s.lineTypes.length > 0)) && row(s.lineTypes.length, t('stats.lineTypes'), s.lineTypes)}
+              {mode !== 'car' && (mode || s.lines.length > 0) && row(s.lines.length, t('stats.lines'), s.lines)}
+              {row(s.routes.length, t('stats.routes'), s.routes)}
+            </div>
+          </Section>
+
+          {mode === 'city' && (s.bodyTypes.length > 0 || s.carriages.length > 0 || s.seatColors.length > 0) && (
+            <Section title={t('stats.other')}>
+              <div className="space-y-2">
+                <Segmented
+                  value={otherBy}
+                  onChange={setOtherBy}
+                  options={OTHER_RANKS.map((r) => ({ value: r, label: t(`stats.rankBy.${r}`) }))}
+                />
+                {s.bodyTypes.length > 0 && <PieChart title={t('stats.bodyTypes')} slices={other(s.bodyTypes)} format={otherFormat} />}
+                {(s.carriages.length > 0 || s.seatColors.length > 0) && (
+                  <Pair merged>
+                    <PieChart stacked title={t('stats.carriages')} slices={other(s.carriages)} format={otherFormat} />
+                    <PieChart stacked title={t('stats.seatColors')} slices={other(s.seatColors)} format={otherFormat} />
+                  </Pair>
+                )}
               </div>
-            ) : (
-              none
-            )}
-          </Section>
+            </Section>
+          )}
+
+          {mode === 'long' && s.delays.count > 0 && (
+            <>
+              <Section title={t('stats.delays')}>
+                <StatTiles
+                  tiles={[
+                    { label: t('stats.avgDelay'), value: f.delay(Math.round(s.delays.avg * 10) / 10) },
+                    { label: t('stats.onTime', { n: ON_TIME_MIN }), value: `${Math.round((s.delays.onTime / s.delays.count) * 100)}%` },
+                    { label: t('stats.maxDelay'), value: f.delay(s.delays.max) },
+                  ]}
+                />
+              </Section>
+              <Section title={t('stats.delayByLine')}>
+                {s.delays.byLine.length > 0 ? (
+                  <div className="space-y-1">
+                    {s.delays.byLine.slice(0, 5).map((l) => (
+                      <Card key={l.key} className="flex items-baseline justify-between gap-2 text-sm">
+                        <span className="min-w-0 break-words">{l.label}</span>
+                        <span className="shrink-0 text-slate-500">
+                          {l.count}× · Ø {f.delay(Math.round(l.avg * 10) / 10)}
+                        </span>
+                      </Card>
+                    ))}
+                  </div>
+                ) : (
+                  none
+                )}
+              </Section>
+            </>
+          )}
         </>
       )}
     </div>

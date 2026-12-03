@@ -122,8 +122,8 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
             />
           </Pair>
           <Pair merged>
-            <PieChart title={t('fstats.classes')} slices={s.classes.map((c) => ({ label: FLIGHT_CLASS_LABEL[c.key], value: c.count }))} />
-            <PieChart title={t('fstats.seatTypes')} slices={s.seatTypes.map((c) => ({ label: t(`seatType.${c.key}`), value: c.count }))} />
+            <PieChart stacked title={t('fstats.classes')} slices={s.classes.map((c) => ({ label: FLIGHT_CLASS_LABEL[c.key], value: c.count }))} />
+            <PieChart stacked title={t('fstats.seatTypes')} slices={s.seatTypes.map((c) => ({ label: t(`seatType.${c.key}`), value: c.count }))} />
           </Pair>
         </div>
       </Section>

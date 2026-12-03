@@ -8,10 +8,13 @@ export function PieChart({
   slices,
   title,
   format = String,
+  stacked = false,
 }: {
   slices: { label: string; value: number }[]
   title?: string
   format?: (value: number) => string
+  /** Legend under the circle, for pies sharing a row; otherwise the legend sits right of it. */
+  stacked?: boolean
 }) {
   const { t } = useTranslation()
   const shown = slices.filter((s) => s.value > 0)
@@ -23,8 +26,8 @@ export function PieChart({
       {!total ? (
         <p className="text-sm text-slate-500">{t('stats.none')}</p>
       ) : (
-        <div className="flex flex-col items-center gap-2">
-          <svg viewBox="-1 -1 2 2" className="h-16 w-16 shrink-0 -rotate-90" role="img" aria-label={title}>
+        <div className={stacked ? 'flex flex-col items-center gap-2' : 'flex items-center gap-2'}>
+          <svg viewBox="-1 -1 2 2" className={`${stacked ? 'h-16 w-16' : 'h-14 w-14'} shrink-0 -rotate-90`} role="img" aria-label={title}>
             {shown.length === 1 ? (
               <circle r="1" fill={COLORS[0]} />
             ) : (
@@ -42,13 +45,15 @@ export function PieChart({
               })
             )}
           </svg>
-          <ul className="w-full min-w-0 space-y-0.5 text-xs">
+          <ul className="w-full min-w-0 flex-1 space-y-0.5 text-xs">
             {shown.map((s, i) => (
               <li key={s.label} className="flex items-baseline gap-1.5">
                 <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />
-                <span className="min-w-0 flex-1 break-words [hyphens:auto]">{s.label}</span>
-                <span className="shrink-0 text-slate-500">
-                  {format(s.value)} · {Math.round((s.value / total) * 100)}%
+                <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5">
+                  <span className="min-w-0 flex-auto break-words [hyphens:auto]">{s.label}</span>
+                  <span className="ml-auto shrink-0 text-slate-500">
+                    {format(s.value)} · {Math.round((s.value / total) * 100)}%
+                  </span>
                 </span>
               </li>
             ))}
