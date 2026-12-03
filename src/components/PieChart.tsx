@@ -4,7 +4,15 @@ import { Card } from './ui'
 const COLORS = ['#0f766e', '#f59e0b', '#3b82f6', '#ef4444', '#8b5cf6', '#10b981', '#64748b', '#ec4899']
 
 /** Small pie with a legend of labels, counts and shares; empty slices are left out. */
-export function PieChart({ slices, title }: { slices: { label: string; value: number }[]; title?: string }) {
+export function PieChart({
+  slices,
+  title,
+  format = String,
+}: {
+  slices: { label: string; value: number }[]
+  title?: string
+  format?: (value: number) => string
+}) {
   const { t } = useTranslation()
   const shown = slices.filter((s) => s.value > 0)
   const total = shown.reduce((n, s) => n + s.value, 0)
@@ -40,7 +48,7 @@ export function PieChart({ slices, title }: { slices: { label: string; value: nu
                 <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />
                 <span className="min-w-0 flex-1 break-words [hyphens:auto]">{s.label}</span>
                 <span className="shrink-0 text-slate-500">
-                  {s.value} · {Math.round((s.value / total) * 100)}%
+                  {format(s.value)} · {Math.round((s.value / total) * 100)}%
                 </span>
               </li>
             ))}

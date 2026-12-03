@@ -1,9 +1,11 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BarList } from '../components/BarList'
 import { ColumnChart } from '../components/ColumnChart'
+import { PeriodPicker } from '../components/PeriodPicker'
 import { PieChart } from '../components/PieChart'
-import { Card, CardRow, Field, inputCls, Section, Segmented } from '../components/ui'
+import { Pair, Small, Tile } from '../components/StatBlocks'
+import { Card, Section, Segmented } from '../components/ui'
 import { FLIGHT_CLASS_LABEL, type Dataset, type Flight } from '../db/types'
 import { useFormat } from '../i18n'
 import { formatDuration } from '../lib/duration'
@@ -21,47 +23,19 @@ import {
 } from '../lib/flightStats'
 import { rankValue, type Agg, type RankBy } from '../lib/stats'
 import { normalize } from '../lib/text'
+import { usePeriod } from '../lib/usePeriod'
 
 const FLIGHT_RANKS = ['count', 'time', 'distance'] as const satisfies readonly RankBy[]
 type FlightRank = (typeof FLIGHT_RANKS)[number]
 
-function Tile({ value, label }: { value: string; label: string }) {
-  return (
-    <Card className="flex h-full flex-col justify-center text-center">
-      <div className="text-lg font-semibold">{value}</div>
-      <div className="text-xs text-slate-500 [hyphens:auto] [overflow-wrap:anywhere]">{label}</div>
-    </Card>
-  )
-}
-
-function Small({ rows }: { rows: string[] }) {
-  return (
-    <Card className="flex h-full flex-col justify-center space-y-0.5 text-xs text-slate-500">
-      {rows.map((r) => (
-        <div key={r}>{r}</div>
-      ))}
-    </Card>
-  )
-}
-
-const Pair = ({ children, narrow, merged }: { children: ReactNode; narrow?: boolean; merged?: boolean }) => {
-  const cols = narrow ? 'grid-cols-[5.5rem_minmax(0,1fr)]' : 'grid-cols-2'
-  return merged ? <CardRow className={cols}>{children}</CardRow> : <div className={`grid gap-2 ${cols}`}>{children}</div>
-}
-
 export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) => void }) {
   const { t } = useTranslation()
   const f = useFormat()
-  const [period, setPeriod] = useState('all')
-  const [custom, setCustom] = useState({ from: '', to: '' })
+  const period = usePeriod(useMemo(() => ds.flights.filter((x) => !x.deleted).map((x) => x.date), [ds.flights]))
+  const { from, to } = period
   const [dist, setDist] = useState<FlightRank>('count')
   const [tops, setTops] = useState<FlightRank>('count')
   const [longBy, setLongBy] = useState<LongestBy>('actual')
-  const years = useMemo(
-    () => [...new Set(ds.flights.filter((x) => !x.deleted && /^\d{4}/.test(x.date)).map((x) => x.date.slice(0, 4)))].sort().reverse(),
-    [ds.flights],
-  )
-  const { from, to } = period === 'custom' ? custom : period === 'all' ? { from: '', to: '' } : { from: `${period}-01-01`, to: `${period}-12-31` }
 
   const flights = useMemo(
     () => ds.flights.filter((x) => !x.deleted && (!from || x.date >= from) && (!to || x.date <= to)),
@@ -111,25 +85,7 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
   return (
     <div className="space-y-5">
       <div className="space-y-2">
-        <select className={inputCls} value={period} onChange={(e) => setPeriod(e.target.value)} aria-label={t('stats.period')}>
-          <option value="all">{t('stats.preset.all')}</option>
-          {years.map((y) => (
-            <option key={y} value={y}>
-              {y}
-            </option>
-          ))}
-          <option value="custom">{t('stats.preset.custom')}</option>
-        </select>
-        {period === 'custom' && (
-          <div className="grid grid-cols-2 gap-2">
-            <Field label={t('stats.from')}>
-              <input type="date" className={inputCls} value={custom.from} onChange={(e) => setCustom({ ...custom, from: e.target.value })} />
-            </Field>
-            <Field label={t('stats.to')}>
-              <input type="date" className={inputCls} value={custom.to} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
-            </Field>
-          </div>
-        )}
+        <PeriodPicker period={period} />
       </div>
 
       <Section title={t('fstats.totals')}>
