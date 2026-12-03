@@ -40,8 +40,8 @@ export function bodyTypeFromText(text: string): string {
 }
 
 /** HÉV seat colours: built-in keys show translated, custom values as typed. */
-export function seatColorLabel(stored: string): string {
-  return SEAT_COLORS.includes(stored) ? i18n.t(`seatColor.${stored}`) : stored
+export function seatColorLabel(stored: string, tr: (key: string) => string = (k) => i18n.t(k)): string {
+  return SEAT_COLORS.includes(stored) ? tr(`seatColor.${stored}`) : stored
 }
 
 export function seatColorFromText(text: string): string {
@@ -65,8 +65,8 @@ export function lineLabel(t: Trip, tr: (key: string) => string = (k) => i18n.t(k
   return ''
 }
 
-export function carriageLabel(stored: string): string {
-  return /^\d+$/.test(stored) ? i18n.t('carriageN', { n: stored }) : stored
+export function carriageLabel(stored: string, tr: (key: string, o: { n: string }) => string = (k, o) => i18n.t(k, o)): string {
+  return /^\d+$/.test(stored) ? tr('carriageN', { n: stored }) : stored
 }
 
 /** "2", "2. kocsi", "Carriage 2" → "2"; anything else is kept as typed. */

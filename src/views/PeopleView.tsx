@@ -73,6 +73,11 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
   const modeLine = useModeLine()
   const f = useFormat()
   const [name, setName] = useState(s.person.name)
+  const [seen, setSeen] = useState(s.person.updatedAt)
+  if (seen !== s.person.updatedAt) {
+    setSeen(s.person.updatedAt)
+    setName(s.person.name)
+  }
   const [rank, setRank] = useState<RankBy>('count')
   const top = useMemo(() => {
     const trips = ds.trips.filter((x) => !x.deleted && x.companionIds.includes(s.person.id))
@@ -136,10 +141,10 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
       )}
       {s.flights.count > 0 && (
         <>
-          <Section title={`${t('fstats.routes')} · ${t('people.flights')}`}>
+          <Section title={`${t('vehicles.routes')} · ${t('people.flights')}`}>
             <BarList by={rank} items={flights.routes} showKm />
           </Section>
-          <Section title={`${t('fstats.airlines')} · ${t('people.flights')}`}>
+          <Section title={`${t('vehicles.airlines')} · ${t('people.flights')}`}>
             <BarList by={rank} items={flights.airlines} showKm />
           </Section>
         </>

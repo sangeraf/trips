@@ -1,16 +1,17 @@
 import { App as CapApp } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { emptyDraft, emptyFlightDraft, flightToDraft, tripToDraft, type FlightDraft, type TripDraft } from './db/repo'
 import type { Mode } from './db/types'
 import { startAutoSync, useSyncState } from './lib/autosync'
 import { todayIso } from './lib/text'
 import { useDataset } from './lib/useData'
-import { Segmented } from './components/ui'
+import { useViewMemory } from './lib/useViewMemory'
 import { isConfigured, TEXT_SIZE_PX, useSettings } from './store/settings'
 import { FlightForm } from './views/FlightForm'
-import { FlightsView, type FlightsPage } from './views/FlightsView'
+import { FlightList } from './views/FlightList'
+import { FlightStats } from './views/FlightStats'
 import { PeopleView } from './views/PeopleView'
 import { SettingsView } from './views/SettingsView'
 import { StatsView } from './views/StatsView'
@@ -21,7 +22,27 @@ import { VehiclesView } from './views/VehiclesView'
 type Tab = 'trips' | 'flights' | 'vehicles' | 'people' | 'settings'
 /** Settings opens from the gear in the top bar. */
 const TABS: Tab[] = ['trips', 'flights', 'vehicles', 'people']
-type TripsPage = 'list' | 'stats'
+type Page = 'list' | 'stats'
+type View = `trips:${Page}` | `flights:${Page}` | 'vehicles' | 'people' | 'settings'
+
+/** Compact list/stats switch that lives in the sticky top bar. */
+function HeaderSwitch({ value, onChange, labels }: { value: Page; onChange: (p: Page) => void; labels: [string, string] }) {
+  return (
+    <div className="flex min-w-0 rounded-full bg-black/20 p-0.5 text-sm font-medium" role="group">
+      {(['list', 'stats'] as const).map((p, i) => (
+        <button
+          key={p}
+          type="button"
+          aria-pressed={value === p}
+          onClick={() => onChange(p)}
+          className={`min-w-0 truncate rounded-full px-3 py-0.5 ${value === p ? 'bg-white text-teal-800' : 'text-white/90 active:bg-white/20'}`}
+        >
+          {labels[i]}
+        </button>
+      ))}
+    </div>
+  )
+}
 
 function SyncDot() {
   const running = useSyncState((s) => s.running)
@@ -37,8 +58,8 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('trips')
   const [draft, setDraft] = useState<TripDraft | null>(null)
   const [flightDraft, setFlightDraft] = useState<FlightDraft | null>(null)
-  const [flightsPage, setFlightsPage] = useState<FlightsPage>('list')
-  const [tripsPage, setTripsPage] = useState<TripsPage>('list')
+  const [flightsPage, setFlightsPage] = useState<Page>('list')
+  const [tripsPage, setTripsPage] = useState<Page>('list')
   const [chooser, setChooser] = useState(false)
   const [formKey, setFormKey] = useState(0)
   const textSize = useSettings((s) => s.textSize)
@@ -85,11 +106,32 @@ export default function App() {
     : flightDraft
       ? t(flightDraft.id ? 'app.editFlight' : 'app.newFlightTitle')
       : t(`nav.${tab}`)
+  const view: View | null = editing ? null : tab === 'trips' || tab === 'flights' ? `${tab}:${tab === 'trips' ? tripsPage : flightsPage}` : tab
+  const views = useViewMemory(view)
+  const pane = (v: View, node: () => ReactNode) =>
+    ds &&
+    views.has(v) && (
+      <div key={views.key(v)} hidden={v !== view}>
+        {node()}
+      </div>
+    )
+  const openTrip = (tr: Parameters<typeof tripToDraft>[0]) => {
+    if (!ds) return
+    setFormKey((k) => k + 1)
+    setDraft(tripToDraft(tr, ds))
+    window.scrollTo(0, 0)
+  }
 
   return (
     <div className="mx-auto min-h-screen max-w-2xl">
       <header className="sticky top-0 z-20 flex items-center justify-between bg-teal-700 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white shadow">
-        <span className="text-lg font-semibold">{title}</span>
+        {!editing && tab === 'trips' ? (
+          <HeaderSwitch value={tripsPage} onChange={setTripsPage} labels={[t('nav.trips'), t('nav.stats')]} />
+        ) : !editing && tab === 'flights' ? (
+          <HeaderSwitch value={flightsPage} onChange={setFlightsPage} labels={[t('flight.list'), t('flight.stats')]} />
+        ) : (
+          <span className="text-lg font-semibold">{title}</span>
+        )}
         <div className="flex items-center gap-3">
           <SyncDot />
           {!editing && (
@@ -112,7 +154,7 @@ export default function App() {
       </header>
 
       <main className="p-4 pb-28">
-        {!ds ? null : draft ? (
+        {ds && draft && (
           <TripForm
             key={formKey}
             initial={draft}
@@ -124,7 +166,8 @@ export default function App() {
               window.scrollTo(0, 0)
             }}
           />
-        ) : flightDraft ? (
+        )}
+        {ds && !draft && flightDraft && (
           <FlightForm
             key={formKey}
             initial={flightDraft}
@@ -132,47 +175,29 @@ export default function App() {
             onClose={() => setFlightDraft(null)}
             onCopy={(d) => openFlight({ ...d, id: undefined, createdAt: undefined, date: todayIso() })}
           />
-        ) : tab === 'flights' ? (
-          <FlightsView
-            ds={ds}
-            page={flightsPage}
-            onPage={setFlightsPage}
-            onOpen={(f) => openFlight(flightToDraft(f, ds))}
-            onNew={() => openFlight(emptyFlightDraft())}
-          />
-        ) : tab === 'trips' ? (
-          <div className="space-y-4">
-            <Segmented
-              value={tripsPage}
-              onChange={setTripsPage}
-              options={[
-                { value: 'list' as const, label: t('nav.trips') },
-                { value: 'stats' as const, label: t('nav.stats') },
-              ]}
-            />
-            {tripsPage === 'list' ? (
-              <TripList
-                ds={ds}
-                onOpen={(tr) => {
-                  setFormKey((k) => k + 1)
-                  setDraft(tripToDraft(tr, ds))
-                  window.scrollTo(0, 0)
-                }}
-              />
-            ) : (
-              <StatsView ds={ds} />
-            )}
-          </div>
-        ) : tab === 'vehicles' ? (
-          <VehiclesView ds={ds} />
-        ) : tab === 'people' ? (
-          <PeopleView ds={ds} />
-        ) : (
-          <SettingsView ds={ds} />
         )}
+        {pane('trips:list', () => <TripList ds={ds!} onOpen={openTrip} />)}
+        {pane('trips:stats', () => <StatsView ds={ds!} />)}
+        {pane('flights:list', () => <FlightList ds={ds!} onOpen={(f) => openFlight(flightToDraft(f, ds!))} />)}
+        {pane('flights:stats', () => <FlightStats ds={ds!} onOpen={(f) => openFlight(flightToDraft(f, ds!))} />)}
+        {pane('vehicles', () => <VehiclesView ds={ds!} />)}
+        {pane('people', () => <PeopleView ds={ds!} />)}
+        {pane('settings', () => <SettingsView ds={ds!} />)}
       </main>
 
-      {!editing && tab === 'trips' && tripsPage === 'list' && (
+      {view === 'flights:list' && (
+        <div className="fixed bottom-20 right-4 z-30 pb-[env(safe-area-inset-bottom)] sm:right-[max(1rem,calc(50%-20rem))]">
+          <button
+            aria-label={t('app.newFlightTitle')}
+            className="h-14 w-14 rounded-full bg-teal-700 text-3xl text-white shadow-lg active:bg-teal-800"
+            onClick={() => openFlight(emptyFlightDraft())}
+          >
+            +
+          </button>
+        </div>
+      )}
+
+      {view === 'trips:list' && (
         <div className="fixed bottom-20 right-4 z-30 flex flex-col items-end gap-2 pb-[env(safe-area-inset-bottom)] sm:right-[max(1rem,calc(50%-20rem))]">
           {chooser && (
             <>

@@ -82,6 +82,13 @@ function TypeDetail({
   const [manufacturer, setManufacturer] = useState(s.type.manufacturer)
   const [model, setModel] = useState(s.type.model)
   const [bodyText, setBodyText] = useState(bodyTypeLabel(s.type.bodyType))
+  const [seen, setSeen] = useState(s.type.updatedAt)
+  if (seen !== s.type.updatedAt) {
+    setSeen(s.type.updatedAt)
+    setManufacturer(s.type.manufacturer)
+    setModel(s.type.model)
+    setBodyText(bodyTypeLabel(s.type.bodyType))
+  }
   const isBus = hasBodyType(s.type.subtype)
   const bodyType = isBus ? bodyTypeFromText(bodyText) : ''
   const dirty = manufacturer !== s.type.manufacturer || model !== s.type.model || bodyType !== s.type.bodyType
@@ -165,7 +172,7 @@ function TypeDetail({
       <Section title={t(`vehicles.${kind}s`)}>
         {s.units.length > 0 && <SortToggle value={sort} onChange={onSort} />}
         {sortAgg(s.units, sort).map((u) => (
-          <UnitRow key={u.key} u={u} ds={ds} siblings={siblings} kind={kind} />
+          <UnitRow key={`${u.key}:${u.unit.updatedAt}`} u={u} ds={ds} siblings={siblings} kind={kind} />
         ))}
       </Section>
 

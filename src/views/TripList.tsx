@@ -56,13 +56,13 @@ export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => voi
           type?.manufacturer,
           type?.model,
           ...tr.companionIds.map((id) => people.get(id)),
-          tr.mode === 'city' ? carriageLabel(tr.carriage ?? '') : '',
-          tr.mode === 'city' ? seatColorLabel(tr.seatColor ?? '') : '',
+          tr.mode === 'city' ? carriageLabel(tr.carriage ?? '', t) : '',
+          tr.mode === 'city' ? seatColorLabel(tr.seatColor ?? '', t) : '',
         ].join(' ')
         return normalize(hay).includes(nq)
       })
       .sort((a, b) => b.date.localeCompare(a.date) || b.departureTime.localeCompare(a.departureTime) || b.createdAt - a.createdAt)
-  }, [ds.trips, mode, sub, q, units, types, people])
+  }, [ds.trips, mode, sub, q, units, types, people, t])
 
   const groups = useMemo(() => {
     const m = new Map<string, Trip[]>()

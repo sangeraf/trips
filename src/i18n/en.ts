@@ -163,6 +163,7 @@ const en = {
   list: { empty: 'No trips yet. Tap + to add one.', noMatch: 'No trips match the filter.' },
   stats: {
     places: 'Places',
+    placeCount: 'Places',
     stops: 'Stops',
     lines: 'Lines',
     routes: 'Routes',
