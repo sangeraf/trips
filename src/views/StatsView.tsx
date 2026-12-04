@@ -153,7 +153,7 @@ export function StatsView({ ds }: { ds: Dataset }) {
                 format={(a) => distFormat(distValue(a))}
               />
               {heading(t(mode ? 'stats.bySubtype' : 'stats.byMode'))}
-              <PieChart slices={s.types.map((a) => ({ label: a.label, value: distValue(a) }))} format={distFormat} />
+              <PieChart full slices={s.types.map((a) => ({ label: a.label, value: distValue(a) }))} format={distFormat} />
             </>
           )}
         </div>
@@ -190,11 +190,11 @@ export function StatsView({ ds }: { ds: Dataset }) {
                   onChange={setOtherBy}
                   options={OTHER_RANKS.map((r) => ({ value: r, label: t(`stats.rankBy.${r}`) }))}
                 />
-                {s.bodyTypes.length > 0 && <PieChart title={t('stats.bodyTypes')} slices={other(s.bodyTypes)} format={otherFormat} />}
+                {s.bodyTypes.length > 0 && <PieChart full title={t('stats.bodyTypes')} slices={other(s.bodyTypes)} format={otherFormat} />}
                 {(s.carriages.length > 0 || s.seatColors.length > 0) && (
                   <Pair merged>
-                    <PieChart variant="stacked" title={t('stats.carriages')} slices={other(s.carriages)} format={otherFormat} />
-                    <PieChart variant="stacked" title={t('stats.seatColors')} slices={other(s.seatColors)} format={otherFormat} />
+                    <PieChart title={t('stats.carriages')} slices={other(s.carriages)} format={otherFormat} />
+                    <PieChart title={t('stats.seatColors')} slices={other(s.seatColors)} format={otherFormat} />
                   </Pair>
                 )}
               </div>

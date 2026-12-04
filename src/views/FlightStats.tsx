@@ -90,10 +90,9 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
 
       <Section title={t('fstats.totals')}>
         <div className="space-y-2">
-          <Pair narrow merged>
+          <Pair merged>
             <Tile value={String(s.total.count)} label={t('fstats.flights')} />
             <PieChart
-              variant="side"
               slices={[
                 { label: t('fstats.domestic'), value: s.domestic },
                 { label: t('fstats.international'), value: s.international },
@@ -123,8 +122,8 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
             />
           </Pair>
           <Pair merged>
-            <PieChart variant="stacked" title={t('fstats.classes')} slices={s.classes.map((c) => ({ label: FLIGHT_CLASS_LABEL[c.key], value: c.count }))} />
-            <PieChart variant="stacked" title={t('fstats.seatTypes')} slices={s.seatTypes.map((c) => ({ label: t(`seatType.${c.key}`), value: c.count }))} />
+            <PieChart title={t('fstats.classes')} slices={s.classes.map((c) => ({ label: FLIGHT_CLASS_LABEL[c.key], value: c.count }))} />
+            <PieChart title={t('fstats.seatTypes')} slices={s.seatTypes.map((c) => ({ label: t(`seatType.${c.key}`), value: c.count }))} />
           </Pair>
         </div>
       </Section>
@@ -153,10 +152,10 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
 
       <Section title={t('fstats.destinations')}>
         <div className="space-y-2">
-          <Pair narrow merged>
-            <Tile value={String(s.continents.length)} label={t('fstats.continents')} />
-            <PieChart variant="side" slices={s.continents.map((c) => ({ label: t(`continent.${c.key}`), value: c.count }))} />
-          </Pair>
+          <PieChart
+            lead={<Tile value={String(s.continents.length)} label={t('fstats.continents')} />}
+            slices={s.continents.map((c) => ({ label: t(`continent.${c.key}`), value: c.count }))}
+          />
           <Pair narrow merged>
             <Tile value={String(s.countries.length)} label={t('fstats.countries')} />
             <BarList items={s.countries.map((c) => ({ ...c, label: f.country(c.key) }))} countOnly />
@@ -226,13 +225,12 @@ export function FlightStats({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =
             <Tile value={s.delays.depAvg == null ? '—' : f.delay(Math.round(s.delays.depAvg * 10) / 10)} label={t('fstats.avgDep')} />
             <Tile value={s.delays.arrAvg == null ? '—' : f.delay(Math.round(s.delays.arrAvg * 10) / 10)} label={t('fstats.avgArr')} />
           </Pair>
-          <Pair narrow>
+          <Pair>
             <Tile
               value={s.delays.arrCount ? `${Math.round(((s.delays.early + s.delays.onTime) / s.delays.arrCount) * 100)}%` : '—'}
               label={t('fstats.onTime', { n: FLIGHT_ON_TIME_MIN })}
             />
             <PieChart
-              variant="side"
               slices={[
                 { label: t('fstats.early'), value: s.delays.early },
                 { label: t('fstats.onTimeShort'), value: s.delays.onTime },
