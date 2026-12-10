@@ -74,18 +74,20 @@ export function lineStops(r: Route): string[] {
   return lineWalk(r).filter((s) => !seen.has(low(s)) && !!seen.add(low(s)))
 }
 
-/** Walk indexes of the segments a ride uses: forward along the route, to the nearest matching stop. */
+/**
+ * Walk indexes of the segments a ride uses: forward along the route, to the nearest matching stop.
+ * A ride back to its own start is one lap: round a loop it starts at, else the whole route.
+ */
 export function ridePath(walk: string[], from: string, to: string): number[] | null {
   const n = walk.length
   const k = walk.map(low)
   const a = low(from)
   const b = low(to)
-  if (a === b) return null
   let best = 0
   let start = -1
   for (let i = 0; i < n; i++) {
     if (k[i] !== a) continue
-    for (let d = 1; d < n && (!best || d < best); d++)
+    for (let d = 1; d <= n && (!best || d < best); d++)
       if (k[(i + d) % n] === b) {
         best = d
         start = i
