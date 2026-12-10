@@ -30,8 +30,8 @@ export function StatsView({ ds }: { ds: Dataset }) {
   const hasKm = mode !== 'city'
 
   const chooseMode = (m: Mode | '') => {
+    if (m !== mode) setSub('')
     setMode(m)
-    setSub('')
     if (m === 'city') {
       if (dist === 'distance') setDist('count')
       if (rank === 'distance') setRank('count')
