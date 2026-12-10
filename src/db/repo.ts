@@ -621,7 +621,7 @@ export async function saveCustomAirport(a: Omit<CustomAirport, keyof SyncRecord>
 
 export type LineDraft = Omit<SavedLine, keyof SyncRecord> & { id?: string; createdAt?: number }
 
-export const emptyLine = (): LineDraft => ({ mode: 'city', subtype: 'tram', city: '', company: '', line: '', stops: ['', ''] })
+export const emptyLine = (): LineDraft => ({ mode: 'city', subtype: 'tram', city: '', company: '', lineType: '', line: '', stops: ['', ''] })
 
 export async function saveLine(draft: LineDraft, d: TripsDb = db): Promise<SavedLine> {
   const now = Date.now()
@@ -630,6 +630,7 @@ export async function saveLine(draft: LineDraft, d: TripsDb = db): Promise<Saved
     subtype: draft.subtype,
     city: draft.mode === 'city' ? clean(draft.city) : '',
     company: draft.mode === 'long' ? clean(draft.company) : '',
+    lineType: draft.mode === 'long' ? clean(draft.lineType ?? '') : '',
     line: clean(draft.line),
     stops: draft.stops.map(clean).filter(Boolean),
     id: draft.id ?? newId(),

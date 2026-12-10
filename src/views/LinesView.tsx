@@ -17,7 +17,7 @@ const SUBTYPES = [...CITY_TYPES.map((s) => ['city', s] as const), ...LONG_TYPES.
 const savedLineLabel = (l: SavedLine) =>
   l.mode === 'city'
     ? `${subtypeLabel('city', l.subtype, true)} ${l.line}${l.city ? ` · ${l.city}` : ''}`
-    : [l.company, l.line].filter(Boolean).join(' ')
+    : [l.company, l.lineType, l.line].filter(Boolean).join(' ')
 
 export function LinesView({ ds, onOpenTrip }: { ds: Dataset; onOpenTrip: (t: Trip) => void }) {
   const { t } = useTranslation()
@@ -52,7 +52,7 @@ export function LinesView({ ds, onOpenTrip }: { ds: Dataset; onOpenTrip: (t: Tri
     sub,
     items: lines
       .filter((l) => l.mode === mode && l.subtype === sub)
-      .sort((a, b) => a.line.localeCompare(b.line, undefined, { numeric: true }) || a.city.localeCompare(b.city) || a.company.localeCompare(b.company)),
+      .sort((a, b) => a.line.localeCompare(b.line, undefined, { numeric: true }) || a.city.localeCompare(b.city) || a.company.localeCompare(b.company) || (a.lineType ?? '').localeCompare(b.lineType ?? '')),
   })).filter((g) => g.items.length)
 
   return (
@@ -232,6 +232,7 @@ function LineEditor({
 
   const cities = useMemo(() => cityOptions(trips, 'city'), [trips])
   const companies = useMemo(() => longOptions(trips, 'company', d.subtype), [trips, d.subtype])
+  const lineTypes = useMemo(() => longOptions(trips, 'lineType', d.subtype, d.company), [trips, d.subtype, d.company])
   const lineNames = useMemo(
     () => (d.mode === 'city' ? lineOptions(trips, d.city, d.subtype) : longOptions(trips, 'lineName', d.subtype, d.company)),
     [trips, d.mode, d.city, d.company, d.subtype],
@@ -239,7 +240,7 @@ function LineEditor({
   const places = useMemo(() => placeOptions(trips, d.mode, d.mode === 'city' ? d.city : ''), [trips, d.mode, d.city])
 
   const filled = stops.map((s) => s.v.trim()).filter(Boolean)
-  const duplicate = ds.lines.some((l) => !l.deleted && l.id !== d.id && sameLine(l, { ...d, city: d.mode === 'city' ? d.city.trim() : '', company: d.mode === 'long' ? d.company.trim() : '', line: d.line.trim() }))
+  const duplicate = ds.lines.some((l) => !l.deleted && l.id !== d.id && sameLine(l, { ...d, city: d.mode === 'city' ? d.city.trim() : '', company: d.mode === 'long' ? d.company.trim() : '', lineType: d.mode === 'long' ? (d.lineType ?? '').trim() : '', line: d.line.trim() }))
   const repeated = filled.some((s, i) => filled.findIndex((x) => x.toLowerCase() === s.toLowerCase()) !== i)
   const error = duplicate ? t('lines.duplicate') : filled.length < 2 ? t('lines.needStops') : repeated ? t('lines.repeatedStop') : ''
   const canSave = !!d.line.trim() && !error
@@ -282,20 +283,28 @@ function LineEditor({
         onChange={(v) => set('subtype', v)}
         options={(d.mode === 'city' ? CITY_TYPES : LONG_TYPES).map((s) => ({ value: s as string, label: subtypeLabel(d.mode, s, true) }))}
       />
-      <div className="grid grid-cols-2 gap-3">
-        {d.mode === 'city' ? (
+      {d.mode === 'city' ? (
+        <div className="grid grid-cols-2 gap-3">
           <Field label={t('field.city')}>
             <Autocomplete value={d.city} onChange={(v) => set('city', v)} options={cities} />
           </Field>
-        ) : (
-          <Field label={t('field.company')}>
-            <Autocomplete value={d.company} onChange={(v) => set('company', v)} options={companies} />
+          <Field label={t('field.line')}>
+            <Autocomplete value={d.line} onChange={(v) => set('line', v)} options={lineNames} autoCapitalize="characters" />
           </Field>
-        )}
-        <Field label={t(d.mode === 'city' ? 'field.line' : 'field.lineName')}>
-          <Autocomplete value={d.line} onChange={(v) => set('line', v)} options={lineNames} autoCapitalize="characters" />
-        </Field>
-      </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={t('field.company')}>
+            <Autocomplete value={d.company} onChange={(v) => set('company', v)} options={companies} autoCapitalize="sentences" />
+          </Field>
+          <Field label={t('field.lineType')}>
+            <Autocomplete value={d.lineType ?? ''} onChange={(v) => set('lineType', v)} options={lineTypes} autoCapitalize="sentences" />
+          </Field>
+          <Field label={t('field.lineName')}>
+            <Autocomplete value={d.line} onChange={(v) => set('line', v)} options={lineNames} autoCapitalize="sentences" />
+          </Field>
+        </div>
+      )}
 
       <Section title={t('lines.stops')}>
         <ol className="space-y-2">

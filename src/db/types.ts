@@ -188,6 +188,8 @@ export interface SavedLine extends SyncRecord {
   city: string
   /** Long distance only */
   company: string
+  /** Long distance only, e.g. "IC" */
+  lineType: string
   /** City: line number; long distance: line name */
   line: string
   stops: string[]

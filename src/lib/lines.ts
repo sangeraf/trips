@@ -4,7 +4,7 @@ import type { Option } from './suggest'
 /** Lines and stops match ignoring case only; accents, spaces and punctuation count. */
 export const sameText = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
-export type LineIdentity = Pick<SavedLine, 'mode' | 'subtype' | 'city' | 'company' | 'line'>
+export type LineIdentity = Pick<SavedLine, 'mode' | 'subtype' | 'city' | 'company' | 'line'> & { lineType?: string }
 
 interface LineFields {
   mode: Mode
@@ -12,16 +12,17 @@ interface LineFields {
   longType?: LongType
   city?: string
   company?: string
+  lineType?: string
   line?: string
   lineName?: string
 }
 
-/** City: subtype + city + line number. Long distance: subtype + company + line name. */
+/** City: subtype + city + line number. Long distance: subtype + company + line type + line name. */
 export function tripLineIdentity(t: LineFields): LineIdentity | null {
   if (t.mode === 'city' && t.transitType && t.line)
-    return { mode: 'city', subtype: t.transitType, city: t.city ?? '', company: '', line: t.line }
+    return { mode: 'city', subtype: t.transitType, city: t.city ?? '', company: '', lineType: '', line: t.line }
   if (t.mode === 'long' && t.longType && t.lineName)
-    return { mode: 'long', subtype: t.longType, city: '', company: t.company ?? '', line: t.lineName }
+    return { mode: 'long', subtype: t.longType, city: '', company: t.company ?? '', lineType: t.lineType ?? '', line: t.lineName }
   return null
 }
 
@@ -30,7 +31,9 @@ export function sameLine(a: LineIdentity, b: LineIdentity): boolean {
     a.mode === b.mode &&
     a.subtype === b.subtype &&
     sameText(a.line, b.line) &&
-    (a.mode === 'city' ? sameText(a.city, b.city) : sameText(a.company, b.company))
+    (a.mode === 'city'
+      ? sameText(a.city, b.city)
+      : sameText(a.company, b.company) && sameText(a.lineType ?? '', b.lineType ?? ''))
   )
 }
 

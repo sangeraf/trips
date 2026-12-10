@@ -10,6 +10,7 @@ const line: SavedLine = {
   subtype: 'tram',
   city: 'Budapest',
   company: '',
+  lineType: '',
   line: '4',
   stops: ['Széll Kálmán tér', 'Margit híd', 'Oktogon', 'Blaha Lujza tér'],
 }
@@ -25,11 +26,13 @@ describe('saved lines', () => {
     expect(findLine([{ ...line, deleted: true }], tripLineIdentity(ride('a', 'b')))).toBeUndefined()
   })
 
-  it('matches long-distance trips by subtype, company and line name', () => {
-    const long: SavedLine = { ...line, mode: 'long', subtype: 'train', city: '', company: 'MÁV', line: 'Tokaj' }
-    const t = { mode: 'long', longType: 'train', company: 'máv', lineName: 'tokaj', from: 'x', to: 'y' } as Trip
+  it('matches long-distance trips by subtype, company, line type and line name', () => {
+    const long: SavedLine = { ...line, mode: 'long', subtype: 'train', city: '', company: 'MÁV', lineType: 'IC', line: 'Tokaj' }
+    const t = { mode: 'long', longType: 'train', company: 'máv', lineType: 'ic', lineName: 'tokaj', from: 'x', to: 'y' } as Trip
     expect(lineTrips(long, [t])).toHaveLength(1)
     expect(lineTrips(long, [{ ...t, company: 'MAV' } as Trip])).toHaveLength(0)
+    expect(lineTrips(long, [{ ...t, lineType: 'Sebesvonat' } as Trip])).toHaveLength(0)
+    expect(lineTrips(long, [{ ...t, longType: 'coach' } as Trip])).toHaveLength(0)
   })
 
   it('counts a ride on every segment between its endpoints, per direction', () => {
