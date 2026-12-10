@@ -16,7 +16,11 @@ if (matchMedia('(pointer: coarse)').matches) {
     const el = e.target
     if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return
     if (['checkbox', 'radio', 'date', 'time', 'file'].includes(el.type)) return
-    setTimeout(() => el.scrollIntoView({ block: 'start', behavior: 'smooth' }), 300)
+    const scroll = () => el.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    setTimeout(scroll, 300)
+    // A field focused from code gets its keyboard later than a tapped one: scroll again once the view shrinks.
+    window.addEventListener('resize', scroll, { once: true })
+    setTimeout(() => window.removeEventListener('resize', scroll), 1500)
   })
 }
 

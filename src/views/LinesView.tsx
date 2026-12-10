@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Autocomplete } from '../components/Autocomplete'
 import { StatTiles } from '../components/BarList'
@@ -352,6 +353,7 @@ function LineEditor({
     (initial.stops.length >= 2 ? initial.stops : [...initial.stops, '', ''].slice(0, 2)).map((v, i) => ({ k: stopKey++, v, dir: initial.dirs?.[i] ?? 'both' })),
   )
   const [tried, setTried] = useState(false)
+  const listRef = useRef<HTMLOListElement>(null)
   const set = <K extends keyof LineDraft>(k: K, v: LineDraft[K]) => setD((s) => ({ ...s, [k]: v }))
   const trips = ds.trips
 
@@ -392,6 +394,13 @@ function LineEditor({
       ;[next[i], next[i + by]] = [next[i + by], next[i]]
       return next
     })
+
+  // Focusing inside the tap itself is what lets Android's WebView open the keyboard.
+  const addStop = () => {
+    const k = stopKey++
+    flushSync(() => setStops((x) => [...x, { k, v: '', dir: 'both' }]))
+    listRef.current?.querySelector<HTMLInputElement>(`li[data-k="${k}"] input`)?.focus()
+  }
 
   const save = async () => {
     setTried(true)
@@ -447,9 +456,9 @@ function LineEditor({
 
       <Section title={t('lines.stops')}>
         <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.dirHint')}</p>
-        <ol className="space-y-2">
+        <ol ref={listRef} className="space-y-2">
           {stops.map((s, i) => (
-            <li key={s.k} className="flex items-center gap-1">
+            <li key={s.k} data-k={s.k} className="flex items-center gap-1">
               <span className="w-5 shrink-0 text-right text-xs tabular-nums text-slate-400">{i + 1}.</span>
               {i <= ends[0] || i >= ends[1] ? <span className="w-7 shrink-0" /> : <DirToggle dir={s.dir} onChange={(dir) => update(i, { dir })} />}
               <div className="min-w-0 flex-1" aria-label={t('lines.stopN', { n: i + 1 })}>
@@ -474,7 +483,7 @@ function LineEditor({
           ))}
         </ol>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={btnGhostCls} onClick={() => setStops((x) => [...x, { k: stopKey++, v: '', dir: 'both' }])}>
+          <button type="button" className={btnGhostCls} onClick={addStop}>
             + {t('lines.addStop')}
           </button>
           <button type="button" className={btnGhostCls} onClick={() => setStops((x) => [...x].reverse().map((s) => ({ ...s, dir: swapDir(s.dir) })))}>
