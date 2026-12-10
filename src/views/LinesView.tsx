@@ -338,14 +338,15 @@ function LineEditor({
   const last = filled.length > 1 ? filled[filled.length - 1] : '…'
 
   const reverse = () => {
+    const keep = (xs: Item[] | null) => xs?.filter((s) => clean(s.v))
     const r = reverseRoute<Item>({
-      stops,
+      stops: keep(stops) ?? [],
       shape: d.shape,
-      backVia: back ?? undefined,
-      endLoop: endLoop ?? undefined,
-      startLoop: startLoop ?? undefined,
+      backVia: keep(back),
+      endLoop: keep(endLoop),
+      startLoop: keep(startLoop),
     })
-    setStops(r.stops)
+    setStops(r.stops.length >= 2 ? r.stops : [...r.stops, ...toItems(['', ''])].slice(0, 2))
     setBack(r.backVia ?? null)
     setEndLoop(r.endLoop ?? null)
     setStartLoop(r.startLoop ?? null)
