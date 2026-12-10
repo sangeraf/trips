@@ -18,6 +18,7 @@ import {
   type SeatType,
   type VehicleMode,
   type Person,
+  type SavedLine,
   type SyncRecord,
   type Trip,
   type VehicleType,
@@ -107,18 +108,19 @@ export function emptyDraft(mode: Mode): TripDraft {
 export const alive = <T extends SyncRecord>(r: T | undefined): T | undefined => (r && !r.deleted ? r : undefined)
 
 export async function loadAll(d: TripsDb = db): Promise<Dataset> {
-  const [trips, vehicleTypes, vehicleUnits, people, flights, airports] = await Promise.all([
+  const [trips, vehicleTypes, vehicleUnits, people, flights, airports, lines] = await Promise.all([
     d.trips.toArray(),
     d.vehicleTypes.toArray(),
     d.vehicleUnits.toArray(),
     d.people.toArray(),
     d.flights.toArray(),
     d.airports.toArray(),
+    d.lines.toArray(),
   ])
-  return { trips, vehicleTypes, vehicleUnits, people, flights, airports }
+  return { trips, vehicleTypes, vehicleUnits, people, flights, airports, lines }
 }
 
-const ALL_TABLES = (d: TripsDb) => [d.trips, d.vehicleTypes, d.vehicleUnits, d.people, d.flights, d.airports]
+const ALL_TABLES = (d: TripsDb) => [d.trips, d.vehicleTypes, d.vehicleUnits, d.people, d.flights, d.airports, d.lines]
 
 export function tripToDraft(trip: Trip, ds: Pick<Dataset, 'vehicleTypes' | 'vehicleUnits' | 'people'>): TripDraft {
   const unit = ds.vehicleUnits.find((u) => u.id === trip.vehicleUnitId)
@@ -439,6 +441,7 @@ export async function mergeIntoLocal(remote: Dataset, d: TripsDb = db): Promise<
       d.people.bulkPut(toWrite(dataset.people, local.people, changed.people)),
       d.flights.bulkPut(toWrite(dataset.flights, local.flights, changed.flights)),
       d.airports.bulkPut(toWrite(dataset.airports, local.airports, changed.airports)),
+      d.lines.bulkPut(toWrite(dataset.lines, local.lines, changed.lines)),
     ])
     return dataset
   })
@@ -613,4 +616,31 @@ export async function saveCustomAirport(a: Omit<CustomAirport, keyof SyncRecord>
   await d.airports.put(rec)
   emitLocalChange()
   return rec
+}
+
+export type LineDraft = Omit<SavedLine, keyof SyncRecord> & { id?: string; createdAt?: number }
+
+export const emptyLine = (): LineDraft => ({ mode: 'city', subtype: 'tram', city: '', company: '', line: '', stops: ['', ''] })
+
+export async function saveLine(draft: LineDraft, d: TripsDb = db): Promise<SavedLine> {
+  const now = Date.now()
+  const rec: SavedLine = {
+    mode: draft.mode,
+    subtype: draft.subtype,
+    city: draft.mode === 'city' ? clean(draft.city) : '',
+    company: draft.mode === 'long' ? clean(draft.company) : '',
+    line: clean(draft.line),
+    stops: draft.stops.map(clean).filter(Boolean),
+    id: draft.id ?? newId(),
+    createdAt: draft.createdAt ?? now,
+    updatedAt: now,
+  }
+  await d.lines.put(rec)
+  emitLocalChange()
+  return rec
+}
+
+export async function deleteLine(id: string, d: TripsDb = db): Promise<void> {
+  await d.lines.update(id, { deleted: true, updatedAt: Date.now() })
+  emitLocalChange()
 }

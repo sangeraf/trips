@@ -12,6 +12,7 @@ import { isConfigured, TEXT_SIZE_PX, useSettings } from './store/settings'
 import { FlightForm } from './views/FlightForm'
 import { FlightList } from './views/FlightList'
 import { FlightStats } from './views/FlightStats'
+import { LinesView } from './views/LinesView'
 import { PeopleView } from './views/PeopleView'
 import { SettingsView } from './views/SettingsView'
 import { StatsView } from './views/StatsView'
@@ -23,21 +24,23 @@ type Tab = 'trips' | 'flights' | 'vehicles' | 'people' | 'settings'
 /** Settings opens from the gear in the top bar. */
 const TABS: Tab[] = ['trips', 'flights', 'vehicles', 'people']
 type Page = 'list' | 'stats'
-type View = `trips:${Page}` | `flights:${Page}` | 'vehicles' | 'people' | 'settings'
+type TripsPage = 'list' | 'lines' | 'stats'
+type View = `trips:${TripsPage}` | `flights:${Page}` | 'vehicles' | 'people' | 'settings'
 
-/** Compact list/stats switch that lives in the sticky top bar. */
-function HeaderSwitch({ value, onChange, labels }: { value: Page; onChange: (p: Page) => void; labels: [string, string] }) {
+/** Compact page switch that lives in the sticky top bar. */
+function HeaderSwitch<P extends string>({ value, onChange, options }: { value: P; onChange: (p: P) => void; options: [P, string][] }) {
+  const pad = options.length > 2 ? 'px-2.5' : 'px-3'
   return (
     <div className="flex min-w-0 rounded-full bg-black/20 p-0.5 text-sm font-medium" role="group">
-      {(['list', 'stats'] as const).map((p, i) => (
+      {options.map(([p, label]) => (
         <button
           key={p}
           type="button"
           aria-pressed={value === p}
           onClick={() => onChange(p)}
-          className={`min-w-0 truncate rounded-full px-3 py-0.5 ${value === p ? 'bg-white text-teal-800' : 'text-white/90 active:bg-white/20'}`}
+          className={`min-w-0 truncate rounded-full ${pad} py-0.5 ${value === p ? 'bg-white text-teal-800' : 'text-white/90 active:bg-white/20'}`}
         >
-          {labels[i]}
+          {label}
         </button>
       ))}
     </div>
@@ -59,7 +62,7 @@ export default function App() {
   const [draft, setDraft] = useState<TripDraft | null>(null)
   const [flightDraft, setFlightDraft] = useState<FlightDraft | null>(null)
   const [flightsPage, setFlightsPage] = useState<Page>('list')
-  const [tripsPage, setTripsPage] = useState<Page>('list')
+  const [tripsPage, setTripsPage] = useState<TripsPage>('list')
   const [chooser, setChooser] = useState(false)
   const [formKey, setFormKey] = useState(0)
   const textSize = useSettings((s) => s.textSize)
@@ -79,7 +82,7 @@ export default function App() {
       const s = state.current
       if (s.draft) setDraft(null)
       else if (s.flightDraft) setFlightDraft(null)
-      else if (s.tab === 'trips' && s.tripsPage === 'stats') setTripsPage('list')
+      else if (s.tab === 'trips' && s.tripsPage !== 'list') setTripsPage('list')
       else if (s.tab === 'flights' && s.flightsPage === 'stats') setFlightsPage('list')
       else if (s.chooser) setChooser(false)
       else if (s.tab !== 'trips') setTab('trips')
@@ -106,7 +109,7 @@ export default function App() {
     : flightDraft
       ? t(flightDraft.id ? 'app.editFlight' : 'app.newFlightTitle')
       : t(`nav.${tab}`)
-  const view: View | null = editing ? null : tab === 'trips' || tab === 'flights' ? `${tab}:${tab === 'trips' ? tripsPage : flightsPage}` : tab
+  const view: View | null = editing ? null : tab === 'trips' ? `trips:${tripsPage}` : tab === 'flights' ? `flights:${flightsPage}` : tab
   const views = useViewMemory(view)
   const pane = (v: View, node: () => ReactNode) =>
     ds &&
@@ -126,9 +129,22 @@ export default function App() {
     <div className="mx-auto min-h-screen max-w-2xl">
       <header className="sticky top-0 z-20 flex items-center justify-between bg-teal-700 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white shadow">
         {!editing && tab === 'trips' ? (
-          <HeaderSwitch value={tripsPage} onChange={setTripsPage} labels={[t('nav.trips'), t('nav.stats')]} />
+          <HeaderSwitch
+            value={tripsPage} onChange={setTripsPage} options={[
+              ['list', t('nav.trips')],
+              ['lines', t('nav.lines')],
+              ['stats', t('nav.stats')],
+            ]}
+          />
         ) : !editing && tab === 'flights' ? (
-          <HeaderSwitch value={flightsPage} onChange={setFlightsPage} labels={[t('flight.list'), t('flight.stats')]} />
+          <HeaderSwitch
+            value={flightsPage}
+            onChange={setFlightsPage}
+            options={[
+              ['list', t('flight.list')],
+              ['stats', t('flight.stats')],
+            ]}
+          />
         ) : (
           <span className="text-lg font-semibold">{title}</span>
         )}
@@ -177,6 +193,7 @@ export default function App() {
           />
         )}
         {pane('trips:list', () => <TripList ds={ds!} onOpen={openTrip} />)}
+        {pane('trips:lines', () => <LinesView ds={ds!} />)}
         {pane('trips:stats', () => <StatsView ds={ds!} />)}
         {pane('flights:list', () => <FlightList ds={ds!} onOpen={(f) => openFlight(flightToDraft(f, ds!))} />)}
         {pane('flights:stats', () => <FlightStats ds={ds!} onOpen={(f) => openFlight(flightToDraft(f, ds!))} />)}

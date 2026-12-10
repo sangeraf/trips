@@ -1,5 +1,5 @@
 import { normalize } from '../lib/text'
-import type { CustomAirport, Dataset, Flight, Person, SyncRecord, Trip, VehicleType, VehicleUnit } from './types'
+import type { CustomAirport, Dataset, Flight, Person, SavedLine, SyncRecord, Trip, VehicleType, VehicleUnit } from './types'
 
 /** Last-writer-wins merge by id. On equal timestamps a tombstone wins so deletions are never lost. */
 export function mergeLww<T extends SyncRecord>(a: T[], b: T[]): T[] {
@@ -22,6 +22,7 @@ export function mergeDatasets(a: Dataset, b: Dataset): Dataset {
     people: mergeLww(a.people, b.people),
     flights: mergeLww(a.flights ?? [], b.flights ?? []),
     airports: mergeLww(a.airports ?? [], b.airports ?? []),
+    lines: mergeLww(a.lines ?? [], b.lines ?? []),
   }
 }
 
@@ -72,6 +73,7 @@ export interface DedupeResult {
     people: Person[]
     flights: Flight[]
     airports: CustomAirport[]
+    lines: SavedLine[]
   }
 }
 
@@ -132,6 +134,7 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
       people: apply(ds.people, people),
       flights: apply(ds.flights ?? [], flights),
       airports: apply(ds.airports ?? [], airports),
+      lines: ds.lines ?? [],
     },
     changed: {
       trips: [...trips.values()],
@@ -140,6 +143,7 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
       people: [...people.values()],
       flights: [...flights.values()],
       airports: [...airports.values()],
+      lines: [],
     },
   }
 }

@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core'
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
-import { FLIGHT_CLASS_LABEL, type CustomAirport, type Dataset, type Flight, type Trip } from '../db/types'
+import { FLIGHT_CLASS_LABEL, type CustomAirport, type Dataset, type SavedLine, type Flight, type Trip } from '../db/types'
 import { formatDuration } from './duration'
 
 export function exportJson(ds: Dataset): string {
@@ -27,6 +27,13 @@ export function parseBackup(text: string): Dataset {
     Array.isArray(f.companionIds) &&
     typeof f.updatedAt === 'number'
   const validAirport = (a: Partial<CustomAirport>) => typeof a.id === 'string' && typeof a.code === 'string' && typeof a.updatedAt === 'number'
+  const validLine = (l: Partial<SavedLine>) =>
+    typeof l.id === 'string' &&
+    (l.mode === 'city' || l.mode === 'long') &&
+    typeof l.line === 'string' &&
+    Array.isArray(l.stops) &&
+    l.stops.every((s) => typeof s === 'string') &&
+    typeof l.updatedAt === 'number'
   return {
     trips: j.trips.filter(valid),
     vehicleTypes: j.vehicleTypes ?? [],
@@ -34,6 +41,7 @@ export function parseBackup(text: string): Dataset {
     people: j.people ?? [],
     flights: (Array.isArray(j.flights) ? j.flights : []).filter(validFlight),
     airports: (Array.isArray(j.airports) ? j.airports : []).filter(validAirport),
+    lines: (Array.isArray(j.lines) ? j.lines : []).filter(validLine),
   }
 }
 

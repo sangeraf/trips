@@ -16,6 +16,8 @@ interface Props<T> {
   extra?: (query: string) => { label: string; onPick: () => void } | null
   /** Replaces the built-in matching, e.g. for large lists with their own index. */
   search?: (query: string) => Option<T>[]
+  /** Most suggestions shown at once. */
+  limit?: number
 }
 
 /** Text input that suggests previously used values as you type. */
@@ -31,11 +33,12 @@ export function Autocomplete<T>({
   clearOnPick,
   extra,
   search,
+  limit,
 }: Props<T>) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
   const listId = useId()
-  const shown = useMemo(() => (search ? search(value) : filterOptions(options, value)), [options, value, search])
+  const shown = useMemo(() => (search ? search(value) : filterOptions(options, value, limit)), [options, value, search, limit])
   const extraItem = extra?.(value) ?? null
   const items = [
     ...shown.map((o) => ({ key: `o:${o.value}:${o.label ?? ''}`, o })),

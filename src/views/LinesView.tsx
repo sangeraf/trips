@@ -1,0 +1,329 @@
+import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Autocomplete } from '../components/Autocomplete'
+import { BarList, StatTiles } from '../components/BarList'
+import { PeriodPicker } from '../components/PeriodPicker'
+import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, Section, Segmented } from '../components/ui'
+import { deleteLine, emptyLine, saveLine, type LineDraft } from '../db/repo'
+import { CITY_TYPES, LONG_TYPES, type Dataset, type SavedLine } from '../db/types'
+import { subtypeLabel, useFormat } from '../i18n'
+import { lineLoad, lineTrips, sameLine, type LineLoad } from '../lib/lines'
+import { avgMin, filterTrips, groupBy, routeKey, summarize } from '../lib/stats'
+import { cityOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
+import { usePeriod } from '../lib/usePeriod'
+
+const SUBTYPES = [...CITY_TYPES.map((s) => ['city', s] as const), ...LONG_TYPES.map((s) => ['long', s] as const)]
+
+const savedLineLabel = (l: SavedLine) =>
+  l.mode === 'city'
+    ? `${subtypeLabel('city', l.subtype, true)} ${l.line}${l.city ? ` · ${l.city}` : ''}`
+    : [l.company, l.line].filter(Boolean).join(' ')
+
+export function LinesView({ ds }: { ds: Dataset }) {
+  const { t } = useTranslation()
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [editing, setEditing] = useState<LineDraft | null>(null)
+  const lines = useMemo(() => ds.lines.filter((l) => !l.deleted), [ds.lines])
+  const rides = useMemo(() => new Map(lines.map((l) => [l.id, lineTrips(l, ds.trips).length])), [lines, ds.trips])
+
+  if (editing)
+    return (
+      <LineEditor
+        key={editing.id ?? 'new'}
+        initial={editing}
+        ds={ds}
+        onSaved={(id) => {
+          setEditing(null)
+          setOpenId(id)
+        }}
+        onCancel={() => setEditing(null)}
+        onDeleted={() => {
+          setEditing(null)
+          setOpenId(null)
+        }}
+      />
+    )
+
+  const open = lines.find((l) => l.id === openId)
+  if (open) return <LineDetail line={open} ds={ds} onBack={() => setOpenId(null)} onEdit={() => setEditing({ ...open })} />
+
+  const groups = SUBTYPES.map(([mode, sub]) => ({
+    mode,
+    sub,
+    items: lines
+      .filter((l) => l.mode === mode && l.subtype === sub)
+      .sort((a, b) => a.line.localeCompare(b.line, undefined, { numeric: true }) || a.city.localeCompare(b.city) || a.company.localeCompare(b.company)),
+  })).filter((g) => g.items.length)
+
+  return (
+    <div className="space-y-5">
+      <button type="button" className={`${btnCls} w-full`} onClick={() => setEditing(emptyLine())}>
+        + {t('lines.new')}
+      </button>
+      {!groups.length && <Empty>{t('lines.empty')}</Empty>}
+      {groups.map((g) => (
+        <Section key={`${g.mode}:${g.sub}`} title={subtypeLabel(g.mode, g.sub)}>
+          <div className="space-y-2">
+            {g.items.map((l) => (
+              <Card key={l.id} onClick={() => setOpenId(l.id)}>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="break-words font-semibold">{savedLineLabel(l)}</div>
+                    <div className="mt-0.5 break-words text-xs text-slate-500 dark:text-slate-400">
+                      {l.stops[0]} – {l.stops[l.stops.length - 1]} · {t('lines.stopCount', { count: l.stops.length })}
+                    </div>
+                  </div>
+                  <span className="shrink-0 text-sm tabular-nums text-slate-600 dark:text-slate-300">{rides.get(l.id) ?? 0}×</span>
+                </div>
+              </Card>
+            ))}
+          </div>
+        </Section>
+      ))}
+    </div>
+  )
+}
+
+function LineDetail({ line, ds, onBack, onEdit }: { line: SavedLine; ds: Dataset; onBack: () => void; onEdit: () => void }) {
+  const { t } = useTranslation()
+  const f = useFormat()
+  const all = useMemo(() => lineTrips(line, ds.trips), [line, ds.trips])
+  const period = usePeriod(useMemo(() => all.map((x) => x.date), [all]))
+  const trips = useMemo(() => filterTrips(all, { from: period.from, to: period.to, mode: '' }), [all, period.from, period.to])
+  const total = summarize(trips)
+  const avg = avgMin(total)
+  const load = useMemo(() => lineLoad(line.stops, trips), [line.stops, trips])
+  const unmatched = useMemo(() => groupBy(load.unmatched, routeKey), [load.unmatched])
+
+  return (
+    <div className="space-y-5">
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <button type="button" className="-ml-1 rounded-md px-1 py-1 text-sm font-medium text-teal-700 dark:text-teal-300" onClick={onBack}>
+            ← {t('nav.lines')}
+          </button>
+          <button type="button" className={btnGhostCls} onClick={onEdit}>
+            {t('common.edit')}
+          </button>
+        </div>
+        <h2 className="break-words text-xl font-semibold">{savedLineLabel(line)}</h2>
+        <PeriodPicker period={period} />
+      </div>
+      <StatTiles
+        tiles={[
+          { label: t('stats.trips'), value: String(total.count) },
+          { label: t('stats.time'), value: f.hours(total.minutes) },
+          { label: t('stats.avg'), value: avg == null ? '—' : f.avg(avg) },
+        ]}
+      />
+      <Section title={t('lines.load')}>
+        <Card>
+          <LoadGraph stops={line.stops} load={load} />
+        </Card>
+      </Section>
+      {unmatched.length > 0 && (
+        <Section title={t('lines.unmatched')}>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.unmatchedHint')}</p>
+          <BarList items={unmatched} countOnly />
+        </Section>
+      )}
+    </div>
+  )
+}
+
+function LoadBar({ arrow, value, max, label }: { arrow: string; value: number; max: number; label: string }) {
+  return (
+    <div className="flex items-center gap-2 text-xs" aria-label={`${label}: ${value}`}>
+      <span className="w-3 shrink-0 text-center text-slate-400">{arrow}</span>
+      <div className="h-2.5 min-w-0 flex-1 rounded-full bg-slate-100 dark:bg-slate-700">
+        <div className="h-2.5 rounded-full bg-teal-600 dark:bg-teal-400" style={{ width: max ? `${(value / max) * 100}%` : 0 }} />
+      </div>
+      <span className="w-10 shrink-0 text-right tabular-nums text-slate-700 dark:text-slate-200">{value}</span>
+    </div>
+  )
+}
+
+/** Vertical stop list with the number of rides on each neighbouring pair, one bar per direction. */
+function LoadGraph({ stops, load }: { stops: string[]; load: LineLoad }) {
+  const { t } = useTranslation()
+  const first = stops[0]
+  const last = stops[stops.length - 1]
+  const down = t('lines.towards', { stop: last })
+  const up = t('lines.towards', { stop: first })
+  return (
+    <div className="space-y-3">
+      <div className="space-y-0.5 text-xs text-slate-500 dark:text-slate-400">
+        <div className="break-words">▼ {down}</div>
+        <div className="break-words">▲ {up}</div>
+      </div>
+      <ol>
+        {stops.map((s, i) => {
+          const end = i === 0 || i === stops.length - 1
+          return (
+            <li key={i}>
+              <div className="flex items-center gap-2">
+                <span
+                  className={`h-3 w-3 shrink-0 rounded-full border-2 border-teal-600 dark:border-teal-400 ${end ? 'bg-teal-600 dark:bg-teal-400' : 'bg-white dark:bg-slate-800'}`}
+                />
+                <span className={`min-w-0 break-words text-sm ${end ? 'font-semibold' : ''}`}>{s}</span>
+              </div>
+              {i < stops.length - 1 && (
+                <div className="ml-[5px] space-y-1 border-l-2 border-teal-600 py-1.5 pl-4 dark:border-teal-400">
+                  <LoadBar arrow="▼" value={load.down[i]} max={load.max} label={down} />
+                  <LoadBar arrow="▲" value={load.up[i]} max={load.max} label={up} />
+                </div>
+              )}
+            </li>
+          )
+        })}
+      </ol>
+      <div className="flex justify-between border-t border-slate-200 pt-2 text-sm dark:border-slate-700">
+        <span className="text-slate-500 dark:text-slate-400">{t('lines.maxLoad')}</span>
+        <span className="font-semibold tabular-nums">{load.max}</span>
+      </div>
+    </div>
+  )
+}
+
+let stopKey = 0
+
+function LineEditor({
+  initial,
+  ds,
+  onSaved,
+  onCancel,
+  onDeleted,
+}: {
+  initial: LineDraft
+  ds: Dataset
+  onSaved: (id: string) => void
+  onCancel: () => void
+  onDeleted: () => void
+}) {
+  const { t } = useTranslation()
+  const [d, setD] = useState<LineDraft>(initial)
+  const [stops, setStops] = useState(() => (initial.stops.length >= 2 ? initial.stops : [...initial.stops, '', ''].slice(0, 2)).map((v) => ({ k: stopKey++, v })))
+  const [tried, setTried] = useState(false)
+  const set = <K extends keyof LineDraft>(k: K, v: LineDraft[K]) => setD((s) => ({ ...s, [k]: v }))
+  const trips = ds.trips
+
+  const cities = useMemo(() => cityOptions(trips, 'city'), [trips])
+  const companies = useMemo(() => longOptions(trips, 'company', d.subtype), [trips, d.subtype])
+  const lineNames = useMemo(
+    () => (d.mode === 'city' ? lineOptions(trips, d.city, d.subtype) : longOptions(trips, 'lineName', d.subtype, d.company)),
+    [trips, d.mode, d.city, d.company, d.subtype],
+  )
+  const places = useMemo(() => placeOptions(trips, d.mode, d.mode === 'city' ? d.city : ''), [trips, d.mode, d.city])
+
+  const filled = stops.map((s) => s.v.trim()).filter(Boolean)
+  const duplicate = ds.lines.some((l) => !l.deleted && l.id !== d.id && sameLine(l, { ...d, city: d.mode === 'city' ? d.city.trim() : '', company: d.mode === 'long' ? d.company.trim() : '', line: d.line.trim() }))
+  const error = duplicate ? t('lines.duplicate') : filled.length < 2 ? t('lines.needStops') : ''
+  const canSave = !!d.line.trim() && !error
+
+  const setStop = (i: number, v: string) => setStops((s) => s.map((x, j) => (j === i ? { ...x, v } : x)))
+  const move = (i: number, by: number) =>
+    setStops((s) => {
+      const next = [...s]
+      ;[next[i], next[i + by]] = [next[i + by], next[i]]
+      return next
+    })
+  const iconCls = 'shrink-0 rounded-md px-2 py-2 text-slate-500 active:bg-slate-100 disabled:opacity-30 dark:text-slate-400 dark:active:bg-slate-700'
+
+  const save = async () => {
+    setTried(true)
+    if (!canSave) return
+    const rec = await saveLine({ ...d, stops: filled })
+    onSaved(rec.id)
+  }
+  const remove = async () => {
+    if (d.id && confirm(t('lines.confirmDelete'))) {
+      await deleteLine(d.id)
+      onDeleted()
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <h2 className="text-xl font-semibold">{t(d.id ? 'lines.edit' : 'lines.new')}</h2>
+      <Segmented
+        value={d.mode}
+        onChange={(m) => setD((s) => ({ ...s, mode: m, subtype: m === 'city' ? CITY_TYPES[1] : LONG_TYPES[0] }))}
+        options={[
+          { value: 'city', label: t('app.newCity') },
+          { value: 'long', label: t('app.newLong') },
+        ]}
+      />
+      <Segmented
+        value={d.subtype}
+        onChange={(v) => set('subtype', v)}
+        options={(d.mode === 'city' ? CITY_TYPES : LONG_TYPES).map((s) => ({ value: s as string, label: subtypeLabel(d.mode, s, true) }))}
+      />
+      <div className="grid grid-cols-2 gap-3">
+        {d.mode === 'city' ? (
+          <Field label={t('field.city')}>
+            <Autocomplete value={d.city} onChange={(v) => set('city', v)} options={cities} />
+          </Field>
+        ) : (
+          <Field label={t('field.company')}>
+            <Autocomplete value={d.company} onChange={(v) => set('company', v)} options={companies} />
+          </Field>
+        )}
+        <Field label={t(d.mode === 'city' ? 'field.line' : 'field.lineName')}>
+          <Autocomplete value={d.line} onChange={(v) => set('line', v)} options={lineNames} autoCapitalize="characters" />
+        </Field>
+      </div>
+
+      <Section title={t('lines.stops')}>
+        <ol className="space-y-2">
+          {stops.map((s, i) => (
+            <li key={s.k} className="flex items-center gap-1">
+              <span className="w-6 shrink-0 text-right text-xs tabular-nums text-slate-400">{i + 1}.</span>
+              <div className="min-w-0 flex-1" aria-label={t('lines.stopN', { n: i + 1 })}>
+                <Autocomplete value={s.v} onChange={(v) => setStop(i, v)} options={places} />
+              </div>
+              <button type="button" className={iconCls} disabled={i === 0} onClick={() => move(i, -1)} aria-label={t('lines.moveUp')}>
+                ↑
+              </button>
+              <button type="button" className={iconCls} disabled={i === stops.length - 1} onClick={() => move(i, 1)} aria-label={t('lines.moveDown')}>
+                ↓
+              </button>
+              <button
+                type="button"
+                className={iconCls}
+                disabled={stops.length <= 2}
+                onClick={() => setStops((x) => x.filter((_, j) => j !== i))}
+                aria-label={t('common.remove')}
+              >
+                ✕
+              </button>
+            </li>
+          ))}
+        </ol>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={btnGhostCls} onClick={() => setStops((x) => [...x, { k: stopKey++, v: '' }])}>
+            + {t('lines.addStop')}
+          </button>
+          <button type="button" className={btnGhostCls} onClick={() => setStops((x) => [...x].reverse())}>
+            ⇅ {t('lines.reverse')}
+          </button>
+        </div>
+      </Section>
+
+      {(tried || duplicate) && error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={btnCls} disabled={!d.line.trim()} onClick={save}>
+          {t('common.save')}
+        </button>
+        <button type="button" className={btnGhostCls} onClick={onCancel}>
+          {t('common.cancel')}
+        </button>
+        {d.id && (
+          <button type="button" className={`${btnDangerCls} ml-auto`} onClick={remove}>
+            {t('common.delete')}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
