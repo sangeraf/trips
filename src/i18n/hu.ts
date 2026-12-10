@@ -23,6 +23,9 @@ const hu: Messages = {
     duplicate: 'Ez a vonal már létezik.',
     needStops: 'Adj meg legalább két megállót.',
     repeatedStop: 'Egy megálló csak egyszer szerepelhet a vonalon.',
+    dirHint: 'A ▼ ▲ gombokkal jelöld, melyik irányban áll meg a jármű. Így hurok és körjárat is megadható.',
+    servesDown: 'Megáll ▼ irányban',
+    servesUp: 'Megáll ▲ irányban',
     confirmDelete: 'Törlöd a vonalat? Az utazásaid megmaradnak.',
   },
   common: {
@@ -266,6 +269,9 @@ const hu: Messages = {
     build: 'Build',
     language: 'Nyelv',
     textSize: 'Betűméret',
+    trafficSide: 'Közlekedési oldal',
+    trafficSides: { right: 'Jobb oldali', left: 'Bal oldali' },
+    trafficSideHint: 'A vonalak grafikonján a lefelé haladó irány jobb oldali közlekedésnél balra, bal oldalinál jobbra kerül.',
     textSizes: { sm: 'Kicsi', md: 'Normál', lg: 'Nagy', xl: 'Nagyon nagy' },
     sync: 'GitHub szinkron',
     syncHelp:

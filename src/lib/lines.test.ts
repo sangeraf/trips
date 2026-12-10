@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SavedLine, Trip } from '../db/types'
-import { findLine, lineLoad, lineTrips, tripLineIdentity, withLineStops } from './lines'
+import { edgeKey, findLine, lineGraph, lineLoad, lineTrips, routeError, tripLineIdentity, withLineStops, type Route } from './lines'
 
 const line: SavedLine = {
   id: 'l1',
@@ -36,7 +36,7 @@ describe('saved lines', () => {
   })
 
   it('counts a ride on every segment between its endpoints, per direction', () => {
-    const load = lineLoad(line.stops, [
+    const load = lineLoad(line, [
       ride('Széll Kálmán tér', 'Blaha Lujza tér'),
       ride('margit híd', 'Oktogon'),
       ride('Oktogon', 'Széll Kálmán tér'),
@@ -44,10 +44,59 @@ describe('saved lines', () => {
       ride('Oktogon', 'Oktogon'),
       ride('Széll Kalman ter', 'Oktogon'),
     ])
-    expect(load.down).toEqual([1, 2, 1])
-    expect(load.up).toEqual([1, 1, 0])
+    expect(lineGraph(line, load.edges).filter((b) => b.kind === 'gap')).toEqual([
+      { kind: 'gap', down: 1, up: 1 },
+      { kind: 'gap', down: 2, up: 1 },
+      { kind: 'gap', down: 1, up: 0 },
+    ])
     expect(load.max).toBe(2)
     expect(load.unmatched).toHaveLength(3)
+  })
+
+  const rides = (r: Route, pairs: [string, string][]) => lineLoad(r, pairs.map(([a, b]) => ride(a, b)))
+  const counts = (r: Route, pairs: [string, string][]) => Object.fromEntries(rides(r, pairs).edges)
+
+  it('serves one-way stops in their direction only and splits the graph there', () => {
+    const r: Route = { stops: ['A', 'B', 'C', 'X', 'D'], dirs: ['both', 'both', 'down', 'up', 'both'] }
+    expect(counts(r, [['B', 'D'], ['D', 'A'], ['C', 'X']])).toEqual({
+      [edgeKey('B', 'C')]: 1,
+      [edgeKey('C', 'D')]: 2,
+      [edgeKey('D', 'X')]: 2,
+      [edgeKey('X', 'B')]: 1,
+      [edgeKey('B', 'A')]: 1,
+    })
+    expect(lineGraph(r, rides(r, [['B', 'D'], ['D', 'A']]).edges)).toEqual([
+      { kind: 'stop', stop: 'A', end: true },
+      { kind: 'gap', down: 0, up: 1 },
+      { kind: 'stop', stop: 'B', end: false },
+      { kind: 'split', down: { stops: ['C'], counts: [1, 1] }, up: { stops: ['X'], counts: [1, 1] } },
+      { kind: 'stop', stop: 'D', end: true },
+    ])
+  })
+
+  it('runs a circle one way: half its stops down, half up', () => {
+    const r: Route = { stops: ['A', 'B', 'D', 'C'], dirs: ['both', 'down', 'up', 'both'] }
+    expect(counts(r, [['D', 'B'], ['B', 'A']])).toEqual({
+      [edgeKey('D', 'A')]: 2,
+      [edgeKey('A', 'B')]: 1,
+      [edgeKey('B', 'C')]: 1,
+      [edgeKey('C', 'D')]: 1,
+    })
+  })
+
+  it('goes round a one-way loop at the far end and at the start', () => {
+    const r: Route = { stops: ['Y', 'Z', 'A', 'B', 'C', 'D', 'E'], dirs: ['both', 'down', 'both', 'both', 'both', 'down', 'both'] }
+    expect(counts(r, [['E', 'B'], ['B', 'D'], ['A', 'Z']])).toEqual({
+      [edgeKey('E', 'C')]: 1,
+      [edgeKey('C', 'B')]: 1,
+      [edgeKey('B', 'C')]: 1,
+      [edgeKey('C', 'D')]: 1,
+      [edgeKey('A', 'Y')]: 1,
+      [edgeKey('Y', 'Z')]: 1,
+    })
+    expect(routeError(r)).toBeNull()
+    expect(routeError({ stops: ['A', 'B', 'a'] })).toBe('repeatedStop')
+    expect(routeError({ stops: ['A'] })).toBe('needStops')
   })
 
   it('lists line stops first, then the other places, each by use', () => {

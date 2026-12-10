@@ -193,7 +193,12 @@ export interface SavedLine extends SyncRecord {
   /** City: line number; long distance: line name */
   line: string
   stops: string[]
+  /** Per stop, which directions it is served in; absent means both. Termini are always both. */
+  dirs?: StopDir[]
 }
+
+/** 'down': from the first stop towards the last; 'up': back towards the first. */
+export type StopDir = 'both' | 'down' | 'up'
 
 export interface Dataset {
   trips: Trip[]

@@ -1,17 +1,19 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Autocomplete } from '../components/Autocomplete'
 import { StatTiles } from '../components/BarList'
 import { PeriodPicker } from '../components/PeriodPicker'
 import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, Section, Segmented } from '../components/ui'
 import { deleteLine, emptyLine, saveLine, type LineDraft } from '../db/repo'
-import { CITY_TYPES, LONG_TYPES, type Dataset, type SavedLine, type Trip } from '../db/types'
+import { CITY_TYPES, LONG_TYPES, type Dataset, type SavedLine, type StopDir, type Trip } from '../db/types'
 import { subtypeLabel, useFormat } from '../i18n'
-import { lineLoad, lineTrips, sameLine, type LineLoad } from '../lib/lines'
+import { lineGraph, lineLoad, lineTrips, routeError, sameLine, type Branch, type LineLoad, type Route } from '../lib/lines'
 import { avgMin, filterTrips, summarize } from '../lib/stats'
 import { clean } from '../lib/text'
 import { cityOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
 import { usePeriod } from '../lib/usePeriod'
+import { useSettings } from '../store/settings'
 
 const SUBTYPES = [...CITY_TYPES.map((s) => ['city', s] as const), ...LONG_TYPES.map((s) => ['long', s] as const)]
 
@@ -105,7 +107,7 @@ function LineDetail({
   const trips = useMemo(() => filterTrips(all, { from: period.from, to: period.to, mode: '' }), [all, period.from, period.to])
   const total = summarize(trips)
   const avg = avgMin(total)
-  const load = useMemo(() => lineLoad(line.stops, trips), [line.stops, trips])
+  const load = useMemo(() => lineLoad(line, trips), [line, trips])
   const unmatched = useMemo(() => [...load.unmatched].sort((a, b) => b.date.localeCompare(a.date)), [load.unmatched])
 
   return (
@@ -131,7 +133,7 @@ function LineDetail({
       />
       <Section title={t('lines.load')}>
         <Card>
-          <LoadGraph stops={line.stops} load={load} />
+          <LoadGraph line={line} load={load} />
         </Card>
       </Section>
       {unmatched.length > 0 && (
@@ -155,52 +157,142 @@ function LineDetail({
   )
 }
 
-function LoadBar({ arrow, value, max, label }: { arrow: string; value: number; max: number; label: string }) {
+type Side = 'left' | 'right'
+/** Side columns, then the two narrow lanes the one-way branches run in. */
+const COLS = 'minmax(0,1fr) 1rem 1rem minmax(0,1fr)'
+const lineCls = 'absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-teal-600 dark:bg-teal-400'
+
+/** Rides on one segment; the bar's filled end is on the line's side, so bars line up. */
+function LoadBar({ side, value, max, label }: { side: Side; value: number; max: number; label: string }) {
   return (
-    <div className="flex items-center gap-2 text-xs" aria-label={`${label}: ${value}`}>
-      <span className="w-3 shrink-0 text-center text-slate-400">{arrow}</span>
-      <div className="h-2.5 min-w-0 flex-1 rounded-full bg-slate-100 dark:bg-slate-700">
+    <div className={`flex w-full items-center gap-1 text-xs ${side === 'right' ? 'flex-row-reverse' : ''}`} aria-label={`${label}: ${value}`}>
+      <span className={`w-5 shrink-0 tabular-nums text-slate-700 dark:text-slate-200 ${side === 'right' ? 'text-right' : ''}`}>{value}</span>
+      <div className={`flex h-2.5 min-w-0 flex-1 rounded-full bg-slate-100 dark:bg-slate-700 ${side === 'left' ? 'justify-end' : ''}`}>
         <div className="h-2.5 rounded-full bg-teal-600 dark:bg-teal-400" style={{ width: max ? `${(value / max) * 100}%` : 0 }} />
       </div>
-      <span className="w-10 shrink-0 text-right tabular-nums text-slate-700 dark:text-slate-200">{value}</span>
     </div>
   )
 }
 
-/** Vertical stop list with the number of rides on each neighbouring pair, one bar per direction. */
-function LoadGraph({ stops, load }: { stops: string[]; load: LineLoad }) {
+function StopLabel({ stop, end }: { stop: string; end?: boolean }) {
+  return (
+    <span
+      className={`relative max-w-full break-words rounded-xl border-2 border-teal-600 px-1.5 py-0.5 text-center text-xs leading-tight dark:border-teal-400 ${
+        end ? 'bg-teal-600 font-semibold text-white dark:bg-teal-400 dark:text-slate-900' : 'bg-white dark:bg-slate-800'
+      }`}
+    >
+      {stop}
+    </span>
+  )
+}
+
+/** Where the line parts into its two one-way branches (or joins again, `join`). */
+function Fork({ join }: { join?: boolean }) {
+  const d = join ? ['M25,0 C25,6 50,6 50,12', 'M75,0 C75,6 50,6 50,12'] : ['M50,0 C50,6 25,6 25,12', 'M50,0 C50,6 75,6 75,12']
+  return (
+    <div className="grid" style={{ gridTemplateColumns: COLS }}>
+      <svg className="col-span-2 col-start-2 h-3 w-full text-teal-600 dark:text-teal-400" viewBox="0 0 100 12" preserveAspectRatio="none" aria-hidden>
+        {d.map((p) => (
+          <path key={p} d={p} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        ))}
+      </svg>
+    </div>
+  )
+}
+
+const arrowCls = 'relative text-[0.55rem] leading-none'
+
+/** One side of a split stretch: its stops (a dot, the name beside it) spaced evenly, one arrow on the line per segment. */
+function BranchColumn({ side, branch, arrow, label, max }: { side: Side; branch: Branch; arrow: string; label: string; max: number }) {
+  const cell = (lane: React.ReactNode, outer?: React.ReactNode) => (
+    <div className={`flex ${side === 'right' ? 'flex-row-reverse' : ''}`}>
+      <div className={`flex min-w-0 flex-1 items-center ${side === 'left' ? 'justify-end pr-1' : 'pl-1'}`}>{outer}</div>
+      <div className="relative flex w-4 shrink-0 items-center justify-center">
+        <span className={lineCls} />
+        {lane}
+      </div>
+    </div>
+  )
+  return (
+    <div className="flex flex-col">
+      {branch.counts.map((n, i) => (
+        <div key={i} className="contents">
+          <div className="flex min-h-[1.75rem] flex-1 flex-col [&>div]:flex-1">
+            {cell(
+              <span className={`${arrowCls} bg-white text-teal-700 dark:bg-slate-800 dark:text-teal-300`}>{arrow}</span>,
+              <LoadBar side={side} value={n} max={max} label={label} />,
+            )}
+          </div>
+          {i < branch.stops.length &&
+            cell(
+              <span className="relative h-2.5 w-2.5 rounded-full border-2 border-teal-600 bg-white dark:border-teal-400 dark:bg-slate-800" />,
+              <span className={`break-words py-0.5 text-xs leading-tight ${side === 'left' ? 'text-right' : ''}`}>{branch.stops[i]}</span>,
+            )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** The line down the middle: ▼ rides on one side, ▲ on the other (by traffic side); one-way stretches split into two branches. */
+function LoadGraph({ line, load }: { line: Route; load: LineLoad }) {
   const { t } = useTranslation()
-  const first = stops[0]
-  const last = stops[stops.length - 1]
-  const down = t('lines.towards', { stop: last })
-  const up = t('lines.towards', { stop: first })
+  const trafficSide = useSettings((s) => s.trafficSide)
+  const blocks = useMemo(() => lineGraph(line, load.edges), [line, load.edges])
+  const s = line.stops
+  const down = t('lines.towards', { stop: s[s.length - 1] })
+  const up = t('lines.towards', { stop: s[0] })
+  const sides: Record<Side, 'down' | 'up'> = trafficSide === 'right' ? { left: 'down', right: 'up' } : { left: 'up', right: 'down' }
+  const arrow = { down: '▼', up: '▲' }
+  const label = { down, up }
   return (
     <div className="space-y-3">
-      <div className="space-y-0.5 text-xs text-slate-500 dark:text-slate-400">
-        <div className="break-words">▼ {down}</div>
-        <div className="break-words">▲ {up}</div>
+      <div className="grid gap-x-2 text-xs text-slate-500 dark:text-slate-400" style={{ gridTemplateColumns: '1fr 1fr' }}>
+        <div className="break-words">
+          {arrow[sides.left]} {label[sides.left]}
+        </div>
+        <div className="break-words text-right">
+          {arrow[sides.right]} {label[sides.right]}
+        </div>
       </div>
-      <ol>
-        {stops.map((s, i) => {
-          const end = i === 0 || i === stops.length - 1
-          return (
-            <li key={i}>
-              <div className="flex items-center gap-2">
-                <span
-                  className={`h-3 w-3 shrink-0 rounded-full border-2 border-teal-600 dark:border-teal-400 ${end ? 'bg-teal-600 dark:bg-teal-400' : 'bg-white dark:bg-slate-800'}`}
-                />
-                <span className={`min-w-0 break-words text-sm ${end ? 'font-semibold' : ''}`}>{s}</span>
+      <div>
+        {blocks.map((b, i) => {
+          if (b.kind === 'stop')
+            return (
+              <div key={i} className="relative flex justify-center">
+                {i > 0 && <span className={`${lineCls} bottom-1/2`} />}
+                {i < blocks.length - 1 && <span className={`${lineCls} top-1/2`} />}
+                <StopLabel stop={b.stop} end={b.end} />
               </div>
-              {i < stops.length - 1 && (
-                <div className="ml-[5px] space-y-1 border-l-2 border-teal-600 py-1.5 pl-4 dark:border-teal-400">
-                  <LoadBar arrow="▼" value={load.down[i]} max={load.max} label={down} />
-                  <LoadBar arrow="▲" value={load.up[i]} max={load.max} label={up} />
+            )
+          if (b.kind === 'gap')
+            return (
+              <div key={i} className="grid" style={{ gridTemplateColumns: COLS }}>
+                {(['left', 'right'] as const).map((side) => (
+                  <div key={side} className={`flex items-center py-1.5 ${side === 'right' ? 'col-start-4 row-start-1 pl-1' : 'pr-1'}`}>
+                    <LoadBar side={side} value={b[sides[side]]} max={load.max} label={label[sides[side]]} />
+                  </div>
+                ))}
+                <div className="relative col-span-2 col-start-2 row-start-1 flex items-center text-slate-400">
+                  <span className={lineCls} />
+                  <span className={`${arrowCls} w-4 text-center`}>{arrow[sides.left]}</span>
+                  <span className={`${arrowCls} w-4 text-center`}>{arrow[sides.right]}</span>
                 </div>
-              )}
-            </li>
+              </div>
+            )
+          return (
+            <div key={i}>
+              <Fork />
+              <div className="grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                {(['left', 'right'] as const).map((side) => (
+                  <BranchColumn key={side} side={side} branch={b[sides[side]]} arrow={arrow[sides[side]]} label={label[sides[side]]} max={load.max} />
+                ))}
+              </div>
+              <Fork join />
+            </div>
           )
         })}
-      </ol>
+      </div>
       <div className="flex justify-between border-t border-slate-200 pt-2 text-sm dark:border-slate-700">
         <span className="text-slate-500 dark:text-slate-400">{t('lines.busiest')}</span>
         <span className="font-semibold tabular-nums">{load.max}</span>
@@ -210,6 +302,37 @@ function LoadGraph({ stops, load }: { stops: string[]; load: LineLoad }) {
 }
 
 let stopKey = 0
+type Item = { k: number; v: string; dir: StopDir }
+const iconCls = 'shrink-0 rounded-md px-2 py-2 text-slate-500 active:bg-slate-100 disabled:opacity-30 dark:text-slate-400 dark:active:bg-slate-700'
+const swapDir = (d: StopDir): StopDir => (d === 'down' ? 'up' : d === 'up' ? 'down' : d)
+
+/** ▼ ▲ toggles for a middle stop; one of them always stays on. */
+function DirToggle({ dir, onChange }: { dir: StopDir; onChange: (d: StopDir) => void }) {
+  const { t } = useTranslation()
+  const btn = (d: 'down' | 'up', glyph: string, label: string) => {
+    const on = dir === 'both' || dir === d
+    return (
+      <button
+        type="button"
+        aria-pressed={on}
+        aria-label={label}
+        disabled={dir === d}
+        onClick={() => onChange(on ? (d === 'down' ? 'up' : 'down') : 'both')}
+        className={`flex h-5 w-7 items-center justify-center rounded text-[0.6rem] leading-none ${
+          on ? 'bg-teal-600 text-white dark:bg-teal-400 dark:text-slate-900' : 'bg-slate-200 text-slate-400 dark:bg-slate-700 dark:text-slate-500'
+        }`}
+      >
+        {glyph}
+      </button>
+    )
+  }
+  return (
+    <div className="flex shrink-0 flex-col gap-0.5">
+      {btn('down', '▼', t('lines.servesDown'))}
+      {btn('up', '▲', t('lines.servesUp'))}
+    </div>
+  )
+}
 
 function LineEditor({
   initial,
@@ -226,8 +349,11 @@ function LineEditor({
 }) {
   const { t } = useTranslation()
   const [d, setD] = useState<LineDraft>(initial)
-  const [stops, setStops] = useState(() => (initial.stops.length >= 2 ? initial.stops : [...initial.stops, '', ''].slice(0, 2)).map((v) => ({ k: stopKey++, v })))
+  const [stops, setStops] = useState<Item[]>(() =>
+    (initial.stops.length >= 2 ? initial.stops : [...initial.stops, '', ''].slice(0, 2)).map((v, i) => ({ k: stopKey++, v, dir: initial.dirs?.[i] ?? 'both' })),
+  )
   const [tried, setTried] = useState(false)
+  const listRef = useRef<HTMLOListElement>(null)
   const set = <K extends keyof LineDraft>(k: K, v: LineDraft[K]) => setD((s) => ({ ...s, [k]: v }))
   const trips = ds.trips
 
@@ -240,25 +366,46 @@ function LineEditor({
   )
   const places = useMemo(() => placeOptions(trips, d.mode, d.mode === 'city' ? d.city : ''), [trips, d.mode, d.city])
 
-  const filled = stops.map((s) => clean(s.v)).filter(Boolean)
-  const duplicate = ds.lines.some((l) => !l.deleted && l.id !== d.id && sameLine(l, { ...d, city: d.mode === 'city' ? clean(d.city) : '', company: d.mode === 'long' ? clean(d.company) : '', lineType: d.mode === 'long' ? clean(d.lineType ?? '') : '', line: clean(d.line) }))
-  const repeated = filled.some((s, i) => filled.findIndex((x) => x.toLowerCase() === s.toLowerCase()) !== i)
-  const error = duplicate ? t('lines.duplicate') : filled.length < 2 ? t('lines.needStops') : repeated ? t('lines.repeatedStop') : ''
+  const kept = stops.filter((s) => clean(s.v))
+  // Termini are the first and last filled rows: blank rows around them are dropped on save.
+  const filled = stops.flatMap((s, i) => (clean(s.v) ? [i] : []))
+  const ends = [filled[0] ?? stops.length, filled[filled.length - 1] ?? -1]
+  const route: Route = { stops: kept.map((s) => clean(s.v)), dirs: kept.map((s) => s.dir) }
+  const duplicate = ds.lines.some(
+    (l) =>
+      !l.deleted &&
+      l.id !== d.id &&
+      sameLine(l, {
+        ...d,
+        city: d.mode === 'city' ? clean(d.city) : '',
+        company: d.mode === 'long' ? clean(d.company) : '',
+        lineType: d.mode === 'long' ? clean(d.lineType ?? '') : '',
+        line: clean(d.line),
+      }),
+  )
+  const routeErr = routeError(route)
+  const error = duplicate ? t('lines.duplicate') : routeErr ? t(`lines.${routeErr}`) : ''
   const canSave = !!d.line.trim() && !error
 
-  const setStop = (i: number, v: string) => setStops((s) => s.map((x, j) => (j === i ? { ...x, v } : x)))
+  const update = (i: number, patch: Partial<Item>) => setStops((s) => s.map((x, j) => (j === i ? { ...x, ...patch } : x)))
   const move = (i: number, by: number) =>
     setStops((s) => {
       const next = [...s]
       ;[next[i], next[i + by]] = [next[i + by], next[i]]
       return next
     })
-  const iconCls = 'shrink-0 rounded-md px-2 py-2 text-slate-500 active:bg-slate-100 disabled:opacity-30 dark:text-slate-400 dark:active:bg-slate-700'
+
+  // Focusing inside the tap itself is what lets Android's WebView open the keyboard.
+  const addStop = () => {
+    const k = stopKey++
+    flushSync(() => setStops((x) => [...x, { k, v: '', dir: 'both' }]))
+    listRef.current?.querySelector<HTMLInputElement>(`li[data-k="${k}"] input`)?.focus()
+  }
 
   const save = async () => {
     setTried(true)
     if (!canSave) return
-    const rec = await saveLine({ ...d, stops: filled })
+    const rec = await saveLine({ ...d, ...route })
     onSaved(rec.id)
   }
   const remove = async () => {
@@ -308,12 +455,14 @@ function LineEditor({
       )}
 
       <Section title={t('lines.stops')}>
-        <ol className="space-y-2">
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.dirHint')}</p>
+        <ol ref={listRef} className="space-y-2">
           {stops.map((s, i) => (
-            <li key={s.k} className="flex items-center gap-1">
-              <span className="w-6 shrink-0 text-right text-xs tabular-nums text-slate-400">{i + 1}.</span>
+            <li key={s.k} data-k={s.k} className="flex items-center gap-1">
+              <span className="w-5 shrink-0 text-right text-xs tabular-nums text-slate-400">{i + 1}.</span>
+              {i <= ends[0] || i >= ends[1] ? <span className="w-7 shrink-0" /> : <DirToggle dir={s.dir} onChange={(dir) => update(i, { dir })} />}
               <div className="min-w-0 flex-1" aria-label={t('lines.stopN', { n: i + 1 })}>
-                <Autocomplete value={s.v} onChange={(v) => setStop(i, v)} options={places} />
+                <Autocomplete value={s.v} onChange={(v) => update(i, { v })} options={places} />
               </div>
               <button type="button" className={iconCls} disabled={i === 0} onClick={() => move(i, -1)} aria-label={t('lines.moveUp')}>
                 ↑
@@ -334,16 +483,16 @@ function LineEditor({
           ))}
         </ol>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={btnGhostCls} onClick={() => setStops((x) => [...x, { k: stopKey++, v: '' }])}>
+          <button type="button" className={btnGhostCls} onClick={addStop}>
             + {t('lines.addStop')}
           </button>
-          <button type="button" className={btnGhostCls} onClick={() => setStops((x) => [...x].reverse())}>
+          <button type="button" className={btnGhostCls} onClick={() => setStops((x) => [...x].reverse().map((s) => ({ ...s, dir: swapDir(s.dir) })))}>
             ⇅ {t('lines.reverse')}
           </button>
         </div>
       </Section>
 
-      {(tried || duplicate || repeated) && error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {(tried || duplicate || routeErr === 'repeatedStop') && error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
       <div className="flex flex-wrap gap-2">
         <button type="button" className={btnCls} disabled={!d.line.trim()} onClick={save}>

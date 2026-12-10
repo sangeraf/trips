@@ -21,6 +21,9 @@ const en = {
     duplicate: 'This line already exists.',
     needStops: 'Add at least two stops.',
     repeatedStop: 'A stop can be on the line only once.',
+    dirHint: 'Use ▼ ▲ to mark which directions a stop is served in. This also covers loops and circle lines.',
+    servesDown: 'Served ▼',
+    servesUp: 'Served ▲',
     confirmDelete: 'Delete this line? Your trips are kept.',
   },
   common: {
@@ -264,6 +267,9 @@ const en = {
     build: 'Build',
     language: 'Language',
     textSize: 'Text size',
+    trafficSide: 'Traffic side',
+    trafficSides: { right: 'Right-hand', left: 'Left-hand' },
+    trafficSideHint: 'On line graphs, the downward direction is on the left for right-hand traffic and on the right for left-hand traffic.',
     textSizes: { sm: 'Small', md: 'Normal', lg: 'Large', xl: 'Extra large' },
     sync: 'GitHub sync',
     syncHelp:
