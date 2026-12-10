@@ -5,13 +5,14 @@ import { StatTiles } from '../components/BarList'
 import { PeriodPicker } from '../components/PeriodPicker'
 import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, Section, Segmented } from '../components/ui'
 import { deleteLine, emptyLine, saveLine, type LineDraft } from '../db/repo'
-import { CITY_TYPES, LONG_TYPES, type Dataset, type SavedLine, type Trip } from '../db/types'
+import { CITY_TYPES, LONG_TYPES, type Dataset, type SavedLine, type StopDir, type Trip } from '../db/types'
 import { subtypeLabel, useFormat } from '../i18n'
-import { lineGraph, lineLoad, lineStops, lineTrips, reverseRoute, routeError, sameLine, type LineLoad, type Route } from '../lib/lines'
+import { lineGraph, lineLoad, lineTrips, routeError, sameLine, type Branch, type LineLoad, type Route } from '../lib/lines'
 import { avgMin, filterTrips, summarize } from '../lib/stats'
 import { clean } from '../lib/text'
 import { cityOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
 import { usePeriod } from '../lib/usePeriod'
+import { useSettings } from '../store/settings'
 
 const SUBTYPES = [...CITY_TYPES.map((s) => ['city', s] as const), ...LONG_TYPES.map((s) => ['long', s] as const)]
 
@@ -71,7 +72,7 @@ export function LinesView({ ds, onOpenTrip }: { ds: Dataset; onOpenTrip: (t: Tri
                   <div className="min-w-0">
                     <div className="break-words font-semibold">{savedLineLabel(l)}</div>
                     <div className="mt-0.5 break-words text-xs text-slate-500 dark:text-slate-400">
-                      {l.shape === 'ring' ? `${l.stops[0]} ↺` : `${l.stops[0]} – ${l.stops[l.stops.length - 1]}`} · {t('lines.stopCount', { count: lineStops(l).length })}
+                      {l.stops[0]} – {l.stops[l.stops.length - 1]} · {t('lines.stopCount', { count: l.stops.length })}
                     </div>
                   </div>
                   <span className="shrink-0 text-sm tabular-nums text-slate-600 dark:text-slate-300">{rides.get(l.id) ?? 0}×</span>
@@ -155,68 +156,148 @@ function LineDetail({
   )
 }
 
-function LoadBar({ arrow, value, max, label }: { arrow: string; value: number; max: number; label: string }) {
+type Side = 'left' | 'right'
+/** Side columns, then the two halves of the line column. */
+const COLS = 'minmax(0,1fr) 3.75rem 3.75rem minmax(0,1fr)'
+const lineCls = 'absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-teal-600 dark:bg-teal-400'
+
+/** Rides on one segment; the arrow slot and the bar's filled end are on the line's side, so bars line up. */
+function LoadBar({ side, arrow, value, max, label }: { side: Side; arrow: string; value: number; max: number; label: string }) {
   return (
-    <div className="flex items-center gap-2 text-xs" aria-label={`${label}: ${value}`}>
-      <span className="w-3 shrink-0 text-center text-slate-400">{arrow}</span>
-      <div className="h-2.5 min-w-0 flex-1 rounded-full bg-slate-100 dark:bg-slate-700">
+    <div className={`flex items-center gap-1 text-xs ${side === 'right' ? 'flex-row-reverse' : ''}`} aria-label={`${label}: ${value}`}>
+      <span className={`w-5 shrink-0 tabular-nums text-slate-700 dark:text-slate-200 ${side === 'right' ? 'text-right' : ''}`}>{value}</span>
+      <div className={`flex h-2.5 min-w-0 flex-1 rounded-full bg-slate-100 dark:bg-slate-700 ${side === 'left' ? 'justify-end' : ''}`}>
         <div className="h-2.5 rounded-full bg-teal-600 dark:bg-teal-400" style={{ width: max ? `${(value / max) * 100}%` : 0 }} />
       </div>
-      <span className="w-10 shrink-0 text-right tabular-nums text-slate-700 dark:text-slate-200">{value}</span>
+      <span className="w-3 shrink-0 text-center text-slate-400">{arrow}</span>
     </div>
   )
 }
 
-/** Vertical stop list with the number of rides on each neighbouring pair: one bar per direction, one on loops. */
+function StopLabel({ stop, end }: { stop: string; end?: boolean }) {
+  return (
+    <span
+      className={`relative max-w-full break-words rounded-xl border-2 border-teal-600 px-1.5 py-0.5 text-center text-xs leading-tight dark:border-teal-400 ${
+        end ? 'bg-teal-600 font-semibold text-white dark:bg-teal-400 dark:text-slate-900' : 'bg-white dark:bg-slate-800'
+      }`}
+    >
+      {stop}
+    </span>
+  )
+}
+
+/** Where the line parts into its two one-way branches (or joins again, `join`). */
+function Fork({ join }: { join?: boolean }) {
+  const d = join ? ['M25,0 C25,9 50,7 50,16', 'M75,0 C75,9 50,7 50,16'] : ['M50,0 C50,9 25,7 25,16', 'M50,0 C50,9 75,7 75,16']
+  return (
+    <div className="grid" style={{ gridTemplateColumns: COLS }}>
+      <svg className="col-span-2 col-start-2 h-4 w-full text-teal-600 dark:text-teal-400" viewBox="0 0 100 16" preserveAspectRatio="none" aria-hidden>
+        {d.map((p) => (
+          <path key={p} d={p} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        ))}
+      </svg>
+    </div>
+  )
+}
+
+/** One side of a split stretch: its stops (a dot, the name on the outer side) spaced evenly, one arrow on the line per segment. */
+function BranchColumn({ side, branch, arrow, label, max }: { side: Side; branch: Branch; arrow: string; label: string; max: number }) {
+  const cell = (content: React.ReactNode, bar?: React.ReactNode) => (
+    <div className={`flex ${side === 'right' ? 'flex-row-reverse' : ''}`}>
+      <div className="flex min-w-0 flex-1 items-center px-1">{bar}</div>
+      <div className="relative flex w-[3.75rem] shrink-0 items-center justify-center">{content}</div>
+    </div>
+  )
+  return (
+    <div className="flex flex-col">
+      {branch.counts.map((n, i) => (
+        <div key={i} className="contents">
+          <div className="flex min-h-[1.75rem] flex-1 flex-col [&>div]:flex-1">
+            {cell(
+              <>
+                <span className={lineCls} />
+                <span className="relative bg-white text-[0.6rem] leading-none text-teal-700 dark:bg-slate-800 dark:text-teal-300">{arrow}</span>
+              </>,
+              <div className="w-full">
+                <LoadBar side={side} arrow="" value={n} max={max} label={label} />
+              </div>,
+            )}
+          </div>
+          {i < branch.stops.length &&
+            cell(
+              <>
+                <span className={lineCls} />
+                <span className="relative h-3 w-3 rounded-full border-2 border-teal-600 bg-white dark:border-teal-400 dark:bg-slate-800" />
+              </>,
+              <span className={`w-full break-words py-0.5 text-xs leading-tight ${side === 'left' ? 'text-right' : ''}`}>{branch.stops[i]}</span>,
+            )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** The line down the middle: ▼ rides on one side, ▲ on the other (by traffic side); one-way stretches split into two branches. */
 function LoadGraph({ line, load }: { line: Route; load: LineLoad }) {
   const { t } = useTranslation()
-  const { nodes, gaps } = useMemo(() => lineGraph(line, load.edges), [line, load.edges])
-  const ring = line.shape === 'ring'
+  const trafficSide = useSettings((s) => s.trafficSide)
+  const blocks = useMemo(() => lineGraph(line, load.edges), [line, load.edges])
   const s = line.stops
   const down = t('lines.towards', { stop: s[s.length - 1] })
   const up = t('lines.towards', { stop: s[0] })
-  const oneWay = t(ring ? 'lines.ringDir' : 'lines.loopDir')
-  const hasLoop = ring || !!line.endLoop?.length || !!line.startLoop?.length
+  const sides: Record<Side, 'down' | 'up'> = trafficSide === 'right' ? { left: 'down', right: 'up' } : { left: 'up', right: 'down' }
+  const arrow = { down: '▼', up: '▲' }
+  const label = { down, up }
   return (
     <div className="space-y-3">
-      <div className="space-y-0.5 text-xs text-slate-500 dark:text-slate-400">
-        {!ring && <div className="break-words">▼ {down}</div>}
-        {!ring && <div className="break-words">▲ {up}</div>}
-        {hasLoop && <div className="break-words">↓ {oneWay}</div>}
+      <div className="grid gap-x-2 text-xs text-slate-500 dark:text-slate-400" style={{ gridTemplateColumns: '1fr 1fr' }}>
+        <div className="break-words">
+          {arrow[sides.left]} {label[sides.left]}
+        </div>
+        <div className="break-words text-right">
+          {arrow[sides.right]} {label[sides.right]}
+        </div>
       </div>
-      <ol>
-        {nodes.map((n, i) => {
-          const g = gaps[i]
-          return (
-            <li key={i}>
-              <div className="flex items-center gap-2">
-                <span
-                  className={`h-3 w-3 shrink-0 rounded-full border-2 border-teal-600 dark:border-teal-400 ${n.side ? 'border-dotted' : ''} ${n.end ? 'bg-teal-600 dark:bg-teal-400' : 'bg-white dark:bg-slate-800'}`}
-                />
-                <span className={`min-w-0 break-words text-sm ${n.end ? 'font-semibold' : ''}`}>
-                  {n.back ? '↺ ' : ''}
-                  {n.stop}
-                </span>
-                {n.side && (
-                  <span className="shrink-0 text-xs text-slate-500 dark:text-slate-400">{t(n.side === 'down' ? 'lines.onlyDown' : 'lines.onlyUp')}</span>
-                )}
-              </div>
-              {g && (
-                <div className={`ml-[5px] space-y-1 border-l-2 border-teal-600 py-1.5 pl-4 dark:border-teal-400 ${'one' in g ? 'border-dashed' : ''}`}>
-                  {'one' in g ? (
-                    <LoadBar arrow="↓" value={g.one} max={load.max} label={`${n.stop} → ${nodes[i + 1].stop}`} />
-                  ) : (
-                    <>
-                      <LoadBar arrow="▼" value={g.down} max={load.max} label={down} />
-                      <LoadBar arrow="▲" value={g.up} max={load.max} label={up} />
-                    </>
-                  )}
+      <div>
+        {blocks.map((b, i) => {
+          if (b.kind === 'stop')
+            return (
+              <div key={i} className="grid" style={{ gridTemplateColumns: COLS }}>
+                <div className="relative col-span-2 col-start-2 flex justify-center">
+                  {i > 0 && <span className={`${lineCls} bottom-1/2`} />}
+                  {i < blocks.length - 1 && <span className={`${lineCls} top-1/2`} />}
+                  <StopLabel stop={b.stop} end={b.end} />
                 </div>
-              )}
-            </li>
+              </div>
+            )
+          if (b.kind === 'gap')
+            return (
+              <div key={i} className="grid" style={{ gridTemplateColumns: COLS }}>
+                {(['left', 'right'] as const).map((side) => (
+                  <div key={side} className={`flex items-center px-1 py-1.5 ${side === 'right' ? 'col-start-4 row-start-1' : ''}`}>
+                    <div className="w-full">
+                      <LoadBar side={side} arrow={arrow[sides[side]]} value={b[sides[side]]} max={load.max} label={label[sides[side]]} />
+                    </div>
+                  </div>
+                ))}
+                <div className="relative col-span-2 col-start-2 row-start-1">
+                  <span className={lineCls} />
+                </div>
+              </div>
+            )
+          return (
+            <div key={i}>
+              <Fork />
+              <div className="grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                {(['left', 'right'] as const).map((side) => (
+                  <BranchColumn key={side} side={side} branch={b[sides[side]]} arrow={arrow[sides[side]]} label={label[sides[side]]} max={load.max} />
+                ))}
+              </div>
+              <Fork join />
+            </div>
           )
         })}
-      </ol>
+      </div>
       <div className="flex justify-between border-t border-slate-200 pt-2 text-sm dark:border-slate-700">
         <span className="text-slate-500 dark:text-slate-400">{t('lines.busiest')}</span>
         <span className="font-semibold tabular-nums">{load.max}</span>
@@ -226,52 +307,35 @@ function LoadGraph({ line, load }: { line: Route; load: LineLoad }) {
 }
 
 let stopKey = 0
-type Item = { k: number; v: string }
-const toItems = (xs: string[]) => xs.map((v) => ({ k: stopKey++, v }))
-const values = (xs: Item[]) => xs.map((s) => clean(s.v)).filter(Boolean)
+type Item = { k: number; v: string; dir: StopDir }
 const iconCls = 'shrink-0 rounded-md px-2 py-2 text-slate-500 active:bg-slate-100 disabled:opacity-30 dark:text-slate-400 dark:active:bg-slate-700'
+const swapDir = (d: StopDir): StopDir => (d === 'down' ? 'up' : d === 'up' ? 'down' : d)
 
-/** Editable ordered stops with move, remove and add. */
-function StopList({ items, onChange, places, min }: { items: Item[]; onChange: (xs: Item[]) => void; places: ReturnType<typeof placeOptions>; min: number }) {
+/** ▼ ▲ toggles for a middle stop; one of them always stays on. */
+function DirToggle({ dir, onChange }: { dir: StopDir; onChange: (d: StopDir) => void }) {
   const { t } = useTranslation()
-  const move = (i: number, by: number) => {
-    const next = [...items]
-    ;[next[i], next[i + by]] = [next[i + by], next[i]]
-    onChange(next)
+  const btn = (d: 'down' | 'up', glyph: string, label: string) => {
+    const on = dir === 'both' || dir === d
+    return (
+      <button
+        type="button"
+        aria-pressed={on}
+        aria-label={label}
+        disabled={dir === d}
+        onClick={() => onChange(on ? (d === 'down' ? 'up' : 'down') : 'both')}
+        className={`flex h-5 w-7 items-center justify-center rounded text-[0.6rem] leading-none ${
+          on ? 'bg-teal-600 text-white dark:bg-teal-400 dark:text-slate-900' : 'bg-slate-200 text-slate-400 dark:bg-slate-700 dark:text-slate-500'
+        }`}
+      >
+        {glyph}
+      </button>
+    )
   }
   return (
-    <>
-      {items.length > 0 && (
-        <ol className="space-y-2">
-          {items.map((s, i) => (
-            <li key={s.k} className="flex items-center gap-1">
-              <span className="w-6 shrink-0 text-right text-xs tabular-nums text-slate-400">{i + 1}.</span>
-              <div className="min-w-0 flex-1" aria-label={t('lines.stopN', { n: i + 1 })}>
-                <Autocomplete value={s.v} onChange={(v) => onChange(items.map((x, j) => (j === i ? { ...x, v } : x)))} options={places} />
-              </div>
-              <button type="button" className={iconCls} disabled={i === 0} onClick={() => move(i, -1)} aria-label={t('lines.moveUp')}>
-                ↑
-              </button>
-              <button type="button" className={iconCls} disabled={i === items.length - 1} onClick={() => move(i, 1)} aria-label={t('lines.moveDown')}>
-                ↓
-              </button>
-              <button
-                type="button"
-                className={iconCls}
-                disabled={items.length <= min}
-                onClick={() => onChange(items.filter((_, j) => j !== i))}
-                aria-label={t('common.remove')}
-              >
-                ✕
-              </button>
-            </li>
-          ))}
-        </ol>
-      )}
-      <button type="button" className={btnGhostCls} onClick={() => onChange([...items, { k: stopKey++, v: '' }])}>
-        + {t('lines.addStop')}
-      </button>
-    </>
+    <div className="flex shrink-0 flex-col gap-0.5">
+      {btn('down', '▼', t('lines.servesDown'))}
+      {btn('up', '▲', t('lines.servesUp'))}
+    </div>
   )
 }
 
@@ -290,10 +354,9 @@ function LineEditor({
 }) {
   const { t } = useTranslation()
   const [d, setD] = useState<LineDraft>(initial)
-  const [stops, setStops] = useState(() => toItems(initial.stops.length >= 2 ? initial.stops : [...initial.stops, '', ''].slice(0, 2)))
-  const [back, setBack] = useState(() => (initial.backVia ? toItems(initial.backVia) : null))
-  const [endLoop, setEndLoop] = useState(() => (initial.endLoop?.length ? toItems(initial.endLoop) : null))
-  const [startLoop, setStartLoop] = useState(() => (initial.startLoop?.length ? toItems(initial.startLoop) : null))
+  const [stops, setStops] = useState<Item[]>(() =>
+    (initial.stops.length >= 2 ? initial.stops : [...initial.stops, '', ''].slice(0, 2)).map((v, i) => ({ k: stopKey++, v, dir: initial.dirs?.[i] ?? 'both' })),
+  )
   const [tried, setTried] = useState(false)
   const set = <K extends keyof LineDraft>(k: K, v: LineDraft[K]) => setD((s) => ({ ...s, [k]: v }))
   const trips = ds.trips
@@ -307,17 +370,8 @@ function LineEditor({
   )
   const places = useMemo(() => placeOptions(trips, d.mode, d.mode === 'city' ? d.city : ''), [trips, d.mode, d.city])
 
-  const filled = values(stops)
-  const ring = d.shape === 'ring'
-  const route: Route = ring
-    ? { stops: filled, shape: 'ring' }
-    : {
-        stops: filled,
-        shape: 'line',
-        backVia: back ? values(back) : undefined,
-        endLoop: endLoop ? values(endLoop) : undefined,
-        startLoop: startLoop ? values(startLoop) : undefined,
-      }
+  const kept = stops.filter((s) => clean(s.v))
+  const route: Route = { stops: kept.map((s) => clean(s.v)), dirs: kept.map((s) => s.dir) }
   const duplicate = ds.lines.some(
     (l) =>
       !l.deleted &&
@@ -332,25 +386,15 @@ function LineEditor({
   )
   const routeErr = routeError(route)
   const error = duplicate ? t('lines.duplicate') : routeErr ? t(`lines.${routeErr}`) : ''
-  const showError = tried || duplicate || routeErr === 'repeatedStop' || routeErr === 'backOrder'
   const canSave = !!d.line.trim() && !error
-  const first = filled[0] ?? '…'
-  const last = filled.length > 1 ? filled[filled.length - 1] : '…'
 
-  const reverse = () => {
-    const keep = (xs: Item[] | null) => xs?.filter((s) => clean(s.v))
-    const r = reverseRoute<Item>({
-      stops: keep(stops) ?? [],
-      shape: d.shape,
-      backVia: keep(back),
-      endLoop: keep(endLoop),
-      startLoop: keep(startLoop),
+  const update = (i: number, patch: Partial<Item>) => setStops((s) => s.map((x, j) => (j === i ? { ...x, ...patch } : x)))
+  const move = (i: number, by: number) =>
+    setStops((s) => {
+      const next = [...s]
+      ;[next[i], next[i + by]] = [next[i + by], next[i]]
+      return next
     })
-    setStops(r.stops.length >= 2 ? r.stops : [...r.stops, ...toItems(['', ''])].slice(0, 2))
-    setBack(r.backVia ?? null)
-    setEndLoop(r.endLoop ?? null)
-    setStartLoop(r.startLoop ?? null)
-  }
 
   const save = async () => {
     setTried(true)
@@ -404,74 +448,45 @@ function LineEditor({
         </div>
       )}
 
-      <Section title={t('lines.shape')}>
-        <Segmented
-          value={ring ? 'ring' : 'line'}
-          onChange={(v) => set('shape', v)}
-          options={[
-            { value: 'line' as const, label: t('lines.shapeLine') },
-            { value: 'ring' as const, label: t('lines.shapeRing') },
-          ]}
-        />
-        {ring && <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.ringHint')}</p>}
+      <Section title={t('lines.stops')}>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.dirHint')}</p>
+        <ol className="space-y-2">
+          {stops.map((s, i) => (
+            <li key={s.k} className="flex items-center gap-1">
+              <span className="w-5 shrink-0 text-right text-xs tabular-nums text-slate-400">{i + 1}.</span>
+              {i === 0 || i === stops.length - 1 ? <span className="w-7 shrink-0" /> : <DirToggle dir={s.dir} onChange={(dir) => update(i, { dir })} />}
+              <div className="min-w-0 flex-1" aria-label={t('lines.stopN', { n: i + 1 })}>
+                <Autocomplete value={s.v} onChange={(v) => update(i, { v })} options={places} />
+              </div>
+              <button type="button" className={iconCls} disabled={i === 0} onClick={() => move(i, -1)} aria-label={t('lines.moveUp')}>
+                ↑
+              </button>
+              <button type="button" className={iconCls} disabled={i === stops.length - 1} onClick={() => move(i, 1)} aria-label={t('lines.moveDown')}>
+                ↓
+              </button>
+              <button
+                type="button"
+                className={iconCls}
+                disabled={stops.length <= 2}
+                onClick={() => setStops((x) => x.filter((_, j) => j !== i))}
+                aria-label={t('common.remove')}
+              >
+                ✕
+              </button>
+            </li>
+          ))}
+        </ol>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={btnGhostCls} onClick={() => setStops((x) => [...x, { k: stopKey++, v: '', dir: 'both' }])}>
+            + {t('lines.addStop')}
+          </button>
+          <button type="button" className={btnGhostCls} onClick={() => setStops((x) => [...x].reverse().map((s) => ({ ...s, dir: swapDir(s.dir) })))}>
+            ⇅ {t('lines.reverse')}
+          </button>
+        </div>
       </Section>
 
-      <Section title={t(ring ? 'lines.stops' : 'lines.outward')}>
-        <StopList items={stops} onChange={setStops} places={places} min={2} />
-      </Section>
-
-      {!ring && (
-        <>
-          {endLoop ? (
-            <Section title={t('lines.endLoop')}>
-              <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.loopHint', { stop: last })}</p>
-              <StopList items={endLoop} onChange={setEndLoop} places={places} min={1} />
-              <button type="button" className={btnGhostCls} onClick={() => setEndLoop(null)}>
-                ✕ {t('lines.removeLoop')}
-              </button>
-            </Section>
-          ) : (
-            <button type="button" className={btnGhostCls} onClick={() => setEndLoop(toItems(['']))}>
-              + {t('lines.endLoop')}
-            </button>
-          )}
-          <Section title={t('lines.back')}>
-            <Segmented
-              value={back ? 'custom' : 'same'}
-              onChange={(v) => setBack(v === 'custom' ? toItems(filled.slice(1, -1).reverse()) : null)}
-              options={[
-                { value: 'same' as const, label: t('lines.backSame') },
-                { value: 'custom' as const, label: t('lines.backCustom') },
-              ]}
-            />
-            {back && (
-              <>
-                <p className="break-words text-xs text-slate-500 dark:text-slate-400">{t('lines.backHint', { from: last, to: first })}</p>
-                <StopList items={back} onChange={setBack} places={places} min={0} />
-              </>
-            )}
-          </Section>
-          {startLoop ? (
-            <Section title={t('lines.startLoop')}>
-              <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.loopHint', { stop: first })}</p>
-              <StopList items={startLoop} onChange={setStartLoop} places={places} min={1} />
-              <button type="button" className={btnGhostCls} onClick={() => setStartLoop(null)}>
-                ✕ {t('lines.removeLoop')}
-              </button>
-            </Section>
-          ) : (
-            <button type="button" className={btnGhostCls} onClick={() => setStartLoop(toItems(['']))}>
-              + {t('lines.startLoop')}
-            </button>
-          )}
-        </>
-      )}
-
-      <button type="button" className={btnGhostCls} onClick={reverse}>
-        ⇅ {t('lines.reverse')}
-      </button>
-
-      {showError && error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {(tried || duplicate || routeErr === 'repeatedStop') && error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
       <div className="flex flex-wrap gap-2">
         <button type="button" className={btnCls} disabled={!d.line.trim()} onClick={save}>

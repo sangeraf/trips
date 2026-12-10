@@ -625,8 +625,7 @@ export const emptyLine = (): LineDraft => ({ mode: 'city', subtype: 'tram', city
 
 export async function saveLine(draft: LineDraft, d: TripsDb = db): Promise<SavedLine> {
   const now = Date.now()
-  const ring = draft.shape === 'ring'
-  const list = (xs?: string[]) => xs?.map(clean).filter(Boolean)
+  const stops = draft.stops.map((s, i) => ({ stop: clean(s), dir: draft.dirs?.[i] ?? 'both' })).filter((x) => x.stop)
   const rec: SavedLine = {
     mode: draft.mode,
     subtype: draft.subtype,
@@ -634,11 +633,10 @@ export async function saveLine(draft: LineDraft, d: TripsDb = db): Promise<Saved
     company: draft.mode === 'long' ? clean(draft.company) : '',
     lineType: draft.mode === 'long' ? clean(draft.lineType ?? '') : '',
     line: clean(draft.line),
-    stops: list(draft.stops) ?? [],
-    shape: ring ? 'ring' : 'line',
-    backVia: ring ? undefined : list(draft.backVia),
-    endLoop: ring || !draft.endLoop?.length ? undefined : list(draft.endLoop),
-    startLoop: ring || !draft.startLoop?.length ? undefined : list(draft.startLoop),
+    stops: stops.map((x) => x.stop),
+    dirs: stops.some((x, i) => i > 0 && i < stops.length - 1 && x.dir !== 'both')
+      ? stops.map((x, i) => (i === 0 || i === stops.length - 1 ? 'both' : x.dir))
+      : undefined,
     id: draft.id ?? newId(),
     createdAt: draft.createdAt ?? now,
     updatedAt: now,

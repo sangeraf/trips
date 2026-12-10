@@ -8,7 +8,7 @@ import { syncNow, useSyncState } from '../lib/autosync'
 import { exportCsv, exportFlightsCsv, exportJson, parseBackup, saveFile } from '../lib/backup'
 import { repoInfo } from '../lib/github'
 import { todayIso } from '../lib/text'
-import { isConfigured, TEXT_SIZE_PX, useSettings, type Lang, type TextSize } from '../store/settings'
+import { isConfigured, TEXT_SIZE_PX, useSettings, type Lang, type TextSize, type TrafficSide } from '../store/settings'
 
 export function SettingsView({ ds }: { ds: Dataset }) {
   const { t } = useTranslation()
@@ -61,6 +61,18 @@ export function SettingsView({ ds }: { ds: Dataset }) {
           onChange={s.setTextSize}
           options={(Object.keys(TEXT_SIZE_PX) as TextSize[]).map((v) => ({ value: v, label: t(`settings.textSizes.${v}`) }))}
         />
+      </Section>
+
+      <Section title={t('settings.trafficSide')}>
+        <Segmented<TrafficSide>
+          value={s.trafficSide}
+          onChange={s.setTrafficSide}
+          options={[
+            { value: 'right', label: t('settings.trafficSides.right') },
+            { value: 'left', label: t('settings.trafficSides.left') },
+          ]}
+        />
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t('settings.trafficSideHint')}</p>
       </Section>
 
       <Section title={t('settings.sync')}>

@@ -4,6 +4,7 @@ import type { GhConfig } from '../lib/github'
 
 export type Lang = 'hu' | 'en'
 export type TextSize = 'sm' | 'md' | 'lg' | 'xl'
+export type TrafficSide = 'right' | 'left'
 export const TEXT_SIZE_PX: Record<TextSize, number> = { sm: 14, md: 16, lg: 18, xl: 20 }
 
 export interface SyncStatus {
@@ -15,12 +16,15 @@ export interface SyncStatus {
 interface SettingsState {
   lang: Lang
   textSize: TextSize
+  /** Line graphs put the downward direction on this side's opposite: right-hand traffic shows ▼ on the left. */
+  trafficSide: TrafficSide
   github: GhConfig
   autoSync: boolean
   deviceName: string
   lastSync: SyncStatus | null
   setLang: (lang: Lang) => void
   setTextSize: (v: TextSize) => void
+  setTrafficSide: (v: TrafficSide) => void
   setGithub: (g: Partial<GhConfig>) => void
   setAutoSync: (v: boolean) => void
   setDeviceName: (v: string) => void
@@ -32,12 +36,14 @@ export const useSettings = create<SettingsState>()(
     (set) => ({
       lang: 'hu',
       textSize: 'md',
+      trafficSide: 'right',
       github: { owner: '', repo: '', branch: '', token: '' },
       autoSync: true,
       deviceName: '',
       lastSync: null,
       setLang: (lang) => set({ lang }),
       setTextSize: (textSize) => set({ textSize }),
+      setTrafficSide: (trafficSide) => set({ trafficSide }),
       setGithub: (g) => set((s) => ({ github: { ...s.github, ...g } })),
       setAutoSync: (autoSync) => set({ autoSync }),
       setDeviceName: (deviceName) => set({ deviceName }),

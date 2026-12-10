@@ -1,4 +1,4 @@
-import type { CityType, LongType, Mode, SavedLine, Trip } from '../db/types'
+import type { CityType, LongType, Mode, SavedLine, StopDir, Trip } from '../db/types'
 import type { Option } from './suggest'
 
 /** Lines and stops match ignoring case only; accents, spaces and punctuation count. */
@@ -49,29 +49,22 @@ export function lineTrips(line: LineIdentity, trips: Trip[]): Trip[] {
   })
 }
 
-export type Route = Pick<SavedLine, 'stops' | 'shape' | 'backVia' | 'endLoop' | 'startLoop'>
+export type Route = Pick<SavedLine, 'stops' | 'dirs'>
 
 const low = (s: string) => s.toLowerCase()
-const ret = (r: Route) => r.backVia ?? r.stops.slice(1, -1).reverse()
+
+/** Which directions stop `i` is served in; termini are always served both ways. */
+export const stopDir = (r: Route, i: number): StopDir => (i === 0 || i === r.stops.length - 1 ? 'both' : (r.dirs?.[i] ?? 'both'))
 
 /**
  * The closed route as a cyclic stop sequence: each stop leads to the next one, the last one back to
- * the first. Out and back: outward stops, end loop, return stops, start loop.
+ * the first. Down from the first stop to the last, then up through the stops served upwards.
  */
 export function lineWalk(r: Route): string[] {
   const s = r.stops
-  if (r.shape === 'ring' || s.length < 2) return [...s]
-  const w = [...s]
-  if (r.endLoop?.length) w.push(...r.endLoop, s[s.length - 1])
-  w.push(...ret(r))
-  if (r.startLoop?.length) w.push(s[0], ...r.startLoop)
-  return w
-}
-
-/** Every stop of the route once, in route order. */
-export function lineStops(r: Route): string[] {
-  const seen = new Set<string>()
-  return lineWalk(r).filter((s) => !seen.has(low(s)) && !!seen.add(low(s)))
+  const down = s.filter((_, i) => stopDir(r, i) !== 'up')
+  const up = s.filter((_, i) => i > 0 && i < s.length - 1 && stopDir(r, i) !== 'down')
+  return [...down, ...up.reverse()]
 }
 
 /** Walk indexes of the segments a ride uses: forward along the route, to the nearest matching stop. */
@@ -123,100 +116,47 @@ export function lineLoad(r: Route, trips: Trip[]): LineLoad {
   return { edges, max: Math.max(0, ...edges.values()), unmatched }
 }
 
-export interface GraphNode {
-  stop: string
-  /** Terminus, or the stop a loop returns to. */
-  end?: boolean
-  /** Served in one direction only. */
-  side?: 'down' | 'up'
-  /** Drawn again where a loop closes. */
-  back?: boolean
-}
-/** Between two neighbouring nodes: both directions on the out-and-back part, one on a loop. */
-export type GraphGap = { down: number; up: number } | { one: number }
-
-/** Outward and return stops on one vertical axis; a stop missing from one direction sits on its own side. */
-export function trunkRows(r: Route): GraphNode[] | null {
-  const out = r.stops
-  const back = [out[0], ...[...ret(r)].reverse(), out[out.length - 1]]
-  const inBack = new Set(back.map(low))
-  const inOut = new Set(out.map(low))
-  const rows: GraphNode[] = []
-  let i = 0
-  let j = 0
-  while (i < out.length || j < back.length) {
-    if (i < out.length && !inBack.has(low(out[i]))) rows.push({ stop: out[i++], side: 'down' })
-    else if (j < back.length && !inOut.has(low(back[j]))) rows.push({ stop: back[j++], side: 'up' })
-    else if (i < out.length && j < back.length && low(out[i]) === low(back[j])) {
-      rows.push({ stop: out[i++] })
-      j++
-    } else return null
-  }
-  rows[0].end = rows[rows.length - 1].end = true
-  return rows
+/** One side of a stretch with one-way stops: its stops top to bottom and the rides on each segment around them. */
+export interface Branch {
+  stops: string[]
+  counts: number[]
 }
 
-/** The route drawn top to bottom: start loop, out-and-back part, end loop; or the ring. */
-export function lineGraph(r: Route, edges: Map<string, number>): { nodes: GraphNode[]; gaps: GraphGap[] } {
-  const c = (a: string, b: string) => edges.get(edgeKey(a, b)) ?? 0
-  const chain = (seq: string[]) => seq.slice(1).map((s, i) => ({ one: c(seq[i], s) }))
+export type GraphBlock =
+  | { kind: 'stop'; stop: string; end: boolean }
+  | { kind: 'gap'; down: number; up: number }
+  | { kind: 'split'; down: Branch; up: Branch }
+
+/** The line top to bottom: two-way stops, the segments between them, and stretches where the directions part. */
+export function lineGraph(r: Route, edges: Map<string, number>): GraphBlock[] {
   const s = r.stops
-  if (r.shape === 'ring') {
-    const seq = [...s, s[0]]
-    return { nodes: seq.map((stop, i) => ({ stop, end: i === 0 || i === s.length, back: i === s.length })), gaps: chain(seq) }
+  const c = (a: string, b: string) => edges.get(edgeKey(a, b)) ?? 0
+  if (!s.length) return []
+  const blocks: GraphBlock[] = [{ kind: 'stop', stop: s[0], end: true }]
+  for (let i = 0; i < s.length - 1; ) {
+    let j = i + 1
+    while (stopDir(r, j) !== 'both') j++
+    const mid = s.slice(i + 1, j).map((stop, k) => ({ stop, dir: stopDir(r, i + 1 + k) }))
+    if (!mid.length) blocks.push({ kind: 'gap', down: c(s[i], s[j]), up: c(s[j], s[i]) })
+    else {
+      const branch = (dir: 'down' | 'up'): Branch => {
+        const stops = mid.filter((m) => m.dir === dir).map((m) => m.stop)
+        const seq = [s[i], ...stops, s[j]]
+        return { stops, counts: seq.slice(1).map((b, k) => (dir === 'down' ? c(seq[k], b) : c(b, seq[k]))) }
+      }
+      blocks.push({ kind: 'split', down: branch('down'), up: branch('up') })
+    }
+    blocks.push({ kind: 'stop', stop: s[j], end: j === s.length - 1 })
+    i = j
   }
-  const rows = trunkRows(r) ?? s.map((stop) => ({ stop }))
-  const pos = new Map(rows.map((x, i) => [low(x.stop), i]))
-  const gaps = rows.slice(1).map(() => ({ down: 0, up: 0 }))
-  const fill = (seq: string[], dir: 'down' | 'up') =>
-    seq.slice(1).forEach((b, i) => {
-      const p = pos.get(low(seq[i])) ?? 0
-      const q = pos.get(low(b)) ?? 0
-      for (let g = Math.min(p, q); g < Math.max(p, q); g++) gaps[g][dir] = c(seq[i], b)
-    })
-  fill(s, 'down')
-  fill([s[s.length - 1], ...ret(r), s[0]], 'up')
-  const nodes: GraphNode[] = [...rows]
-  const all: GraphGap[] = [...gaps]
-  if (r.startLoop?.length) {
-    const seq = [s[0], ...r.startLoop, s[0]]
-    nodes.unshift(...seq.slice(0, -1).map((stop, i) => ({ stop, end: i === 0 })))
-    nodes[r.startLoop.length + 1] = { ...nodes[r.startLoop.length + 1], back: true }
-    all.unshift(...chain(seq))
-  }
-  if (r.endLoop?.length) {
-    const z = s[s.length - 1]
-    const seq = [z, ...r.endLoop, z]
-    nodes.push(...r.endLoop.map((stop) => ({ stop })), { stop: z, end: true, back: true })
-    all.push(...chain(seq))
-  }
-  return { nodes, gaps: all }
+  return blocks
 }
 
-export type RouteError = 'needStops' | 'needRingStops' | 'needLoopStops' | 'repeatedStop' | 'backOrder'
+export type RouteError = 'needStops' | 'repeatedStop'
 
 export function routeError(r: Route): RouteError | null {
-  const s = r.stops
-  const dup = (xs: string[]) => new Set(xs.map(low)).size !== xs.length
-  if (r.shape === 'ring') return s.length < 3 ? 'needRingStops' : dup(s) ? 'repeatedStop' : null
-  if (s.length < 2) return 'needStops'
-  if (dup(s)) return 'repeatedStop'
-  const ends = [s[0], s[s.length - 1]]
-  if (r.backVia && dup([...ends, ...r.backVia])) return 'repeatedStop'
-  for (const loop of [r.startLoop, r.endLoop]) if (loop && !loop.length) return 'needLoopStops'
-  const loops = [...(r.startLoop ?? []), ...(r.endLoop ?? [])]
-  if (dup([...new Set([...s, ...(r.backVia ?? [])].map(low)), ...loops])) return 'repeatedStop'
-  return trunkRows(r) ? null : 'backOrder'
-}
-
-/** The same route travelled the other way: the return becomes the outward leg, and the loops swap ends. */
-type RouteOf<T> = { stops: T[]; shape?: 'line' | 'ring'; backVia?: T[]; endLoop?: T[]; startLoop?: T[] }
-
-export function reverseRoute<T>(r: RouteOf<T>): RouteOf<T> {
-  const s = r.stops
-  if (r.shape === 'ring') return { ...r, stops: s.length ? [s[0], ...s.slice(1).reverse()] : s }
-  if (!r.backVia) return { ...r, stops: [...s].reverse(), startLoop: r.endLoop, endLoop: r.startLoop }
-  return { ...r, stops: [s[s.length - 1], ...r.backVia, s[0]], backVia: s.slice(1, -1), startLoop: r.endLoop, endLoop: r.startLoop }
+  if (r.stops.length < 2) return 'needStops'
+  return new Set(r.stops.map(low)).size !== r.stops.length ? 'repeatedStop' : null
 }
 
 /** Puts the line's stops ahead of the other places; each group keeps its usage order. */

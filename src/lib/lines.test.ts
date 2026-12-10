@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SavedLine, Trip } from '../db/types'
-import { edgeKey, findLine, lineGraph, lineLoad, lineStops, lineTrips, reverseRoute, routeError, tripLineIdentity, withLineStops, type Route } from './lines'
+import { edgeKey, findLine, lineGraph, lineLoad, lineTrips, routeError, tripLineIdentity, withLineStops, type Route } from './lines'
 
 const line: SavedLine = {
   id: 'l1',
@@ -44,11 +44,10 @@ describe('saved lines', () => {
       ride('Oktogon', 'Oktogon'),
       ride('Széll Kalman ter', 'Oktogon'),
     ])
-    const { gaps } = lineGraph(line, load.edges)
-    expect(gaps).toEqual([
-      { down: 1, up: 1 },
-      { down: 2, up: 1 },
-      { down: 1, up: 0 },
+    expect(lineGraph(line, load.edges).filter((b) => b.kind === 'gap')).toEqual([
+      { kind: 'gap', down: 1, up: 1 },
+      { kind: 'gap', down: 2, up: 1 },
+      { kind: 'gap', down: 1, up: 0 },
     ])
     expect(load.max).toBe(2)
     expect(load.unmatched).toHaveLength(3)
@@ -57,8 +56,8 @@ describe('saved lines', () => {
   const rides = (r: Route, pairs: [string, string][]) => lineLoad(r, pairs.map(([a, b]) => ride(a, b)))
   const counts = (r: Route, pairs: [string, string][]) => Object.fromEntries(rides(r, pairs).edges)
 
-  it('takes a different return route and draws one-way stops on their own side', () => {
-    const r: Route = { stops: ['A', 'B', 'C', 'D'], backVia: ['X', 'B'] }
+  it('serves one-way stops in their direction only and splits the graph there', () => {
+    const r: Route = { stops: ['A', 'B', 'C', 'X', 'D'], dirs: ['both', 'both', 'down', 'up', 'both'] }
     expect(counts(r, [['B', 'D'], ['D', 'A'], ['C', 'X']])).toEqual({
       [edgeKey('B', 'C')]: 1,
       [edgeKey('C', 'D')]: 2,
@@ -66,52 +65,38 @@ describe('saved lines', () => {
       [edgeKey('X', 'B')]: 1,
       [edgeKey('B', 'A')]: 1,
     })
-    const g = lineGraph(r, rides(r, [['B', 'D'], ['D', 'A']]).edges)
-    expect(g.nodes.map((n) => `${n.stop}${n.side ? `:${n.side}` : ''}`)).toEqual(['A', 'B', 'C:down', 'X:up', 'D'])
-    expect(g.gaps).toEqual([
-      { down: 0, up: 1 },
-      { down: 1, up: 1 },
-      { down: 1, up: 1 },
-      { down: 1, up: 1 },
+    expect(lineGraph(r, rides(r, [['B', 'D'], ['D', 'A']]).edges)).toEqual([
+      { kind: 'stop', stop: 'A', end: true },
+      { kind: 'gap', down: 0, up: 1 },
+      { kind: 'stop', stop: 'B', end: false },
+      { kind: 'split', down: { stops: ['C'], counts: [1, 1] }, up: { stops: ['X'], counts: [1, 1] } },
+      { kind: 'stop', stop: 'D', end: true },
     ])
-    expect(routeError({ stops: ['A', 'B', 'C', 'D'], backVia: ['B', 'C'] })).toBe('backOrder')
   })
 
-  it('runs a ring one way only', () => {
-    const r: Route = { stops: ['A', 'B', 'C', 'D'], shape: 'ring' }
+  it('runs a circle one way: half its stops down, half up', () => {
+    const r: Route = { stops: ['A', 'B', 'D', 'C'], dirs: ['both', 'down', 'up', 'both'] }
     expect(counts(r, [['D', 'B'], ['B', 'A']])).toEqual({
       [edgeKey('D', 'A')]: 2,
       [edgeKey('A', 'B')]: 1,
       [edgeKey('B', 'C')]: 1,
       [edgeKey('C', 'D')]: 1,
     })
-    const g = lineGraph(r, rides(r, [['D', 'B']]).edges)
-    expect(g.nodes.map((n) => n.stop)).toEqual(['A', 'B', 'C', 'D', 'A'])
-    expect(g.gaps).toEqual([{ one: 1 }, { one: 0 }, { one: 0 }, { one: 1 }])
-    expect(routeError({ ...r, stops: ['A', 'B'] })).toBe('needRingStops')
   })
 
-  it('goes round a loop at the far end (P) and at both ends (8)', () => {
-    const p: Route = { stops: ['A', 'B', 'C'], endLoop: ['D', 'E'] }
-    expect(counts(p, [['E', 'B'], ['B', 'D']])).toEqual({
-      [edgeKey('B', 'C')]: 1,
-      [edgeKey('C', 'D')]: 1,
+  it('goes round a one-way loop at the far end and at the start', () => {
+    const r: Route = { stops: ['Y', 'Z', 'A', 'B', 'C', 'D', 'E'], dirs: ['both', 'down', 'both', 'both', 'both', 'down', 'both'] }
+    expect(counts(r, [['E', 'B'], ['B', 'D'], ['A', 'Z']])).toEqual({
       [edgeKey('E', 'C')]: 1,
       [edgeKey('C', 'B')]: 1,
+      [edgeKey('B', 'C')]: 1,
+      [edgeKey('C', 'D')]: 1,
+      [edgeKey('A', 'Y')]: 1,
+      [edgeKey('Y', 'Z')]: 1,
     })
-    const eight: Route = { ...p, startLoop: ['Y', 'Z'] }
-    expect(lineStops(eight)).toEqual(['A', 'B', 'C', 'D', 'E', 'Y', 'Z'])
-    const g = lineGraph(eight, rides(eight, [['Z', 'D']]).edges)
-    expect(g.nodes.map((n) => `${n.stop}${n.back ? '↺' : ''}`)).toEqual(['A', 'Y', 'Z', 'A↺', 'B', 'C', 'D', 'E', 'C↺'])
-    expect(g.gaps).toEqual([{ one: 0 }, { one: 0 }, { one: 1 }, { down: 1, up: 0 }, { down: 1, up: 0 }, { one: 1 }, { one: 0 }, { one: 0 }])
-    expect(routeError({ ...p, endLoop: ['B'] })).toBe('repeatedStop')
-    expect(routeError({ ...p, endLoop: [] })).toBe('needLoopStops')
-  })
-
-  it('reverses a route with a different return and loops', () => {
-    const r: Route = { stops: ['A', 'B', 'C'], backVia: ['X'], endLoop: ['L'] }
-    expect(reverseRoute(r)).toEqual({ stops: ['C', 'X', 'A'], backVia: ['B'], startLoop: ['L'], endLoop: undefined })
-    expect(reverseRoute({ stops: ['A', 'B', 'C'], shape: 'ring' }).stops).toEqual(['A', 'C', 'B'])
+    expect(routeError(r)).toBeNull()
+    expect(routeError({ stops: ['A', 'B', 'a'] })).toBe('repeatedStop')
+    expect(routeError({ stops: ['A'] })).toBe('needStops')
   })
 
   it('lists line stops first, then the other places, each by use', () => {
