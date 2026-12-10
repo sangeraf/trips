@@ -20,6 +20,7 @@ const en = {
     unmatchedHint: 'These rides have a start or end that is not one of the line\'s stops, so they are not in the graph.',
     duplicate: 'This line already exists.',
     needStops: 'Add at least two stops.',
+    repeatedStop: 'A stop can be on the line only once.',
     confirmDelete: 'Delete this line? Your trips are kept.',
   },
   common: {

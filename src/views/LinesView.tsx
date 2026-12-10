@@ -217,7 +217,8 @@ function LineEditor({
 
   const filled = stops.map((s) => s.v.trim()).filter(Boolean)
   const duplicate = ds.lines.some((l) => !l.deleted && l.id !== d.id && sameLine(l, { ...d, city: d.mode === 'city' ? d.city.trim() : '', company: d.mode === 'long' ? d.company.trim() : '', line: d.line.trim() }))
-  const error = duplicate ? t('lines.duplicate') : filled.length < 2 ? t('lines.needStops') : ''
+  const repeated = filled.some((s, i) => filled.findIndex((x) => x.toLowerCase() === s.toLowerCase()) !== i)
+  const error = duplicate ? t('lines.duplicate') : filled.length < 2 ? t('lines.needStops') : repeated ? t('lines.repeatedStop') : ''
   const canSave = !!d.line.trim() && !error
 
   const setStop = (i: number, v: string) => setStops((s) => s.map((x, j) => (j === i ? { ...x, v } : x)))
@@ -309,7 +310,7 @@ function LineEditor({
         </div>
       </Section>
 
-      {(tried || duplicate) && error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {(tried || duplicate || repeated) && error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
       <div className="flex flex-wrap gap-2">
         <button type="button" className={btnCls} disabled={!d.line.trim()} onClick={save}>

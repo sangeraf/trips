@@ -22,6 +22,7 @@ const hu: Messages = {
     unmatchedHint: 'Ezeknek az utazásoknak az indulási vagy érkezési helye nem a vonal megállója, ezért nincsenek az ábrán.',
     duplicate: 'Ez a vonal már létezik.',
     needStops: 'Adj meg legalább két megállót.',
+    repeatedStop: 'Egy megálló csak egyszer szerepelhet a vonalon.',
     confirmDelete: 'Törlöd a vonalat? Az utazásaid megmaradnak.',
   },
   common: {
