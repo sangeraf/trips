@@ -335,6 +335,7 @@ export async function runDedupe(d: TripsDb = db): Promise<void> {
       d.people.bulkPut(changed.people),
       d.flights.bulkPut(changed.flights),
       d.airports.bulkPut(changed.airports),
+      d.lines.bulkPut(changed.lines),
     ])
   })
 }

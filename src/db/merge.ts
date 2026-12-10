@@ -32,6 +32,9 @@ export const unitKey = (u: Pick<VehicleUnit, 'vehicleTypeId' | 'licence'>) =>
   `${u.vehicleTypeId}|${normalize(u.licence).replace(/[\s-]/g, '')}`
 export const personKey = (p: Pick<Person, 'name'>) => normalize(p.name)
 export const airportKey = (a: Pick<CustomAirport, 'code'>) => normalize(a.code)
+/** Same identity rule as `sameLine`: case ignored, accents and spacing count. */
+export const lineKey = (l: Pick<SavedLine, 'mode' | 'subtype' | 'city' | 'company' | 'line'>) =>
+  [l.mode, l.subtype, l.mode === 'city' ? l.city : l.company, l.line].map((s) => s.toLowerCase()).join('|')
 
 const older = (a: SyncRecord, b: SyncRecord) =>
   a.createdAt !== b.createdAt ? a.createdAt < b.createdAt : a.id < b.id
@@ -77,7 +80,7 @@ export interface DedupeResult {
   }
 }
 
-/** Merges duplicate people, vehicle types, licences and custom airports (e.g. created offline on two devices) and relinks trips and flights. */
+/** Merges duplicate people, vehicle types, licences, custom airports and saved lines (e.g. created offline on two devices) and relinks trips and flights. */
 export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
   const people = new Map<string, Person>()
   const personMap = collapse(ds.people, personKey, now, people)
@@ -97,6 +100,9 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
 
   const airports = new Map<string, CustomAirport>()
   collapse(ds.airports ?? [], airportKey, now, airports)
+
+  const lines = new Map<string, SavedLine>()
+  collapse(ds.lines ?? [], lineKey, now, lines)
 
   const relinkPeople = (ids: string[]) => [...new Set(ids.map((id) => personMap.get(id) ?? id))]
   const flights = new Map<string, Flight>()
@@ -134,7 +140,7 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
       people: apply(ds.people, people),
       flights: apply(ds.flights ?? [], flights),
       airports: apply(ds.airports ?? [], airports),
-      lines: ds.lines ?? [],
+      lines: apply(ds.lines ?? [], lines),
     },
     changed: {
       trips: [...trips.values()],
@@ -143,7 +149,7 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
       people: [...people.values()],
       flights: [...flights.values()],
       airports: [...airports.values()],
-      lines: [],
+      lines: [...lines.values()],
     },
   }
 }
