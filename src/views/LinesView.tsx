@@ -371,6 +371,9 @@ function LineEditor({
   const places = useMemo(() => placeOptions(trips, d.mode, d.mode === 'city' ? d.city : ''), [trips, d.mode, d.city])
 
   const kept = stops.filter((s) => clean(s.v))
+  // Termini are the first and last filled rows: blank rows around them are dropped on save.
+  const filled = stops.flatMap((s, i) => (clean(s.v) ? [i] : []))
+  const ends = [filled[0] ?? stops.length, filled[filled.length - 1] ?? -1]
   const route: Route = { stops: kept.map((s) => clean(s.v)), dirs: kept.map((s) => s.dir) }
   const duplicate = ds.lines.some(
     (l) =>
@@ -454,7 +457,7 @@ function LineEditor({
           {stops.map((s, i) => (
             <li key={s.k} className="flex items-center gap-1">
               <span className="w-5 shrink-0 text-right text-xs tabular-nums text-slate-400">{i + 1}.</span>
-              {i === 0 || i === stops.length - 1 ? <span className="w-7 shrink-0" /> : <DirToggle dir={s.dir} onChange={(dir) => update(i, { dir })} />}
+              {i <= ends[0] || i >= ends[1] ? <span className="w-7 shrink-0" /> : <DirToggle dir={s.dir} onChange={(dir) => update(i, { dir })} />}
               <div className="min-w-0 flex-1" aria-label={t('lines.stopN', { n: i + 1 })}>
                 <Autocomplete value={s.v} onChange={(v) => update(i, { v })} options={places} />
               </div>
