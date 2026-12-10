@@ -192,7 +192,16 @@ export interface SavedLine extends SyncRecord {
   lineType: string
   /** City: line number; long distance: line name */
   line: string
+  /** Outward stops, first to far end. For a ring, the stops in running order. */
   stops: string[]
+  /** 'ring': runs one way and returns to the first stop. Default: out and back. */
+  shape?: 'line' | 'ring'
+  /** Return stops between the far end and the first stop; absent means the outward stops reversed. */
+  backVia?: string[]
+  /** One-way loop from the far end back to it. */
+  endLoop?: string[]
+  /** One-way loop from the first stop back to it. */
+  startLoop?: string[]
 }
 
 export interface Dataset {

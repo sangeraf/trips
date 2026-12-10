@@ -625,6 +625,8 @@ export const emptyLine = (): LineDraft => ({ mode: 'city', subtype: 'tram', city
 
 export async function saveLine(draft: LineDraft, d: TripsDb = db): Promise<SavedLine> {
   const now = Date.now()
+  const ring = draft.shape === 'ring'
+  const list = (xs?: string[]) => xs?.map(clean).filter(Boolean)
   const rec: SavedLine = {
     mode: draft.mode,
     subtype: draft.subtype,
@@ -632,7 +634,11 @@ export async function saveLine(draft: LineDraft, d: TripsDb = db): Promise<Saved
     company: draft.mode === 'long' ? clean(draft.company) : '',
     lineType: draft.mode === 'long' ? clean(draft.lineType ?? '') : '',
     line: clean(draft.line),
-    stops: draft.stops.map(clean).filter(Boolean),
+    stops: list(draft.stops) ?? [],
+    shape: ring ? 'ring' : 'line',
+    backVia: ring ? undefined : list(draft.backVia),
+    endLoop: ring || !draft.endLoop?.length ? undefined : list(draft.endLoop),
+    startLoop: ring || !draft.startLoop?.length ? undefined : list(draft.startLoop),
     id: draft.id ?? newId(),
     createdAt: draft.createdAt ?? now,
     updatedAt: now,

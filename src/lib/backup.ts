@@ -33,6 +33,8 @@ export function parseBackup(text: string): Dataset {
     typeof l.line === 'string' &&
     Array.isArray(l.stops) &&
     l.stops.every((s) => typeof s === 'string') &&
+    (l.shape === undefined || l.shape === 'line' || l.shape === 'ring') &&
+    [l.backVia, l.endLoop, l.startLoop].every((xs) => xs === undefined || (Array.isArray(xs) && xs.every((s) => typeof s === 'string'))) &&
     typeof l.updatedAt === 'number'
   return {
     trips: j.trips.filter(valid),

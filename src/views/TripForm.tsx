@@ -8,7 +8,7 @@ import { alive, deleteTrip, saveTrip, type TripDraft } from '../db/repo'
 import { CAR_TYPES, HEV_CARRIAGES, LONG_TYPES, SEAT_COLORS, hasBodyType, CITY_TYPES, plateKind, vehicleSubtype, type Dataset } from '../db/types'
 import { bodyTypeFromText, bodyTypeLabel, carriageFromText, seatColorFromText, seatColorLabel, useFormat } from '../i18n'
 import { calcDelay, calcDuration, formatDuration, parseDuration, parseTime } from '../lib/duration'
-import { findLine, tripLineIdentity, withLineStops } from '../lib/lines'
+import { findLine, lineStops, tripLineIdentity, withLineStops } from '../lib/lines'
 import { peopleStats } from '../lib/stats'
 import { cityOptions, companyOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
 import { useNoAutofocus } from '../lib/useNoAutofocus'
@@ -52,8 +52,8 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
 
   const places = useMemo(() => placeOptions(trips, d.mode, d.city), [trips, d.mode, d.city])
   const savedLine = findLine(ds.lines, tripLineIdentity(d))
-  const stops = useMemo(() => (savedLine ? withLineStops(places, savedLine.stops) : places), [places, savedLine])
-  const stopLimit = savedLine ? Math.max(8, savedLine.stops.length + 3) : undefined
+  const stops = useMemo(() => (savedLine ? withLineStops(places, lineStops(savedLine)) : places), [places, savedLine])
+  const stopLimit = savedLine ? Math.max(8, lineStops(savedLine).length + 3) : undefined
   const cities = useMemo(() => cityOptions(trips, d.mode), [trips, d.mode])
   const lines = useMemo(() => lineOptions(trips, d.city, d.transitType), [trips, d.city, d.transitType])
   const companies = useMemo(() => companyOptions(trips, d.city), [trips, d.city])

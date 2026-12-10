@@ -7,7 +7,7 @@ import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, Section, Segment
 import { deleteLine, emptyLine, saveLine, type LineDraft } from '../db/repo'
 import { CITY_TYPES, LONG_TYPES, type Dataset, type SavedLine, type Trip } from '../db/types'
 import { subtypeLabel, useFormat } from '../i18n'
-import { lineLoad, lineTrips, sameLine, type LineLoad } from '../lib/lines'
+import { lineGraph, lineLoad, lineStops, lineTrips, reverseRoute, routeError, sameLine, type LineLoad, type Route } from '../lib/lines'
 import { avgMin, filterTrips, summarize } from '../lib/stats'
 import { clean } from '../lib/text'
 import { cityOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
@@ -71,7 +71,7 @@ export function LinesView({ ds, onOpenTrip }: { ds: Dataset; onOpenTrip: (t: Tri
                   <div className="min-w-0">
                     <div className="break-words font-semibold">{savedLineLabel(l)}</div>
                     <div className="mt-0.5 break-words text-xs text-slate-500 dark:text-slate-400">
-                      {l.stops[0]} – {l.stops[l.stops.length - 1]} · {t('lines.stopCount', { count: l.stops.length })}
+                      {l.shape === 'ring' ? `${l.stops[0]} ↺` : `${l.stops[0]} – ${l.stops[l.stops.length - 1]}`} · {t('lines.stopCount', { count: lineStops(l).length })}
                     </div>
                   </div>
                   <span className="shrink-0 text-sm tabular-nums text-slate-600 dark:text-slate-300">{rides.get(l.id) ?? 0}×</span>
@@ -105,7 +105,7 @@ function LineDetail({
   const trips = useMemo(() => filterTrips(all, { from: period.from, to: period.to, mode: '' }), [all, period.from, period.to])
   const total = summarize(trips)
   const avg = avgMin(total)
-  const load = useMemo(() => lineLoad(line.stops, trips), [line.stops, trips])
+  const load = useMemo(() => lineLoad(line, trips), [line, trips])
   const unmatched = useMemo(() => [...load.unmatched].sort((a, b) => b.date.localeCompare(a.date)), [load.unmatched])
 
   return (
@@ -131,7 +131,7 @@ function LineDetail({
       />
       <Section title={t('lines.load')}>
         <Card>
-          <LoadGraph stops={line.stops} load={load} />
+          <LoadGraph line={line} load={load} />
         </Card>
       </Section>
       {unmatched.length > 0 && (
@@ -167,34 +167,50 @@ function LoadBar({ arrow, value, max, label }: { arrow: string; value: number; m
   )
 }
 
-/** Vertical stop list with the number of rides on each neighbouring pair, one bar per direction. */
-function LoadGraph({ stops, load }: { stops: string[]; load: LineLoad }) {
+/** Vertical stop list with the number of rides on each neighbouring pair: one bar per direction, one on loops. */
+function LoadGraph({ line, load }: { line: Route; load: LineLoad }) {
   const { t } = useTranslation()
-  const first = stops[0]
-  const last = stops[stops.length - 1]
-  const down = t('lines.towards', { stop: last })
-  const up = t('lines.towards', { stop: first })
+  const { nodes, gaps } = useMemo(() => lineGraph(line, load.edges), [line, load.edges])
+  const ring = line.shape === 'ring'
+  const s = line.stops
+  const down = t('lines.towards', { stop: s[s.length - 1] })
+  const up = t('lines.towards', { stop: s[0] })
+  const oneWay = t(ring ? 'lines.ringDir' : 'lines.loopDir')
+  const hasLoop = ring || !!line.endLoop?.length || !!line.startLoop?.length
   return (
     <div className="space-y-3">
       <div className="space-y-0.5 text-xs text-slate-500 dark:text-slate-400">
-        <div className="break-words">▼ {down}</div>
-        <div className="break-words">▲ {up}</div>
+        {!ring && <div className="break-words">▼ {down}</div>}
+        {!ring && <div className="break-words">▲ {up}</div>}
+        {hasLoop && <div className="break-words">↓ {oneWay}</div>}
       </div>
       <ol>
-        {stops.map((s, i) => {
-          const end = i === 0 || i === stops.length - 1
+        {nodes.map((n, i) => {
+          const g = gaps[i]
           return (
             <li key={i}>
               <div className="flex items-center gap-2">
                 <span
-                  className={`h-3 w-3 shrink-0 rounded-full border-2 border-teal-600 dark:border-teal-400 ${end ? 'bg-teal-600 dark:bg-teal-400' : 'bg-white dark:bg-slate-800'}`}
+                  className={`h-3 w-3 shrink-0 rounded-full border-2 border-teal-600 dark:border-teal-400 ${n.side ? 'border-dotted' : ''} ${n.end ? 'bg-teal-600 dark:bg-teal-400' : 'bg-white dark:bg-slate-800'}`}
                 />
-                <span className={`min-w-0 break-words text-sm ${end ? 'font-semibold' : ''}`}>{s}</span>
+                <span className={`min-w-0 break-words text-sm ${n.end ? 'font-semibold' : ''}`}>
+                  {n.back ? '↺ ' : ''}
+                  {n.stop}
+                </span>
+                {n.side && (
+                  <span className="shrink-0 text-xs text-slate-500 dark:text-slate-400">{t(n.side === 'down' ? 'lines.onlyDown' : 'lines.onlyUp')}</span>
+                )}
               </div>
-              {i < stops.length - 1 && (
-                <div className="ml-[5px] space-y-1 border-l-2 border-teal-600 py-1.5 pl-4 dark:border-teal-400">
-                  <LoadBar arrow="▼" value={load.down[i]} max={load.max} label={down} />
-                  <LoadBar arrow="▲" value={load.up[i]} max={load.max} label={up} />
+              {g && (
+                <div className={`ml-[5px] space-y-1 border-l-2 border-teal-600 py-1.5 pl-4 dark:border-teal-400 ${'one' in g ? 'border-dashed' : ''}`}>
+                  {'one' in g ? (
+                    <LoadBar arrow="↓" value={g.one} max={load.max} label={`${n.stop} → ${nodes[i + 1].stop}`} />
+                  ) : (
+                    <>
+                      <LoadBar arrow="▼" value={g.down} max={load.max} label={down} />
+                      <LoadBar arrow="▲" value={g.up} max={load.max} label={up} />
+                    </>
+                  )}
                 </div>
               )}
             </li>
@@ -210,6 +226,54 @@ function LoadGraph({ stops, load }: { stops: string[]; load: LineLoad }) {
 }
 
 let stopKey = 0
+type Item = { k: number; v: string }
+const toItems = (xs: string[]) => xs.map((v) => ({ k: stopKey++, v }))
+const values = (xs: Item[]) => xs.map((s) => clean(s.v)).filter(Boolean)
+const iconCls = 'shrink-0 rounded-md px-2 py-2 text-slate-500 active:bg-slate-100 disabled:opacity-30 dark:text-slate-400 dark:active:bg-slate-700'
+
+/** Editable ordered stops with move, remove and add. */
+function StopList({ items, onChange, places, min }: { items: Item[]; onChange: (xs: Item[]) => void; places: ReturnType<typeof placeOptions>; min: number }) {
+  const { t } = useTranslation()
+  const move = (i: number, by: number) => {
+    const next = [...items]
+    ;[next[i], next[i + by]] = [next[i + by], next[i]]
+    onChange(next)
+  }
+  return (
+    <>
+      {items.length > 0 && (
+        <ol className="space-y-2">
+          {items.map((s, i) => (
+            <li key={s.k} className="flex items-center gap-1">
+              <span className="w-6 shrink-0 text-right text-xs tabular-nums text-slate-400">{i + 1}.</span>
+              <div className="min-w-0 flex-1" aria-label={t('lines.stopN', { n: i + 1 })}>
+                <Autocomplete value={s.v} onChange={(v) => onChange(items.map((x, j) => (j === i ? { ...x, v } : x)))} options={places} />
+              </div>
+              <button type="button" className={iconCls} disabled={i === 0} onClick={() => move(i, -1)} aria-label={t('lines.moveUp')}>
+                ↑
+              </button>
+              <button type="button" className={iconCls} disabled={i === items.length - 1} onClick={() => move(i, 1)} aria-label={t('lines.moveDown')}>
+                ↓
+              </button>
+              <button
+                type="button"
+                className={iconCls}
+                disabled={items.length <= min}
+                onClick={() => onChange(items.filter((_, j) => j !== i))}
+                aria-label={t('common.remove')}
+              >
+                ✕
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+      <button type="button" className={btnGhostCls} onClick={() => onChange([...items, { k: stopKey++, v: '' }])}>
+        + {t('lines.addStop')}
+      </button>
+    </>
+  )
+}
 
 function LineEditor({
   initial,
@@ -226,7 +290,10 @@ function LineEditor({
 }) {
   const { t } = useTranslation()
   const [d, setD] = useState<LineDraft>(initial)
-  const [stops, setStops] = useState(() => (initial.stops.length >= 2 ? initial.stops : [...initial.stops, '', ''].slice(0, 2)).map((v) => ({ k: stopKey++, v })))
+  const [stops, setStops] = useState(() => toItems(initial.stops.length >= 2 ? initial.stops : [...initial.stops, '', ''].slice(0, 2)))
+  const [back, setBack] = useState(() => (initial.backVia ? toItems(initial.backVia) : null))
+  const [endLoop, setEndLoop] = useState(() => (initial.endLoop?.length ? toItems(initial.endLoop) : null))
+  const [startLoop, setStartLoop] = useState(() => (initial.startLoop?.length ? toItems(initial.startLoop) : null))
   const [tried, setTried] = useState(false)
   const set = <K extends keyof LineDraft>(k: K, v: LineDraft[K]) => setD((s) => ({ ...s, [k]: v }))
   const trips = ds.trips
@@ -240,25 +307,54 @@ function LineEditor({
   )
   const places = useMemo(() => placeOptions(trips, d.mode, d.mode === 'city' ? d.city : ''), [trips, d.mode, d.city])
 
-  const filled = stops.map((s) => clean(s.v)).filter(Boolean)
-  const duplicate = ds.lines.some((l) => !l.deleted && l.id !== d.id && sameLine(l, { ...d, city: d.mode === 'city' ? clean(d.city) : '', company: d.mode === 'long' ? clean(d.company) : '', lineType: d.mode === 'long' ? clean(d.lineType ?? '') : '', line: clean(d.line) }))
-  const repeated = filled.some((s, i) => filled.findIndex((x) => x.toLowerCase() === s.toLowerCase()) !== i)
-  const error = duplicate ? t('lines.duplicate') : filled.length < 2 ? t('lines.needStops') : repeated ? t('lines.repeatedStop') : ''
+  const filled = values(stops)
+  const ring = d.shape === 'ring'
+  const route: Route = ring
+    ? { stops: filled, shape: 'ring' }
+    : {
+        stops: filled,
+        shape: 'line',
+        backVia: back ? values(back) : undefined,
+        endLoop: endLoop ? values(endLoop) : undefined,
+        startLoop: startLoop ? values(startLoop) : undefined,
+      }
+  const duplicate = ds.lines.some(
+    (l) =>
+      !l.deleted &&
+      l.id !== d.id &&
+      sameLine(l, {
+        ...d,
+        city: d.mode === 'city' ? clean(d.city) : '',
+        company: d.mode === 'long' ? clean(d.company) : '',
+        lineType: d.mode === 'long' ? clean(d.lineType ?? '') : '',
+        line: clean(d.line),
+      }),
+  )
+  const routeErr = routeError(route)
+  const error = duplicate ? t('lines.duplicate') : routeErr ? t(`lines.${routeErr}`) : ''
+  const showError = tried || duplicate || routeErr === 'repeatedStop' || routeErr === 'backOrder'
   const canSave = !!d.line.trim() && !error
+  const first = filled[0] ?? '…'
+  const last = filled.length > 1 ? filled[filled.length - 1] : '…'
 
-  const setStop = (i: number, v: string) => setStops((s) => s.map((x, j) => (j === i ? { ...x, v } : x)))
-  const move = (i: number, by: number) =>
-    setStops((s) => {
-      const next = [...s]
-      ;[next[i], next[i + by]] = [next[i + by], next[i]]
-      return next
+  const reverse = () => {
+    const r = reverseRoute<Item>({
+      stops,
+      shape: d.shape,
+      backVia: back ?? undefined,
+      endLoop: endLoop ?? undefined,
+      startLoop: startLoop ?? undefined,
     })
-  const iconCls = 'shrink-0 rounded-md px-2 py-2 text-slate-500 active:bg-slate-100 disabled:opacity-30 dark:text-slate-400 dark:active:bg-slate-700'
+    setStops(r.stops)
+    setBack(r.backVia ?? null)
+    setEndLoop(r.endLoop ?? null)
+    setStartLoop(r.startLoop ?? null)
+  }
 
   const save = async () => {
     setTried(true)
     if (!canSave) return
-    const rec = await saveLine({ ...d, stops: filled })
+    const rec = await saveLine({ ...d, ...route })
     onSaved(rec.id)
   }
   const remove = async () => {
@@ -307,43 +403,74 @@ function LineEditor({
         </div>
       )}
 
-      <Section title={t('lines.stops')}>
-        <ol className="space-y-2">
-          {stops.map((s, i) => (
-            <li key={s.k} className="flex items-center gap-1">
-              <span className="w-6 shrink-0 text-right text-xs tabular-nums text-slate-400">{i + 1}.</span>
-              <div className="min-w-0 flex-1" aria-label={t('lines.stopN', { n: i + 1 })}>
-                <Autocomplete value={s.v} onChange={(v) => setStop(i, v)} options={places} />
-              </div>
-              <button type="button" className={iconCls} disabled={i === 0} onClick={() => move(i, -1)} aria-label={t('lines.moveUp')}>
-                ↑
-              </button>
-              <button type="button" className={iconCls} disabled={i === stops.length - 1} onClick={() => move(i, 1)} aria-label={t('lines.moveDown')}>
-                ↓
-              </button>
-              <button
-                type="button"
-                className={iconCls}
-                disabled={stops.length <= 2}
-                onClick={() => setStops((x) => x.filter((_, j) => j !== i))}
-                aria-label={t('common.remove')}
-              >
-                ✕
-              </button>
-            </li>
-          ))}
-        </ol>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={btnGhostCls} onClick={() => setStops((x) => [...x, { k: stopKey++, v: '' }])}>
-            + {t('lines.addStop')}
-          </button>
-          <button type="button" className={btnGhostCls} onClick={() => setStops((x) => [...x].reverse())}>
-            ⇅ {t('lines.reverse')}
-          </button>
-        </div>
+      <Section title={t('lines.shape')}>
+        <Segmented
+          value={ring ? 'ring' : 'line'}
+          onChange={(v) => set('shape', v)}
+          options={[
+            { value: 'line' as const, label: t('lines.shapeLine') },
+            { value: 'ring' as const, label: t('lines.shapeRing') },
+          ]}
+        />
+        {ring && <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.ringHint')}</p>}
       </Section>
 
-      {(tried || duplicate || repeated) && error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      <Section title={t(ring ? 'lines.stops' : 'lines.outward')}>
+        <StopList items={stops} onChange={setStops} places={places} min={2} />
+      </Section>
+
+      {!ring && (
+        <>
+          {endLoop ? (
+            <Section title={t('lines.endLoop')}>
+              <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.loopHint', { stop: last })}</p>
+              <StopList items={endLoop} onChange={setEndLoop} places={places} min={1} />
+              <button type="button" className={btnGhostCls} onClick={() => setEndLoop(null)}>
+                ✕ {t('lines.removeLoop')}
+              </button>
+            </Section>
+          ) : (
+            <button type="button" className={btnGhostCls} onClick={() => setEndLoop(toItems(['']))}>
+              + {t('lines.endLoop')}
+            </button>
+          )}
+          <Section title={t('lines.back')}>
+            <Segmented
+              value={back ? 'custom' : 'same'}
+              onChange={(v) => setBack(v === 'custom' ? toItems(filled.slice(1, -1).reverse()) : null)}
+              options={[
+                { value: 'same' as const, label: t('lines.backSame') },
+                { value: 'custom' as const, label: t('lines.backCustom') },
+              ]}
+            />
+            {back && (
+              <>
+                <p className="break-words text-xs text-slate-500 dark:text-slate-400">{t('lines.backHint', { from: last, to: first })}</p>
+                <StopList items={back} onChange={setBack} places={places} min={0} />
+              </>
+            )}
+          </Section>
+          {startLoop ? (
+            <Section title={t('lines.startLoop')}>
+              <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.loopHint', { stop: first })}</p>
+              <StopList items={startLoop} onChange={setStartLoop} places={places} min={1} />
+              <button type="button" className={btnGhostCls} onClick={() => setStartLoop(null)}>
+                ✕ {t('lines.removeLoop')}
+              </button>
+            </Section>
+          ) : (
+            <button type="button" className={btnGhostCls} onClick={() => setStartLoop(toItems(['']))}>
+              + {t('lines.startLoop')}
+            </button>
+          )}
+        </>
+      )}
+
+      <button type="button" className={btnGhostCls} onClick={reverse}>
+        ⇅ {t('lines.reverse')}
+      </button>
+
+      {showError && error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
       <div className="flex flex-wrap gap-2">
         <button type="button" className={btnCls} disabled={!d.line.trim()} onClick={save}>
