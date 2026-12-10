@@ -105,30 +105,14 @@ export interface LineLoad {
   unmatched: Trip[]
 }
 
-/** Walk indexes of one lap from a stop back to itself: round the loop it anchors, otherwise the whole route. */
-function lapPath(r: Route, walk: string[], stop: string): number[] | null {
-  const k = low(stop)
-  if (!walk.some((x) => low(x) === k)) return null
-  const s = r.stops
-  const range = (from: number, len: number) => Array.from({ length: len }, (_, j) => (from + j) % walk.length)
-  if (r.shape !== 'ring' && s.length >= 2) {
-    if (r.endLoop?.length && k === low(s[s.length - 1])) return range(s.length - 1, r.endLoop.length + 1)
-    if (r.startLoop?.length && k === low(s[0])) return range(walk.length - r.startLoop.length - 1, r.startLoop.length + 1)
-  }
-  return range(0, walk.length)
-}
-
-/**
- * A ride from A to D counts on every segment it travels along the route: A–B, B–C and C–D.
- * A ride back to its own start counts one lap.
- */
+/** A ride from A to D counts on every segment it travels along the route: A–B, B–C and C–D. */
 export function lineLoad(r: Route, trips: Trip[]): LineLoad {
   const walk = lineWalk(r)
   const edges = new Map<string, number>()
   const unmatched: Trip[] = []
   for (const t of trips) {
     if (t.mode === 'car') continue
-    const path = low(t.from) === low(t.to) ? lapPath(r, walk, t.from) : ridePath(walk, t.from, t.to)
+    const path = ridePath(walk, t.from, t.to)
     if (!path) unmatched.push(t)
     else
       for (const i of path) {

@@ -41,6 +41,7 @@ describe('saved lines', () => {
       ride('margit híd', 'Oktogon'),
       ride('Oktogon', 'Széll Kálmán tér'),
       ride('Oktogon', 'Nyugati'),
+      ride('Oktogon', 'Oktogon'),
       ride('Széll Kalman ter', 'Oktogon'),
     ])
     const { gaps } = lineGraph(line, load.edges)
@@ -50,7 +51,7 @@ describe('saved lines', () => {
       { down: 1, up: 0 },
     ])
     expect(load.max).toBe(2)
-    expect(load.unmatched).toHaveLength(2)
+    expect(load.unmatched).toHaveLength(3)
   })
 
   const rides = (r: Route, pairs: [string, string][]) => lineLoad(r, pairs.map(([a, b]) => ride(a, b)))
@@ -88,7 +89,6 @@ describe('saved lines', () => {
     expect(g.nodes.map((n) => n.stop)).toEqual(['A', 'B', 'C', 'D', 'A'])
     expect(g.gaps).toEqual([{ one: 1 }, { one: 0 }, { one: 0 }, { one: 1 }])
     expect(routeError({ ...r, stops: ['A', 'B'] })).toBe('needRingStops')
-    expect(rides(r, [['C', 'C']]).edges.size).toBe(4)
   })
 
   it('goes round a loop at the far end (P) and at both ends (8)', () => {
@@ -99,13 +99,8 @@ describe('saved lines', () => {
       [edgeKey('E', 'C')]: 1,
       [edgeKey('C', 'B')]: 1,
     })
-    expect(counts(p, [['C', 'C']])).toEqual({ [edgeKey('C', 'D')]: 1, [edgeKey('D', 'E')]: 1, [edgeKey('E', 'C')]: 1 })
-    expect(Object.values(counts(p, [['A', 'A']])).reduce((x, y) => x + y)).toBe(7)
-    expect(Object.values(counts(p, [['B', 'B']])).reduce((x, y) => x + y)).toBe(7)
-    expect(Object.values(counts({ stops: ['A', 'B', 'C', 'D'] }, [['B', 'B']]))).toEqual([1, 1, 1, 1, 1, 1])
     const eight: Route = { ...p, startLoop: ['Y', 'Z'] }
     expect(lineStops(eight)).toEqual(['A', 'B', 'C', 'D', 'E', 'Y', 'Z'])
-    expect(counts(eight, [['A', 'A']])).toEqual({ [edgeKey('A', 'Y')]: 1, [edgeKey('Y', 'Z')]: 1, [edgeKey('Z', 'A')]: 1 })
     const g = lineGraph(eight, rides(eight, [['Z', 'D']]).edges)
     expect(g.nodes.map((n) => `${n.stop}${n.back ? '↺' : ''}`)).toEqual(['A', 'Y', 'Z', 'A↺', 'B', 'C', 'D', 'E', 'C↺'])
     expect(g.gaps).toEqual([{ one: 0 }, { one: 0 }, { one: 1 }, { down: 1, up: 0 }, { down: 1, up: 0 }, { one: 1 }, { one: 0 }, { one: 0 }])
