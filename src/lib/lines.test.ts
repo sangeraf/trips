@@ -101,8 +101,11 @@ describe('saved lines', () => {
     })
     expect(counts(p, [['C', 'C']])).toEqual({ [edgeKey('C', 'D')]: 1, [edgeKey('D', 'E')]: 1, [edgeKey('E', 'C')]: 1 })
     expect(Object.values(counts(p, [['A', 'A']])).reduce((x, y) => x + y)).toBe(7)
+    expect(Object.values(counts(p, [['B', 'B']])).reduce((x, y) => x + y)).toBe(7)
+    expect(Object.values(counts({ stops: ['A', 'B', 'C', 'D'] }, [['B', 'B']]))).toEqual([1, 1, 1, 1, 1, 1])
     const eight: Route = { ...p, startLoop: ['Y', 'Z'] }
     expect(lineStops(eight)).toEqual(['A', 'B', 'C', 'D', 'E', 'Y', 'Z'])
+    expect(counts(eight, [['A', 'A']])).toEqual({ [edgeKey('A', 'Y')]: 1, [edgeKey('Y', 'Z')]: 1, [edgeKey('Z', 'A')]: 1 })
     const g = lineGraph(eight, rides(eight, [['Z', 'D']]).edges)
     expect(g.nodes.map((n) => `${n.stop}${n.back ? '↺' : ''}`)).toEqual(['A', 'Y', 'Z', 'A↺', 'B', 'C', 'D', 'E', 'C↺'])
     expect(g.gaps).toEqual([{ one: 0 }, { one: 0 }, { one: 1 }, { down: 1, up: 0 }, { down: 1, up: 0 }, { one: 1 }, { one: 0 }, { one: 0 }])
