@@ -34,7 +34,7 @@ export const personKey = (p: Pick<Person, 'name'>) => normalize(p.name)
 export const airportKey = (a: Pick<CustomAirport, 'code'>) => normalize(a.code)
 /** Same identity rule as `sameLine`: case ignored, accents and spacing count. */
 export const lineKey = (l: Pick<SavedLine, 'mode' | 'subtype' | 'city' | 'company' | 'line'>) =>
-  [l.mode, l.subtype, l.mode === 'city' ? l.city : l.company, l.line].map((s) => s.toLowerCase()).join('|')
+  JSON.stringify([l.mode, l.subtype, l.mode === 'city' ? l.city : l.company, l.line].map((s) => s.toLowerCase()))
 
 const older = (a: SyncRecord, b: SyncRecord) =>
   a.createdAt !== b.createdAt ? a.createdAt < b.createdAt : a.id < b.id
