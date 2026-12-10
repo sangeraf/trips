@@ -9,6 +9,8 @@ const PAD = 0.75 * 2
 const GAP = 0.75
 const ROW_GAP = 0.5
 const COLUMN = { full: 6, small: 3.5 }
+/** Width of the number box beside a pie that doesn't fit in thirds (as `Pair narrow`). */
+const NARROW_LEAD = 6
 
 type Layout = 'half' | 'column' | 'stacked'
 
@@ -16,7 +18,7 @@ type Layout = 'half' | 'column' | 'stacked'
  * Pie with a legend of labels, values and shares; empty slices are left out.
  * The legend sits beside the circle when every row fits on one line, otherwise under it; only the box width decides.
  * - `full`: alone on its line; a bigger circle, and a 50-50 circle/legend split when it fits.
- * - `lead`: a statistic shown in the same row; number · circle · legend in thirds when it fits, else 50-50 with the legend under the circle.
+ * - `lead`: a statistic shown in the same row; number · circle · legend in thirds when it fits, else a narrow number box and the pie beside it.
  */
 export function PieChart({
   slices,
@@ -51,7 +53,9 @@ export function PieChart({
       if (hasLead) {
         // `wrap` is the whole row; the pie card spans two of its three columns.
         const card = ((el.clientWidth - 2 * ROW_GAP * rem) * 2) / 3 + ROW_GAP * rem
-        setLayout((card - PAD * rem - GAP * rem) / 2 >= need ? 'half' : 'stacked')
+        if ((card - PAD * rem - GAP * rem) / 2 >= need) return setLayout('half')
+        const narrow = el.clientWidth - (NARROW_LEAD + ROW_GAP + PAD) * rem
+        setLayout(narrow - (COLUMN.small + GAP) * rem >= need ? 'column' : 'stacked')
         return
       }
       // `wrap` is the card's content box, whose width does not depend on the layout.
@@ -78,7 +82,7 @@ export function PieChart({
       </li>
     ))
 
-  const big = (full || lead) && layout !== 'stacked'
+  const big = layout === 'half' || (full && layout === 'column')
   const circle = (
     <svg
       viewBox="-1 -1 2 2"
@@ -130,7 +134,7 @@ export function PieChart({
   if (!lead) return card
   return (
     <div ref={wrap}>
-      <CardRow className={layout === 'half' ? 'grid-cols-3' : 'grid-cols-2'}>
+      <CardRow className={layout === 'half' ? 'grid-cols-3' : 'grid-cols-[6rem_minmax(0,1fr)]'}>
         {lead}
         {card}
       </CardRow>

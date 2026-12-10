@@ -148,6 +148,12 @@ export function SettingsView({ ds }: { ds: Dataset }) {
         </div>
         {importMsg && <p className="text-sm text-slate-500">{importMsg}</p>}
       </Section>
+      <p className="text-center text-sm text-slate-500">
+        {t('settings.version')} {__VERSION__}
+        <span className="block text-xs text-slate-400">
+          {t('settings.build')} {__BUILD__}
+        </span>
+      </p>
     </div>
   )
 }

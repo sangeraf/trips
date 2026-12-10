@@ -10,6 +10,7 @@ const en = {
     search: 'Search…',
     all: 'All',
     allModes: 'All modes',
+    allTypes: 'All types',
   },
   mode: { car: 'Car', city: 'City transport', long: 'Long distance', air: 'Aircraft' },
   longType: { train: 'Train', coach: 'Coach' },
@@ -237,6 +238,8 @@ const en = {
     keepType: '(keep current type)',
   },
   settings: {
+    version: 'Version',
+    build: 'Build',
     language: 'Language',
     textSize: 'Text size',
     textSizes: { sm: 'Small', md: 'Normal', lg: 'Large', xl: 'Extra large' },

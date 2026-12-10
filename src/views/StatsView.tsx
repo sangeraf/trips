@@ -6,7 +6,7 @@ import { PeriodPicker } from '../components/PeriodPicker'
 import { PieChart } from '../components/PieChart'
 import { Pair, Tile } from '../components/StatBlocks'
 import { Card, Section, Segmented } from '../components/ui'
-import { hasBodyType, type Dataset, type Mode } from '../db/types'
+import { CAR_TYPES, CITY_TYPES, hasBodyType, LONG_TYPES, type Dataset, type Mode } from '../db/types'
 import { bodyTypeLabel, carriageLabel, lineLabel, seatColorLabel, subtypeLabel, useFormat } from '../i18n'
 import { avgMin, byMonth, byWeekday, delayStats, ON_TIME_MIN, filterTrips, groupBy, lineKey, one, placeKeys, rankValue, routeKey, STATS_RANKS, subtypeOf, summarize, type Agg } from '../lib/stats'
 import { normalize } from '../lib/text'
@@ -15,6 +15,7 @@ import { usePeriod } from '../lib/usePeriod'
 const DIST_RANKS = ['count', 'time', 'distance'] as const satisfies readonly RankBy[]
 type DistRank = (typeof DIST_RANKS)[number]
 const OTHER_RANKS = ['count', 'time'] as const satisfies readonly RankBy[]
+const SUBTYPES: Record<Mode, readonly string[]> = { city: CITY_TYPES, car: CAR_TYPES, long: LONG_TYPES }
 
 export function StatsView({ ds }: { ds: Dataset }) {
   const { t } = useTranslation()
@@ -22,12 +23,14 @@ export function StatsView({ ds }: { ds: Dataset }) {
   const period = usePeriod(useMemo(() => ds.trips.filter((x) => !x.deleted).map((x) => x.date), [ds.trips]))
   const { from, to } = period
   const [mode, setMode] = useState<Mode | ''>('')
+  const [sub, setSub] = useState('')
   const [dist, setDist] = useState<DistRank>('count')
   const [rank, setRank] = useState<RankBy>('count')
   const [otherBy, setOtherBy] = useState<(typeof OTHER_RANKS)[number]>('count')
   const hasKm = mode !== 'city'
 
   const chooseMode = (m: Mode | '') => {
+    if (m !== mode) setSub('')
     setMode(m)
     if (m === 'city') {
       if (dist === 'distance') setDist('count')
@@ -36,7 +39,7 @@ export function StatsView({ ds }: { ds: Dataset }) {
   }
 
   const s = useMemo(() => {
-    const trips = filterTrips(ds.trips, { from, to, mode })
+    const trips = filterTrips(ds.trips, { from, to, mode }).filter((x) => !sub || subtypeOf(x) === sub)
     const city = trips.filter((x) => x.mode === 'city')
     const unitType = new Map(ds.vehicleUnits.map((u) => [u.id, u.vehicleTypeId]))
     const types = new Map(ds.vehicleTypes.map((v) => [v.id, v]))
@@ -84,7 +87,7 @@ export function StatsView({ ds }: { ds: Dataset }) {
         (x) => lineLabel(x, t),
       ),
     }
-  }, [ds.trips, ds.vehicleUnits, ds.vehicleTypes, from, to, mode, t])
+  }, [ds.trips, ds.vehicleUnits, ds.vehicleTypes, from, to, mode, sub, t])
 
   const none = <p className="text-sm text-slate-500">{t('stats.none')}</p>
   const distFormat = (v: number) => (dist === 'count' ? String(v) : dist === 'time' ? f.hours(v) : f.km(v))
@@ -114,6 +117,13 @@ export function StatsView({ ds }: { ds: Dataset }) {
             { value: 'long' as const, label: t('mode.long') },
           ]}
         />
+        {mode && (
+          <Segmented
+            value={sub}
+            onChange={setSub}
+            options={[{ value: '', label: t('common.allTypes') }, ...SUBTYPES[mode].map((k) => ({ value: k, label: subtypeLabel(mode, k, true) }))]}
+          />
+        )}
       </div>
 
       <StatTiles
@@ -152,8 +162,12 @@ export function StatsView({ ds }: { ds: Dataset }) {
                 value={distValue}
                 format={(a) => distFormat(distValue(a))}
               />
-              {heading(t(mode ? 'stats.bySubtype' : 'stats.byMode'))}
-              <PieChart full slices={s.types.map((a) => ({ label: a.label, value: distValue(a) }))} format={distFormat} />
+              {!sub && (
+                <>
+                  {heading(t(mode ? 'stats.bySubtype' : 'stats.byMode'))}
+                  <PieChart full slices={s.types.map((a) => ({ label: a.label, value: distValue(a) }))} format={distFormat} />
+                </>
+              )}
             </>
           )}
         </div>
@@ -175,9 +189,9 @@ export function StatsView({ ds }: { ds: Dataset }) {
                 onChange={setRank}
                 options={STATS_RANKS.filter((r) => hasKm || r !== 'distance').map((r) => ({ value: r, label: t(`stats.rankBy.${r}`) }))}
               />
-              {mode !== 'city' && (mode || s.companies.length > 0) && row(s.companies.length, t('stats.companies'), s.companies)}
-              {(mode === 'long' || (!mode && s.lineTypes.length > 0)) && row(s.lineTypes.length, t('stats.lineTypes'), s.lineTypes)}
-              {mode !== 'car' && (mode || s.lines.length > 0) && row(s.lines.length, t('stats.lines'), s.lines)}
+              {mode !== 'city' && sub !== 'personal' && row(s.companies.length, t('stats.companies'), s.companies)}
+              {mode === 'long' && row(s.lineTypes.length, t('stats.lineTypes'), s.lineTypes)}
+              {mode !== 'car' && row(s.lines.length, t('stats.lines'), s.lines)}
               {row(s.routes.length, t('stats.routes'), s.routes)}
             </div>
           </Section>
