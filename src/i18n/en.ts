@@ -238,6 +238,8 @@ const en = {
     keepType: '(keep current type)',
   },
   settings: {
+    version: 'Version',
+    build: 'Build',
     language: 'Language',
     textSize: 'Text size',
     textSizes: { sm: 'Small', md: 'Normal', lg: 'Large', xl: 'Extra large' },

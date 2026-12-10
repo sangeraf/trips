@@ -240,6 +240,8 @@ const hu: Messages = {
     keepType: '(jelenlegi típus marad)',
   },
   settings: {
+    version: 'Verzió',
+    build: 'Build',
     language: 'Nyelv',
     textSize: 'Betűméret',
     textSizes: { sm: 'Kicsi', md: 'Normál', lg: 'Nagy', xl: 'Nagyon nagy' },
