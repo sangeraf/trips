@@ -9,6 +9,7 @@ import { CITY_TYPES, LONG_TYPES, type Dataset, type SavedLine, type Trip } from 
 import { subtypeLabel, useFormat } from '../i18n'
 import { lineLoad, lineTrips, sameLine, type LineLoad } from '../lib/lines'
 import { avgMin, filterTrips, summarize } from '../lib/stats'
+import { clean } from '../lib/text'
 import { cityOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
 import { usePeriod } from '../lib/usePeriod'
 
@@ -239,8 +240,8 @@ function LineEditor({
   )
   const places = useMemo(() => placeOptions(trips, d.mode, d.mode === 'city' ? d.city : ''), [trips, d.mode, d.city])
 
-  const filled = stops.map((s) => s.v.trim()).filter(Boolean)
-  const duplicate = ds.lines.some((l) => !l.deleted && l.id !== d.id && sameLine(l, { ...d, city: d.mode === 'city' ? d.city.trim() : '', company: d.mode === 'long' ? d.company.trim() : '', lineType: d.mode === 'long' ? (d.lineType ?? '').trim() : '', line: d.line.trim() }))
+  const filled = stops.map((s) => clean(s.v)).filter(Boolean)
+  const duplicate = ds.lines.some((l) => !l.deleted && l.id !== d.id && sameLine(l, { ...d, city: d.mode === 'city' ? clean(d.city) : '', company: d.mode === 'long' ? clean(d.company) : '', lineType: d.mode === 'long' ? clean(d.lineType ?? '') : '', line: clean(d.line) }))
   const repeated = filled.some((s, i) => filled.findIndex((x) => x.toLowerCase() === s.toLowerCase()) !== i)
   const error = duplicate ? t('lines.duplicate') : filled.length < 2 ? t('lines.needStops') : repeated ? t('lines.repeatedStop') : ''
   const canSave = !!d.line.trim() && !error
