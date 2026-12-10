@@ -157,19 +157,18 @@ function LineDetail({
 }
 
 type Side = 'left' | 'right'
-/** Side columns, then the two halves of the line column. */
-const COLS = 'minmax(0,1fr) 3.75rem 3.75rem minmax(0,1fr)'
+/** Side columns, then the two narrow lanes the one-way branches run in. */
+const COLS = 'minmax(0,1fr) 1rem 1rem minmax(0,1fr)'
 const lineCls = 'absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-teal-600 dark:bg-teal-400'
 
-/** Rides on one segment; the arrow slot and the bar's filled end are on the line's side, so bars line up. */
-function LoadBar({ side, arrow, value, max, label }: { side: Side; arrow: string; value: number; max: number; label: string }) {
+/** Rides on one segment; the bar's filled end is on the line's side, so bars line up. */
+function LoadBar({ side, value, max, label }: { side: Side; value: number; max: number; label: string }) {
   return (
-    <div className={`flex items-center gap-1 text-xs ${side === 'right' ? 'flex-row-reverse' : ''}`} aria-label={`${label}: ${value}`}>
+    <div className={`flex w-full items-center gap-1 text-xs ${side === 'right' ? 'flex-row-reverse' : ''}`} aria-label={`${label}: ${value}`}>
       <span className={`w-5 shrink-0 tabular-nums text-slate-700 dark:text-slate-200 ${side === 'right' ? 'text-right' : ''}`}>{value}</span>
       <div className={`flex h-2.5 min-w-0 flex-1 rounded-full bg-slate-100 dark:bg-slate-700 ${side === 'left' ? 'justify-end' : ''}`}>
         <div className="h-2.5 rounded-full bg-teal-600 dark:bg-teal-400" style={{ width: max ? `${(value / max) * 100}%` : 0 }} />
       </div>
-      <span className="w-3 shrink-0 text-center text-slate-400">{arrow}</span>
     </div>
   )
 }
@@ -188,10 +187,10 @@ function StopLabel({ stop, end }: { stop: string; end?: boolean }) {
 
 /** Where the line parts into its two one-way branches (or joins again, `join`). */
 function Fork({ join }: { join?: boolean }) {
-  const d = join ? ['M25,0 C25,9 50,7 50,16', 'M75,0 C75,9 50,7 50,16'] : ['M50,0 C50,9 25,7 25,16', 'M50,0 C50,9 75,7 75,16']
+  const d = join ? ['M25,0 C25,6 50,6 50,12', 'M75,0 C75,6 50,6 50,12'] : ['M50,0 C50,6 25,6 25,12', 'M50,0 C50,6 75,6 75,12']
   return (
     <div className="grid" style={{ gridTemplateColumns: COLS }}>
-      <svg className="col-span-2 col-start-2 h-4 w-full text-teal-600 dark:text-teal-400" viewBox="0 0 100 16" preserveAspectRatio="none" aria-hidden>
+      <svg className="col-span-2 col-start-2 h-3 w-full text-teal-600 dark:text-teal-400" viewBox="0 0 100 12" preserveAspectRatio="none" aria-hidden>
         {d.map((p) => (
           <path key={p} d={p} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />
         ))}
@@ -200,12 +199,17 @@ function Fork({ join }: { join?: boolean }) {
   )
 }
 
-/** One side of a split stretch: its stops (a dot, the name on the outer side) spaced evenly, one arrow on the line per segment. */
+const arrowCls = 'relative text-[0.55rem] leading-none'
+
+/** One side of a split stretch: its stops (a dot, the name beside it) spaced evenly, one arrow on the line per segment. */
 function BranchColumn({ side, branch, arrow, label, max }: { side: Side; branch: Branch; arrow: string; label: string; max: number }) {
-  const cell = (content: React.ReactNode, bar?: React.ReactNode) => (
+  const cell = (lane: React.ReactNode, outer?: React.ReactNode) => (
     <div className={`flex ${side === 'right' ? 'flex-row-reverse' : ''}`}>
-      <div className="flex min-w-0 flex-1 items-center px-1">{bar}</div>
-      <div className="relative flex w-[3.75rem] shrink-0 items-center justify-center">{content}</div>
+      <div className={`flex min-w-0 flex-1 items-center ${side === 'left' ? 'justify-end pr-1' : 'pl-1'}`}>{outer}</div>
+      <div className="relative flex w-4 shrink-0 items-center justify-center">
+        <span className={lineCls} />
+        {lane}
+      </div>
     </div>
   )
   return (
@@ -214,22 +218,14 @@ function BranchColumn({ side, branch, arrow, label, max }: { side: Side; branch:
         <div key={i} className="contents">
           <div className="flex min-h-[1.75rem] flex-1 flex-col [&>div]:flex-1">
             {cell(
-              <>
-                <span className={lineCls} />
-                <span className="relative bg-white text-[0.6rem] leading-none text-teal-700 dark:bg-slate-800 dark:text-teal-300">{arrow}</span>
-              </>,
-              <div className="w-full">
-                <LoadBar side={side} arrow="" value={n} max={max} label={label} />
-              </div>,
+              <span className={`${arrowCls} bg-white text-teal-700 dark:bg-slate-800 dark:text-teal-300`}>{arrow}</span>,
+              <LoadBar side={side} value={n} max={max} label={label} />,
             )}
           </div>
           {i < branch.stops.length &&
             cell(
-              <>
-                <span className={lineCls} />
-                <span className="relative h-3 w-3 rounded-full border-2 border-teal-600 bg-white dark:border-teal-400 dark:bg-slate-800" />
-              </>,
-              <span className={`w-full break-words py-0.5 text-xs leading-tight ${side === 'left' ? 'text-right' : ''}`}>{branch.stops[i]}</span>,
+              <span className="relative h-2.5 w-2.5 rounded-full border-2 border-teal-600 bg-white dark:border-teal-400 dark:bg-slate-800" />,
+              <span className={`break-words py-0.5 text-xs leading-tight ${side === 'left' ? 'text-right' : ''}`}>{branch.stops[i]}</span>,
             )}
         </div>
       ))}
@@ -262,26 +258,24 @@ function LoadGraph({ line, load }: { line: Route; load: LineLoad }) {
         {blocks.map((b, i) => {
           if (b.kind === 'stop')
             return (
-              <div key={i} className="grid" style={{ gridTemplateColumns: COLS }}>
-                <div className="relative col-span-2 col-start-2 flex justify-center">
-                  {i > 0 && <span className={`${lineCls} bottom-1/2`} />}
-                  {i < blocks.length - 1 && <span className={`${lineCls} top-1/2`} />}
-                  <StopLabel stop={b.stop} end={b.end} />
-                </div>
+              <div key={i} className="relative flex justify-center">
+                {i > 0 && <span className={`${lineCls} bottom-1/2`} />}
+                {i < blocks.length - 1 && <span className={`${lineCls} top-1/2`} />}
+                <StopLabel stop={b.stop} end={b.end} />
               </div>
             )
           if (b.kind === 'gap')
             return (
               <div key={i} className="grid" style={{ gridTemplateColumns: COLS }}>
                 {(['left', 'right'] as const).map((side) => (
-                  <div key={side} className={`flex items-center px-1 py-1.5 ${side === 'right' ? 'col-start-4 row-start-1' : ''}`}>
-                    <div className="w-full">
-                      <LoadBar side={side} arrow={arrow[sides[side]]} value={b[sides[side]]} max={load.max} label={label[sides[side]]} />
-                    </div>
+                  <div key={side} className={`flex items-center py-1.5 ${side === 'right' ? 'col-start-4 row-start-1 pl-1' : 'pr-1'}`}>
+                    <LoadBar side={side} value={b[sides[side]]} max={load.max} label={label[sides[side]]} />
                   </div>
                 ))}
-                <div className="relative col-span-2 col-start-2 row-start-1">
+                <div className="relative col-span-2 col-start-2 row-start-1 flex items-center text-slate-400">
                   <span className={lineCls} />
+                  <span className={`${arrowCls} w-4 text-center`}>{arrow[sides.left]}</span>
+                  <span className={`${arrowCls} w-4 text-center`}>{arrow[sides.right]}</span>
                 </div>
               </div>
             )
