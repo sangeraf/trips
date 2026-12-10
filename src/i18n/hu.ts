@@ -12,6 +12,7 @@ const hu: Messages = {
     search: 'Keresés…',
     all: 'Mind',
     allModes: 'Minden mód',
+    allTypes: 'Minden típus',
   },
   mode: { car: 'Autó', city: 'Városi közlekedés', long: 'Távolsági', air: 'Repülőgép' },
   longType: { train: 'Vonat', coach: 'Távolsági busz' },

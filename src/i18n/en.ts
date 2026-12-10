@@ -10,6 +10,7 @@ const en = {
     search: 'Search…',
     all: 'All',
     allModes: 'All modes',
+    allTypes: 'All types',
   },
   mode: { car: 'Car', city: 'City transport', long: 'Long distance', air: 'Aircraft' },
   longType: { train: 'Train', coach: 'Coach' },
