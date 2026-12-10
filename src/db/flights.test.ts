@@ -87,7 +87,7 @@ describe('saveFlight', () => {
   it('stores flights relinked to an older duplicate person arriving by sync', async () => {
     await saveFlight({ ...draft(), companions: ['Anna'] }, null, d)
     const remoteAnna = { id: 'remote-anna', name: 'Anna', createdAt: 0, updatedAt: 0 }
-    await mergeIntoLocal({ trips: [], vehicleTypes: [], vehicleUnits: [], people: [remoteAnna], flights: [], airports: [] }, d)
+    await mergeIntoLocal({ trips: [], vehicleTypes: [], vehicleUnits: [], people: [remoteAnna], flights: [], airports: [], lines: [] }, d)
     expect((await loadAll(d)).flights[0].companionIds).toEqual(['remote-anna'])
   })
 

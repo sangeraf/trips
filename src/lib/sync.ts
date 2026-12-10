@@ -35,13 +35,14 @@ export function serialize(ds: Dataset): Map<string, string> {
     stableStringify({ format: FORMAT, vehicleTypes: byId(ds.vehicleTypes), vehicleUnits: byId(ds.vehicleUnits) }),
   )
   if (ds.airports.length) files.set('airports.json', stableStringify({ format: FORMAT, airports: byId(ds.airports) }))
+  if (ds.lines.length) files.set('lines.json', stableStringify({ format: FORMAT, lines: byId(ds.lines) }))
   for (const [y, trips] of byYear(ds.trips)) files.set(`trips/${y}.json`, stableStringify({ format: FORMAT, trips: byId(trips) }))
   for (const [y, flights] of byYear(ds.flights)) files.set(`flights/${y}.json`, stableStringify({ format: FORMAT, flights: byId(flights) }))
   return files
 }
 
 export function parse(files: Map<string, string>): Dataset {
-  const ds: Dataset = { trips: [], vehicleTypes: [], vehicleUnits: [], people: [], flights: [], airports: [] }
+  const ds: Dataset = { trips: [], vehicleTypes: [], vehicleUnits: [], people: [], flights: [], airports: [], lines: [] }
   for (const [path, text] of files) {
     const j = JSON.parse(text) as Partial<Dataset>
     if (path === 'people.json') ds.people.push(...(j.people ?? []))
@@ -49,6 +50,7 @@ export function parse(files: Map<string, string>): Dataset {
       ds.vehicleTypes.push(...(j.vehicleTypes ?? []))
       ds.vehicleUnits.push(...(j.vehicleUnits ?? []))
     } else if (path === 'airports.json') ds.airports.push(...(j.airports ?? []))
+    else if (path === 'lines.json') ds.lines.push(...(j.lines ?? []))
     else if (path.startsWith('flights/')) ds.flights.push(...(j.flights ?? []))
     else ds.trips.push(...(j.trips ?? []))
   }
@@ -69,6 +71,7 @@ export async function syncWithGitHub(cfg: GhConfig, deviceName = 'device'): Prom
       'people.json',
       'vehicles.json',
       'airports.json',
+      'lines.json',
       ...tripFiles.map((n) => `trips/${n}`),
       ...flightFiles.map((n) => `flights/${n}`),
     ]

@@ -179,6 +179,22 @@ export interface CustomAirport extends SyncRecord {
   lon: number | null
 }
 
+/** A line of the user's own (Vonalaim): a simple linear route with its stops in order. */
+export interface SavedLine extends SyncRecord {
+  mode: 'city' | 'long'
+  /** CityType or LongType */
+  subtype: string
+  /** City transport only */
+  city: string
+  /** Long distance only */
+  company: string
+  /** Long distance only, e.g. "IC" */
+  lineType: string
+  /** City: line number; long distance: line name */
+  line: string
+  stops: string[]
+}
+
 export interface Dataset {
   trips: Trip[]
   vehicleTypes: VehicleType[]
@@ -186,6 +202,7 @@ export interface Dataset {
   people: Person[]
   flights: Flight[]
   airports: CustomAirport[]
+  lines: SavedLine[]
 }
 
 export function vehicleSubtype(trip: Pick<Trip, 'mode'> & { transitType?: CityType; longType?: LongType }): string {
