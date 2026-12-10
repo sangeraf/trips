@@ -193,7 +193,7 @@ export default function App() {
           />
         )}
         {pane('trips:list', () => <TripList ds={ds!} onOpen={openTrip} />)}
-        {pane('trips:lines', () => <LinesView ds={ds!} />)}
+        {pane('trips:lines', () => <LinesView ds={ds!} onOpenTrip={openTrip} />)}
         {pane('trips:stats', () => <StatsView ds={ds!} />)}
         {pane('flights:list', () => <FlightList ds={ds!} onOpen={(f) => openFlight(flightToDraft(f, ds!))} />)}
         {pane('flights:stats', () => <FlightStats ds={ds!} onOpen={(f) => openFlight(flightToDraft(f, ds!))} />)}

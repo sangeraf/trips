@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Autocomplete } from '../components/Autocomplete'
-import { BarList, StatTiles } from '../components/BarList'
+import { StatTiles } from '../components/BarList'
 import { PeriodPicker } from '../components/PeriodPicker'
 import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, Section, Segmented } from '../components/ui'
 import { deleteLine, emptyLine, saveLine, type LineDraft } from '../db/repo'
-import { CITY_TYPES, LONG_TYPES, type Dataset, type SavedLine } from '../db/types'
+import { CITY_TYPES, LONG_TYPES, type Dataset, type SavedLine, type Trip } from '../db/types'
 import { subtypeLabel, useFormat } from '../i18n'
 import { lineLoad, lineTrips, sameLine, type LineLoad } from '../lib/lines'
-import { avgMin, filterTrips, groupBy, routeKey, summarize } from '../lib/stats'
+import { avgMin, filterTrips, summarize } from '../lib/stats'
 import { cityOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
 import { usePeriod } from '../lib/usePeriod'
 
@@ -19,7 +19,7 @@ const savedLineLabel = (l: SavedLine) =>
     ? `${subtypeLabel('city', l.subtype, true)} ${l.line}${l.city ? ` · ${l.city}` : ''}`
     : [l.company, l.line].filter(Boolean).join(' ')
 
-export function LinesView({ ds }: { ds: Dataset }) {
+export function LinesView({ ds, onOpenTrip }: { ds: Dataset; onOpenTrip: (t: Trip) => void }) {
   const { t } = useTranslation()
   const [openId, setOpenId] = useState<string | null>(null)
   const [editing, setEditing] = useState<LineDraft | null>(null)
@@ -45,7 +45,7 @@ export function LinesView({ ds }: { ds: Dataset }) {
     )
 
   const open = lines.find((l) => l.id === openId)
-  if (open) return <LineDetail line={open} ds={ds} onBack={() => setOpenId(null)} onEdit={() => setEditing({ ...open })} />
+  if (open) return <LineDetail line={open} ds={ds} onOpenTrip={onOpenTrip} onBack={() => setOpenId(null)} onEdit={() => setEditing({ ...open })} />
 
   const groups = SUBTYPES.map(([mode, sub]) => ({
     mode,
@@ -84,7 +84,19 @@ export function LinesView({ ds }: { ds: Dataset }) {
   )
 }
 
-function LineDetail({ line, ds, onBack, onEdit }: { line: SavedLine; ds: Dataset; onBack: () => void; onEdit: () => void }) {
+function LineDetail({
+  line,
+  ds,
+  onBack,
+  onEdit,
+  onOpenTrip,
+}: {
+  line: SavedLine
+  ds: Dataset
+  onBack: () => void
+  onEdit: () => void
+  onOpenTrip: (t: Trip) => void
+}) {
   const { t } = useTranslation()
   const f = useFormat()
   const all = useMemo(() => lineTrips(line, ds.trips), [line, ds.trips])
@@ -93,7 +105,7 @@ function LineDetail({ line, ds, onBack, onEdit }: { line: SavedLine; ds: Dataset
   const total = summarize(trips)
   const avg = avgMin(total)
   const load = useMemo(() => lineLoad(line.stops, trips), [line.stops, trips])
-  const unmatched = useMemo(() => groupBy(load.unmatched, routeKey), [load.unmatched])
+  const unmatched = useMemo(() => [...load.unmatched].sort((a, b) => b.date.localeCompare(a.date)), [load.unmatched])
 
   return (
     <div className="space-y-5">
@@ -124,7 +136,18 @@ function LineDetail({ line, ds, onBack, onEdit }: { line: SavedLine; ds: Dataset
       {unmatched.length > 0 && (
         <Section title={t('lines.unmatched')}>
           <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.unmatchedHint')}</p>
-          <BarList items={unmatched} countOnly />
+          <div className="space-y-2">
+            {unmatched.map((tr) =>
+              tr.mode === 'car' ? null : (
+                <Card key={tr.id} onClick={() => onOpenTrip(tr)}>
+                  <div className="break-words font-medium">
+                    {tr.from || '?'} → {tr.to || '?'}
+                  </div>
+                  <div className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">{f.date(tr.date)}</div>
+                </Card>
+              ),
+            )}
+          </div>
         </Section>
       )}
     </div>
@@ -178,7 +201,7 @@ function LoadGraph({ stops, load }: { stops: string[]; load: LineLoad }) {
         })}
       </ol>
       <div className="flex justify-between border-t border-slate-200 pt-2 text-sm dark:border-slate-700">
-        <span className="text-slate-500 dark:text-slate-400">{t('lines.maxLoad')}</span>
+        <span className="text-slate-500 dark:text-slate-400">{t('lines.busiest')}</span>
         <span className="font-semibold tabular-nums">{load.max}</span>
       </div>
     </div>
