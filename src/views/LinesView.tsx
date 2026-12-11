@@ -822,18 +822,44 @@ function LineEditor({
   const ends = [filled[0] ?? cur.keys.length, filled[filled.length - 1] ?? -1]
   const setCur = (f: (r: EdRoute) => EdRoute) => setRoutes((rs) => rs.map((r, i) => (i === sel ? f(r) : r)))
   const update = (k: number, patch: Partial<Item>) => setItems((s) => s.map((x) => (x.k === k ? { ...x, ...patch } : x)))
-  // Moving a linked stop moves it on every number where the two stops are neighbours in the same order.
+  const flipR = (rs: EdRoute[]) => rs.map((r) => ({ ...r, keys: [...r.keys].reverse() }))
+  // Asks before a stop some numbers serve is taken off them.
+  const dropOk = (k: number, rs: EdRoute[]) => {
+    const ns = rs.filter((r) => r.keys.includes(k) && !r.skip.includes(k)).map((r) => clean(r.line))
+    return !ns.length || confirm(t('lines.confirmDropStop', { stop: name(k), numbers: ns.join(', ') }))
+  }
+  // ↑ moves stop m above p on every number where they are neighbours. A number reaching p from the same stop
+  // now passes m without stopping; one reaching m from elsewhere loses it, as m now lies only on this route.
+  // ↓ is the same with every list reversed.
   const move = (i: number, by: number) => {
-    const [a, b] = [cur.keys[i], cur.keys[i + by]]
-    setRoutes((rs) =>
-      rs.map((r) => {
-        const j = r.keys.indexOf(a)
-        if (j < 0 || r.keys[j + by] !== b) return r
-        const keys = [...r.keys]
-        ;[keys[j], keys[j + by]] = [b, a]
+    const down = by > 0
+    const rs = down ? flipR(routes) : routes
+    const ks = rs[sel].keys
+    const at = down ? ks.length - 1 - i : i
+    const [o, p, m, n] = [ks[at - 2], ks[at - 1], ks[at], ks[at + 1]]
+    const lose: EdRoute[] = []
+    const next = rs.map((r) => {
+      const [jp, jm] = [r.keys.indexOf(p), r.keys.indexOf(m)]
+      const keys = [...r.keys]
+      if (jp >= 0 && jm === jp + 1) {
+        ;[keys[jp], keys[jm]] = [m, p]
         return { ...r, keys }
-      }),
-    )
+      }
+      if (jp >= 0 && jm < 0 && o !== undefined && r.keys[jp - 1] === o) {
+        keys.splice(jp, 0, m)
+        return { ...r, keys, skip: [...r.skip, m] }
+      }
+      if (jm >= 0 && jp < 0 && n !== undefined && r.keys[jm + 1] === n) {
+        if (jm === 0) {
+          keys.splice(1, 0, p)
+          return { ...r, keys, skip: [...r.skip, p] }
+        }
+        lose.push(r)
+        return keep(r, keys.filter((k) => k !== m))
+      }
+      return r
+    })
+    if (dropOk(m, lose)) setRoutes(down ? flipR(next) : next)
   }
   const keep = (r: EdRoute, keys: number[]) => ({ ...r, keys, skip: r.skip.filter((k) => keys.includes(k)) })
 
@@ -909,6 +935,44 @@ function LineEditor({
     const own = legKeys(gone)
     setRoutes((rs) => rs.map((r) => (r.keys.some((k) => own.has(k)) ? onto(r, top, other, true) : r)))
   }
+  // Moves the junction one stop into a branch (the other branch passes that stop without stopping),
+  // or one stop back (the stop then belongs to the selected number's branch only). Top ends work on reversed lists.
+  const forkMoves = (top: boolean) => {
+    const ls = legs(top)
+    if (ls.length !== 2) return []
+    const f = (rs: EdRoute[]) => (top ? flipR(rs) : rs)
+    const rs = f(routes)
+    const lk = ls.map(legKeys)
+    const firstOwn = (x: number) => rs[ls[x].routes[0]].keys.find((k) => lk[x].has(k))
+    const r0 = rs[ls[0].routes[0]].keys
+    const j = r0[r0.findIndex((k) => lk[0].has(k)) - 1]
+    if (j === undefined) return []
+    const onOther = (r: EdRoute, x: number) => {
+      const i = r.keys.indexOf(j)
+      return i >= 0 && lk[1 - x].has(r.keys[i + 1])
+    }
+    const label = top ? 'lines.moveForkBefore' : 'lines.moveForkAfter'
+    const out = [0, 1].flatMap((x) => {
+      const c = firstOwn(x)
+      if (c === undefined) return []
+      const run = () =>
+        setRoutes(
+          f(rs.map((r) => (onOther(r, x) ? { ...r, keys: r.keys.flatMap((k) => (k === j ? [j, c] : [k])), skip: [...r.skip, c] } : r))),
+        )
+      return [{ label: t(label, { stop: name(c) }), run }]
+    })
+    const x = lk.findIndex((l) => rs[sel].keys.some((k) => l.has(k)))
+    const ck = rs[sel].keys
+    const prev = ck[ck.indexOf(j) - 1]
+    if (x >= 0 && prev !== undefined) {
+      const run = () => {
+        const lose = rs.filter((r) => onOther(r, x))
+        if (dropOk(j, lose)) setRoutes(f(rs.map((r) => (onOther(r, x) ? keep(r, r.keys.filter((k) => k !== j)) : r))))
+      }
+      out.push({ label: t(label, { stop: name(prev) }), run })
+    }
+    return out
+  }
   const legName = (leg: Leg, top: boolean) => {
     const xs = leg.path.stops.filter((x) => !isJunction(x) && !isTwin(x))
     return top ? xs[0] : xs[xs.length - 1]
@@ -952,11 +1016,13 @@ function LineEditor({
     const opts = branchOptions(top)
     const label = t(top ? 'lines.branchTop' : 'lines.branchBottom')
     const ls = legs(top).length === 2 ? legs(top) : []
+    const forks = forkMoves(top)
     const pick = (v: string) => {
       const [op, n] = [v[0], Number(v.slice(1))]
       if (op === 'b') branchAt(top, n)
       else if (op === 's') switchTo(top, ls[n])
       else if (op === 'd') deleteLeg(top, n, legName(ls[n], top))
+      else if (op === 'f') forks[n].run()
     }
     return (
       <div className="flex flex-wrap gap-2">
@@ -989,6 +1055,11 @@ function LineEditor({
             {ls.map((l, j) => (
               <option key={`d${j}`} value={`d${j}`}>
                 {t('lines.deleteBranch', { stop: legName(l, top) })}
+              </option>
+            ))}
+            {forks.map((o, j) => (
+              <option key={`f${j}`} value={`f${j}`}>
+                {o.label}
               </option>
             ))}
           </select>
