@@ -313,6 +313,8 @@ interface GraphCtx {
   minor: Map<string, number[]>
   stopsHere: string
   turn: string
+  /** Per number, its first and last served stop. */
+  term: [string, string][]
   /** Per stop (lower case), the numbers that end there; only with several numbers. */
   ends: Map<string, number[]>
 }
@@ -463,14 +465,30 @@ function EndTags({ ns, g }: { ns: number[]; g: GraphCtx }) {
   )
 }
 
-/** The numbers that run on a leg, as coloured dots. */
-function LegNumbers({ leg, g }: { leg: Leg; g: GraphCtx }) {
+/** Where a leg's numbers end, towards the leg's own end or (`back`) the line's other end; numbers that end before the leg are left out. */
+function legDests(leg: Leg, top: boolean, g: GraphCtx, back = false): [string, number[]][] {
+  const out = new Map<string, number[]>()
+  const onLeg = new Set(leg.path.stops.map((x) => x.toLowerCase()))
+  for (const n of leg.routes) {
+    const stop = g.term[n][top !== back ? 0 : 1]
+    if (stop && (back || onLeg.has(stop.toLowerCase()))) out.set(stop, [...(out.get(stop) ?? []), n])
+  }
+  return [...out]
+}
+
+/** Each destination with the numbers that go there, as coloured dots. */
+function Dests({ dests, g }: { dests: [string, number[]][]; g: GraphCtx }) {
   return (
-    <span className="inline-flex flex-wrap items-center gap-1">
-      {leg.routes.map((n) => (
-        <span key={n} className="inline-flex items-center gap-0.5">
-          <span className={`h-2 w-2 rounded-full ${g.colors[n]}`} />
-          {g.numbers[n]}
+    <span className="flex min-w-0 flex-col gap-0.5 text-xs leading-tight text-slate-500 dark:text-slate-400">
+      {dests.map(([stop, ns]) => (
+        <span key={stop} className="flex min-w-0 items-center gap-x-1">
+          {ns.map((n) => (
+            <span key={n} className="inline-flex items-center gap-0.5">
+              <span className={`h-2 w-2 rounded-full ${g.colors[n]}`} />
+              {g.numbers[n]}
+            </span>
+          ))}
+          <span className="min-w-0 break-words">→ {stop}</span>
         </span>
       ))}
     </span>
@@ -480,7 +498,7 @@ function LegNumbers({ leg, g }: { leg: Leg; g: GraphCtx }) {
 const legEnd = (leg: Leg, top: boolean) => (top ? leg.path.stops[0] : leg.path.stops[leg.path.stops.length - 1])
 
 /** The two legs at one end of the line: side by side when wide, else stacked or swiped as set. */
-function Legs({ legs, top, g, wide, open, back }: { legs: Leg[]; top: boolean; g: GraphCtx; wide: boolean; open: boolean; back: { legs: Leg[]; end: string } }) {
+function Legs({ legs, top, g, wide, open }: { legs: Leg[]; top: boolean; g: GraphCtx; wide: boolean; open: boolean }) {
   const { t } = useTranslation()
   const view = useSettings((s) => s.branchView)
   const [shown, setShown] = useState(0)
@@ -488,17 +506,7 @@ function Legs({ legs, top, g, wide, open, back }: { legs: Leg[]; top: boolean; g
   // With the trunk's lanes apart at the junction, the branch leaves from the down lane and the leg below runs on from both lanes.
   const stretch = (leg: Leg, cont = true) => <Stretch path={leg.path} g={g} ends={[top, !top]} open={cont && open ? [!top, top] : [false, false]} />
   const lanes = { lanes: open, from: open ? (g.sides.left === 'down' ? -8 : 8) : 0 }
-  // Where the leg's own numbers end at the line's other end.
-  const backTo = (leg: Leg) => {
-    const o = back.legs.filter((l) => l.routes.some((n) => leg.routes.includes(n)))
-    return o.length ? o.map((l) => legEnd(l, !top)).join(' / ') : back.end
-  }
-  const label = (leg: Leg, to = legEnd(leg, top)) => (
-    <span className="flex min-w-0 flex-wrap items-center gap-x-1 text-xs leading-tight text-slate-500 dark:text-slate-400">
-      <LegNumbers leg={leg} g={g} />
-      <span className="break-words">→ {to}</span>
-    </span>
-  )
+  const label = (leg: Leg, back = false) => <Dests dests={legDests(leg, top, g, back)} g={g} />
 
   if (wide)
     return (
@@ -525,7 +533,7 @@ function Legs({ legs, top, g, wide, open, back }: { legs: Leg[]; top: boolean; g
     const enter = (
       <div className="mt-1">
         <Spur side="right" meet={top ? 'top' : 'bottom'}>
-          {label(legs[1], backTo(legs[1]))}
+          {label(legs[1], true)}
         </Spur>
       </div>
     )
@@ -552,7 +560,7 @@ function Legs({ legs, top, g, wide, open, back }: { legs: Leg[]; top: boolean; g
       <button
         type="button"
         className="relative z-[1] flex items-center gap-1 rounded-md px-1 py-1 text-left active:bg-slate-100 dark:active:bg-slate-700"
-        aria-label={t('lines.otherBranch', { stop: legEnd(other, top) })}
+        aria-label={t('lines.otherBranch', { stop: legDests(other, top, g).map(([stop]) => stop).join(' / ') })}
         onClick={() => setShown(1 - shown)}
       >
         {shown ? <span className="text-teal-700 dark:text-teal-300">‹</span> : null}
@@ -622,6 +630,10 @@ function LoadGraph({ line, load }: { line: SavedLine; load: LineLoad }) {
     stopsHere: t('lines.stopsHere'),
     turn: t('lines.turn'),
     ends: new Map(),
+    term: routes.map((r) => {
+      const sv = served(r).stops
+      return [sv[0], sv[sv.length - 1]]
+    }),
   }
   if (routes.length > 1)
     routes.forEach((r, n) => {
@@ -658,11 +670,11 @@ function LoadGraph({ line, load }: { line: SavedLine; load: LineLoad }) {
         </div>
       </div>
       <div>
-        {layout.top.length > 0 && <Legs legs={layout.top} top g={g} wide={wide} open={open[0]} back={{ legs: layout.bottom, end: s[s.length - 1] }} />}
+        {layout.top.length > 0 && <Legs legs={layout.top} top g={g} wide={wide} open={open[0]} />}
         <div className={wide && (layout.top.length || layout.bottom.length) ? 'mx-auto w-1/2 px-1' : ''}>
           <Stretch path={layout.trunk} g={g} ends={[!layout.top.length, !layout.bottom.length]} open={open} />
         </div>
-        {layout.bottom.length > 0 && <Legs legs={layout.bottom} top={false} g={g} wide={wide} open={open[1]} back={{ legs: layout.top, end: s[0] }} />}
+        {layout.bottom.length > 0 && <Legs legs={layout.bottom} top={false} g={g} wide={wide} open={open[1]} />}
       </div>
       <div className="flex justify-between border-t border-slate-200 pt-2 text-sm dark:border-slate-700">
         <span className="text-slate-500 dark:text-slate-400">{t('lines.busiest')}</span>
