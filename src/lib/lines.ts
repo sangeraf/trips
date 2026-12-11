@@ -268,10 +268,10 @@ export function lineLayout(routes: LineRoute[]): LineLayout | null {
   }
 }
 
-/** One-way stops by name (lower case): a stop is one-way wherever any number marks it so in its middle. */
+/** One-way stops by name (lower case): a stop is one-way wherever a number serving it marks it so in its middle. */
 function sharedDirs(routes: LineRoute[]): Map<string, StopDir> {
   const dirs = new Map<string, StopDir>()
-  for (const r of routes)
+  for (const r of routes.map(served))
     r.stops.forEach((s, i) => {
       const d = r.dirs?.[i]
       if (i > 0 && i < r.stops.length - 1 && d && d !== 'both') dirs.set(low(s), d)

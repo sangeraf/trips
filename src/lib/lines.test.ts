@@ -153,6 +153,9 @@ describe('saved lines', () => {
     expect(check({ line: '1A', stops: ['A', 'B', 'C', 'D'], skip: [2, 3] })).toBe(true)
     expect(check({ line: '2', stops: ['A', 'B', 'X'] })).toBe(true)
     expect(check({ line: '1B', stops: ['A', 'B', 'C'] })).toBe(false)
+    const short = { line: '1', stops: ['A', 'B', 'C'] }
+    const long = { line: '1A', stops: ['A', 'B', 'C', 'D'], dirs: ['both', 'both', 'down', 'both'] as Route['dirs'], skip: [3] }
+    expect(endsOneWay([short, long], lineLayout([short, long])!)).toBe(false)
   })
 
   it('lists line stops first, then the other places, each by use', () => {
