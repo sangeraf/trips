@@ -255,12 +255,7 @@ export function lineLayout(routes: LineRoute[]): LineLayout | null {
   const all = [...trunk, ...topLegs.flatMap((l) => l.slice(0, -1)), ...bottomLegs.flatMap((l) => l.slice(1))].map(low)
   if (new Set(all).size !== all.length) return null
 
-  const dirs = new Map<string, StopDir>()
-  for (const r of routes)
-    r.stops.forEach((s, i) => {
-      const d = r.dirs?.[i]
-      if (i > 0 && i < r.stops.length - 1 && d && d !== 'both') dirs.set(low(s), d)
-    })
+  const dirs = sharedDirs(routes)
   const path = (stops: string[]): Route => ({ stops, dirs: stops.map((s) => dirs.get(low(s)) ?? 'both') })
   const leg = (stops: string[], own: string[]): Leg => {
     const set = new Set(own.map(low))
@@ -271,6 +266,31 @@ export function lineLayout(routes: LineRoute[]): LineLayout | null {
     top: topLegs.map((l) => leg(l, l.slice(0, -1))),
     bottom: bottomLegs.map((l) => leg(l, l.slice(1))),
   }
+}
+
+/** One-way stops by name (lower case): a stop is one-way wherever any number marks it so in its middle. */
+function sharedDirs(routes: LineRoute[]): Map<string, StopDir> {
+  const dirs = new Map<string, StopDir>()
+  for (const r of routes)
+    r.stops.forEach((s, i) => {
+      const d = r.dirs?.[i]
+      if (i > 0 && i < r.stops.length - 1 && d && d !== 'both') dirs.set(low(s), d)
+    })
+  return dirs
+}
+
+/**
+ * Whether a number ends or a branch leaves at a stop another number serves one way only. The graph
+ * draws such a stop on one side, while the number that ends there rides it both ways.
+ */
+export function endsOneWay(routes: LineRoute[], layout: LineLayout): boolean {
+  const dirs = sharedDirs(routes)
+  const forks = [...layout.top.map((l) => l.path.stops[l.path.stops.length - 1]), ...layout.bottom.map((l) => l.path.stops[0])]
+  const ends = routes.flatMap((r) => {
+    const s = served(r).stops
+    return s.length ? [s[0], s[s.length - 1]] : []
+  })
+  return [...forks, ...ends].some((s) => dirs.has(low(s)))
 }
 
 export type RouteError = 'needStops' | 'repeatedStop'

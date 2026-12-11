@@ -24,6 +24,7 @@ const en = {
     needNumber: 'Enter every number.',
     duplicateNumber: 'A number can only appear once.',
     shape: 'Together the numbers can only form a straight, Y or X shaped line, with at most two branches at each end.',
+    oneWayEnd: 'A number can only end or branch off at a stop served in both directions.',
     otherBranch: 'Other branch: {{stop}}',
     passes: 'Passes',
     reverse: 'Reverse order',

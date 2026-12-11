@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SavedLine, Trip } from '../db/types'
-import { edgeKey, findLine, lineGraph, lineLayout, lineLoad, lineTrips, routeError, routeStops, tripLineIdentity, withLineStops, type Route } from './lines'
+import { edgeKey, endsOneWay, findLine, lineGraph, lineLayout, lineLoad, lineTrips, routeError, routeStops, tripLineIdentity, withLineStops, type Route } from './lines'
 
 const line: SavedLine = {
   id: 'l1',
@@ -145,6 +145,14 @@ describe('saved lines', () => {
     expect(lineLayout([base, { line: '2', stops: ['X', 'Y'] }])).toBeNull()
     expect(lineLayout([base, { line: '2', stops: ['A', 'C'] }])).toBeNull()
     expect(lineLayout([base, { line: '2', stops: ['A', 'B', 'X'] }, { line: '3', stops: ['A', 'B', 'X', 'Y'] }])?.bottom).toHaveLength(2)
+  })
+
+  it('flags a number that ends or branches at a one-way stop', () => {
+    const base = { line: '1', stops: ['A', 'B', 'C', 'D'], dirs: ['both', 'down', 'both', 'both'] as Route['dirs'] }
+    const check = (more: { line: string; stops: string[]; skip?: number[] }) => endsOneWay([base, more], lineLayout([base, more])!)
+    expect(check({ line: '1A', stops: ['A', 'B', 'C', 'D'], skip: [2, 3] })).toBe(true)
+    expect(check({ line: '2', stops: ['A', 'B', 'X'] })).toBe(true)
+    expect(check({ line: '1B', stops: ['A', 'B', 'C'] })).toBe(false)
   })
 
   it('lists line stops first, then the other places, each by use', () => {

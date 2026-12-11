@@ -8,7 +8,7 @@ import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, Section, Segment
 import { deleteLine, emptyLine, saveLine, type LineDraft } from '../db/repo'
 import { CITY_TYPES, LONG_TYPES, type Dataset, type LineRoute, type SavedLine, type StopDir, type Trip } from '../db/types'
 import { subtypeLabel, useFormat } from '../i18n'
-import { lineGraph, lineHas, lineLayout, lineLoad, lineRoutes, lineTrips, routeError, routeStops, sameText, served, type Branch, type Leg, type LineLoad, type Route } from '../lib/lines'
+import { endsOneWay, lineGraph, lineHas, lineLayout, lineLoad, lineRoutes, lineTrips, routeError, routeStops, sameText, served, type Branch, type Leg, type LineLoad, type Route } from '../lib/lines'
 import { avgMin, filterTrips, summarize } from '../lib/stats'
 import { clean } from '../lib/text'
 import { cityOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
@@ -646,7 +646,9 @@ function LineEditor({
   const duplicateNumber = numbers.some((n, i) => n && numbers.findIndex((m) => sameText(m, n)) !== i)
   const needNumber = numbers.some((n) => !n)
   const routeErr = lr.map((r) => routeError(r) ?? (routeStops(r).length < 2 ? 'needStops' : null)).find(Boolean)
-  const shape = !routeErr && lr.length > 1 && !lineLayout(lr)
+  const layout = !routeErr && lr.length > 1 ? lineLayout(lr) : undefined
+  const shape = layout === null
+  const oneWayEnd = !!layout && endsOneWay(lr, layout)
   const error = duplicate
     ? t('lines.duplicate')
     : duplicateNumber
@@ -655,10 +657,12 @@ function LineEditor({
         ? t(`lines.${routeErr}`)
         : shape
           ? t('lines.shape')
-          : needNumber
+          : oneWayEnd
+            ? t('lines.oneWayEnd')
+            : needNumber
             ? t('lines.needNumber')
             : ''
-  const showError = tried || duplicate || duplicateNumber || routeErr === 'repeatedStop' || shape
+  const showError = tried || duplicate || duplicateNumber || routeErr === 'repeatedStop' || shape || oneWayEnd
 
   const filled = cur.keys.flatMap((k, i) => (name(k) ? [i] : []))
   const ends = [filled[0] ?? cur.keys.length, filled[filled.length - 1] ?? -1]
