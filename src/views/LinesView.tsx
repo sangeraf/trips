@@ -852,7 +852,7 @@ function LineEditor({
       return r
     })
     // If passing through would leave a line that can't be saved, only the numbers where the two are neighbours swap.
-    const swapOnly = rs.map((r, n) => (r.keys[r.keys.indexOf(p) + 1] === m || n === sel ? next[n] : r))
+    const swapOnly = rs.map((r, n) => (n === sel || (r.keys.includes(p) && r.keys[r.keys.indexOf(p) + 1] === m) ? next[n] : r))
     const pick = savable(next.map(toRoute)) || !savable(swapOnly.map(toRoute)) ? next : swapOnly
     setRoutes(down ? flipR(pick) : pick)
   }
