@@ -239,6 +239,9 @@ function Bracket({ join }: { join?: boolean }) {
 function Spur({ side, meet, through, lanes, from = 0, children }: { side: Side; meet: 'top' | 'bottom'; through?: boolean; lanes?: boolean; from?: number; children: ReactNode }) {
   const d = meet === 'top' ? 'M1,0 Q1,16 13,16 H48' : 'M1,32 Q1,16 13,16 H48'
   const x = side === 'right' ? from : -from
+  // From split lanes, a curve leaves each lane and they merge into the branch.
+  const xs = lanes ? [x, -x] : [x]
+  const pad = Math.max(...xs) + 52
   return (
     <div className="relative flex min-h-[2rem] items-center">
       {through && !lanes && <span className={lineCls} />}
@@ -248,16 +251,19 @@ function Spur({ side, meet, through, lanes, from = 0, children }: { side: Side; 
           <span className={lineCls} style={{ left: 'calc(50% + 0.5rem)' }} />
         </>
       )}
-      <svg
-        className={`absolute inset-y-0 h-full w-12 text-teal-600 dark:text-teal-400 ${side === 'left' ? '-scale-x-100' : ''}`}
-        style={side === 'right' ? { left: `calc(50% + ${x - 1}px)` } : { right: `calc(50% + ${x - 1}px)` }}
-        viewBox="0 0 48 32"
-        preserveAspectRatio="none"
-        aria-hidden
-      >
-        <path d={d} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-      </svg>
-      <div className="flex w-full" style={side === 'right' ? { paddingLeft: `calc(50% + ${x + 52}px)` } : { justifyContent: 'flex-end', paddingRight: `calc(50% + ${x + 52}px)` }}>
+      {xs.map((x) => (
+        <svg
+          key={x}
+          className={`absolute inset-y-0 h-full w-12 text-teal-600 dark:text-teal-400 ${side === 'left' ? '-scale-x-100' : ''}`}
+          style={side === 'right' ? { left: `calc(50% + ${x - 1}px)` } : { right: `calc(50% + ${x - 1}px)` }}
+          viewBox="0 0 48 32"
+          preserveAspectRatio="none"
+          aria-hidden
+        >
+          <path d={d} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        </svg>
+      ))}
+      <div className="flex w-full" style={side === 'right' ? { paddingLeft: `calc(50% + ${pad}px)` } : { justifyContent: 'flex-end', paddingRight: `calc(50% + ${pad}px)` }}>
         {children}
       </div>
     </div>
@@ -307,6 +313,8 @@ interface GraphCtx {
   minor: Map<string, number[]>
   stopsHere: string
   turn: string
+  /** Per stop (lower case), the numbers that end there; only with several numbers. */
+  ends: Map<string, number[]>
 }
 const arrow = { down: '▼', up: '▲' }
 
@@ -336,8 +344,9 @@ function Stretch({ path, g, ends, open = [false, false] }: { path: Route; g: Gra
         if (b.kind === 'stop') {
           if (isJunction(b.stop)) return null
           const passing = g.minor.get(b.stop.toLowerCase())
+          const endTags = g.ends.get(b.stop.toLowerCase())
           return (
-            <div key={i} className="relative flex justify-center">
+            <div key={i} className={`relative ${endTags ? 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center' : 'flex justify-center'}`}>
               {i > 0 && <span className={`${lineCls} bottom-1/2`} />}
               {i < last && <span className={`${lineCls} top-1/2`} />}
               {passing ? (
@@ -354,7 +363,14 @@ function Stretch({ path, g, ends, open = [false, false] }: { path: Route; g: Gra
                   ))}
                 </span>
               ) : (
-                <StopLabel stop={b.stop} end={b.end} />
+                <span className={endTags ? 'col-start-2 flex justify-center' : 'contents'}>
+                  <StopLabel stop={b.stop} end={b.end} />
+                </span>
+              )}
+              {endTags && (
+                <span className="col-start-3 pl-1">
+                  <EndTags ns={endTags} g={g} />
+                </span>
               )}
             </div>
           )
@@ -405,23 +421,45 @@ function GapRow({ gap: b, g }: { gap: Extract<GraphBlock, { kind: 'gap' }>; g: G
 function TurnRow({ turn, g }: { turn: Extract<GraphBlock, { kind: 'turn' }>; g: GraphCtx }) {
   const side: Side = g.sides.left === turn.side ? 'left' : 'right'
   const toRight = g.sides.left === turn.from
+  const ends = g.ends.get(turn.stop.toLowerCase())
   return (
     <div className="grid min-h-[2rem]" style={{ gridTemplateColumns: COLS }} aria-label={`${turn.stop} · ${g.turn}`}>
-      <div className={`row-start-1 flex min-w-0 items-center ${side === 'left' ? 'col-start-1 justify-end pr-1 text-right' : 'col-start-4 pl-1'}`}>
+      <div className={`row-start-1 flex min-w-0 flex-wrap items-center gap-x-1 ${side === 'left' ? 'col-start-1 flex-row-reverse pr-1 text-right' : 'col-start-4 pl-1'}`}>
         <span className="break-words py-0.5 text-xs leading-tight">{turn.stop}</span>
+        {ends && <EndTags ns={ends} g={g} />}
       </div>
-      <div className="relative col-span-2 col-start-2 row-start-1 flex items-center">
+      <div className="relative col-span-2 col-start-2 row-start-1">
         <span className={`${lineCls} left-1/4`} />
         <span className={`${lineCls} left-3/4`} />
-        <svg className={`absolute left-1/4 top-1/2 h-4 w-4 -translate-y-1/2 text-teal-600 dark:text-teal-400 ${toRight ? '' : '-scale-x-100'}`} viewBox="0 0 16 16" aria-hidden>
-          <path d="M0,0 Q0,4 4,4 H12 Q16,4 16,0 V16 Q16,12 12,12 H4 Q0,12 0,16 Z" fill="currentColor" fillOpacity="0.8" />
-          <path d="M6.5,5.5 L9,8 L6.5,10.5" fill="none" stroke="white" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        {/* Going down the turn hangs below the stop, going up it arches above; the chevron points to the lane it turns onto. */}
+        <svg
+          className={`absolute inset-0 h-full w-full text-teal-600 dark:text-teal-400 ${toRight ? '' : '-scale-x-100'} ${turn.from === 'up' ? '-scale-y-100' : ''}`}
+          viewBox="0 0 32 32"
+          preserveAspectRatio="none"
+          aria-hidden
+        >
+          <path d="M8,16 C8,30 24,30 24,16" fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+          <path d="M13.5,23.5 L17,26.5 L13.5,29.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
         </svg>
         <span
-          className={`absolute top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-teal-600 bg-white dark:border-teal-400 dark:bg-slate-800 ${side === 'left' ? 'left-1/4' : 'left-3/4'}`}
+          className={`absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-teal-600 bg-white dark:border-teal-400 dark:bg-slate-800 ${side === 'left' ? 'left-1/4' : 'left-3/4'}`}
         />
       </div>
     </div>
+  )
+}
+
+/** The numbers that end at a stop. */
+function EndTags({ ns, g }: { ns: number[]; g: GraphCtx }) {
+  return (
+    <span className="inline-flex shrink-0 flex-wrap items-center gap-1 text-[0.65rem] leading-tight text-slate-500 dark:text-slate-400">
+      {ns.map((n) => (
+        <span key={n} className="inline-flex items-center gap-0.5">
+          <span className={`h-1.5 w-1.5 rounded-full ${g.colors[n]}`} />
+          {g.numbers[n]}
+        </span>
+      ))}
+    </span>
   )
 }
 
@@ -442,7 +480,7 @@ function LegNumbers({ leg, g }: { leg: Leg; g: GraphCtx }) {
 const legEnd = (leg: Leg, top: boolean) => (top ? leg.path.stops[0] : leg.path.stops[leg.path.stops.length - 1])
 
 /** The two legs at one end of the line: side by side when wide, else stacked or swiped as set. */
-function Legs({ legs, top, g, wide, open }: { legs: Leg[]; top: boolean; g: GraphCtx; wide: boolean; open: boolean }) {
+function Legs({ legs, top, g, wide, open, back }: { legs: Leg[]; top: boolean; g: GraphCtx; wide: boolean; open: boolean; back: string }) {
   const { t } = useTranslation()
   const view = useSettings((s) => s.branchView)
   const [shown, setShown] = useState(0)
@@ -450,12 +488,10 @@ function Legs({ legs, top, g, wide, open }: { legs: Leg[]; top: boolean; g: Grap
   // With the trunk's lanes apart at the junction, the branch leaves from the down lane and the leg below runs on from both lanes.
   const stretch = (leg: Leg, cont = true) => <Stretch path={leg.path} g={g} ends={[top, !top]} open={cont && open ? [!top, top] : [false, false]} />
   const lanes = { lanes: open, from: open ? (g.sides.left === 'down' ? -8 : 8) : 0 }
-  const label = (leg: Leg) => (
+  const label = (leg: Leg, to = legEnd(leg, top)) => (
     <span className="flex min-w-0 flex-wrap items-center gap-x-1 text-xs leading-tight text-slate-500 dark:text-slate-400">
       <LegNumbers leg={leg} g={g} />
-      <span className="break-words">
-        → {legEnd(leg, top)}
-      </span>
+      <span className="break-words">→ {to}</span>
     </span>
   )
 
@@ -466,9 +502,7 @@ function Legs({ legs, top, g, wide, open }: { legs: Leg[]; top: boolean; g: Grap
         <div className={`grid grid-cols-2 ${top ? 'items-end' : 'items-start'}`}>
           {legs.map((leg, i) => (
             <div key={i} className="min-w-0 px-1">
-              {top && <LegHead leg={leg} g={g} />}
               {stretch(leg)}
-              {!top && <LegHead leg={leg} g={g} />}
             </div>
           ))}
         </div>
@@ -486,7 +520,7 @@ function Legs({ legs, top, g, wide, open }: { legs: Leg[]; top: boolean; g: Grap
     const enter = (
       <div className="mt-1">
         <Spur side="right" meet={top ? 'top' : 'bottom'}>
-          {label(legs[1])}
+          {label(legs[1], back)}
         </Spur>
       </div>
     )
@@ -546,14 +580,6 @@ function Legs({ legs, top, g, wide, open }: { legs: Leg[]; top: boolean; g: Grap
   )
 }
 
-function LegHead({ leg, g }: { leg: Leg; g: GraphCtx }) {
-  return (
-    <div className="flex justify-center py-1 text-[0.65rem] text-slate-500 dark:text-slate-400">
-      <LegNumbers leg={leg} g={g} />
-    </div>
-  )
-}
-
 function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null)
   const [width, setWidth] = useState(0)
@@ -590,7 +616,13 @@ function LoadGraph({ line, load }: { line: SavedLine; load: LineLoad }) {
     minor: new Map(),
     stopsHere: t('lines.stopsHere'),
     turn: t('lines.turn'),
+    ends: new Map(),
   }
+  if (routes.length > 1)
+    routes.forEach((r, n) => {
+      const sv = served(r).stops
+      for (const stop of new Set([sv[0], sv[sv.length - 1]].filter(Boolean).map((x) => x.toLowerCase()))) g.ends.set(stop, [...(g.ends.get(stop) ?? []), n])
+    })
   const stopsAt = routes.map((r) => new Set(routeStops(r).map((x) => x.toLowerCase())))
   for (const stop of new Set(routes.flatMap((r) => [...served(r).pass])))
     g.minor.set(
@@ -621,11 +653,11 @@ function LoadGraph({ line, load }: { line: SavedLine; load: LineLoad }) {
         </div>
       </div>
       <div>
-        {layout.top.length > 0 && <Legs legs={layout.top} top g={g} wide={wide} open={open[0]} />}
+        {layout.top.length > 0 && <Legs legs={layout.top} top g={g} wide={wide} open={open[0]} back={ends(layout.bottom, false, s[s.length - 1])} />}
         <div className={wide && (layout.top.length || layout.bottom.length) ? 'mx-auto w-1/2 px-1' : ''}>
           <Stretch path={layout.trunk} g={g} ends={[!layout.top.length, !layout.bottom.length]} open={open} />
         </div>
-        {layout.bottom.length > 0 && <Legs legs={layout.bottom} top={false} g={g} wide={wide} open={open[1]} />}
+        {layout.bottom.length > 0 && <Legs legs={layout.bottom} top={false} g={g} wide={wide} open={open[1]} back={ends(layout.top, true, s[0])} />}
       </div>
       <div className="flex justify-between border-t border-slate-200 pt-2 text-sm dark:border-slate-700">
         <span className="text-slate-500 dark:text-slate-400">{t('lines.busiest')}</span>
