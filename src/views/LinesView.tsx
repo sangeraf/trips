@@ -480,7 +480,7 @@ function LegNumbers({ leg, g }: { leg: Leg; g: GraphCtx }) {
 const legEnd = (leg: Leg, top: boolean) => (top ? leg.path.stops[0] : leg.path.stops[leg.path.stops.length - 1])
 
 /** The two legs at one end of the line: side by side when wide, else stacked or swiped as set. */
-function Legs({ legs, top, g, wide, open, back }: { legs: Leg[]; top: boolean; g: GraphCtx; wide: boolean; open: boolean; back: string }) {
+function Legs({ legs, top, g, wide, open, back }: { legs: Leg[]; top: boolean; g: GraphCtx; wide: boolean; open: boolean; back: { legs: Leg[]; end: string } }) {
   const { t } = useTranslation()
   const view = useSettings((s) => s.branchView)
   const [shown, setShown] = useState(0)
@@ -488,6 +488,11 @@ function Legs({ legs, top, g, wide, open, back }: { legs: Leg[]; top: boolean; g
   // With the trunk's lanes apart at the junction, the branch leaves from the down lane and the leg below runs on from both lanes.
   const stretch = (leg: Leg, cont = true) => <Stretch path={leg.path} g={g} ends={[top, !top]} open={cont && open ? [!top, top] : [false, false]} />
   const lanes = { lanes: open, from: open ? (g.sides.left === 'down' ? -8 : 8) : 0 }
+  // Where the leg's own numbers end at the line's other end.
+  const backTo = (leg: Leg) => {
+    const o = back.legs.filter((l) => l.routes.some((n) => leg.routes.includes(n)))
+    return o.length ? o.map((l) => legEnd(l, !top)).join(' / ') : back.end
+  }
   const label = (leg: Leg, to = legEnd(leg, top)) => (
     <span className="flex min-w-0 flex-wrap items-center gap-x-1 text-xs leading-tight text-slate-500 dark:text-slate-400">
       <LegNumbers leg={leg} g={g} />
@@ -520,7 +525,7 @@ function Legs({ legs, top, g, wide, open, back }: { legs: Leg[]; top: boolean; g
     const enter = (
       <div className="mt-1">
         <Spur side="right" meet={top ? 'top' : 'bottom'}>
-          {label(legs[1], back)}
+          {label(legs[1], backTo(legs[1]))}
         </Spur>
       </div>
     )
@@ -653,11 +658,11 @@ function LoadGraph({ line, load }: { line: SavedLine; load: LineLoad }) {
         </div>
       </div>
       <div>
-        {layout.top.length > 0 && <Legs legs={layout.top} top g={g} wide={wide} open={open[0]} back={ends(layout.bottom, false, s[s.length - 1])} />}
+        {layout.top.length > 0 && <Legs legs={layout.top} top g={g} wide={wide} open={open[0]} back={{ legs: layout.bottom, end: s[s.length - 1] }} />}
         <div className={wide && (layout.top.length || layout.bottom.length) ? 'mx-auto w-1/2 px-1' : ''}>
           <Stretch path={layout.trunk} g={g} ends={[!layout.top.length, !layout.bottom.length]} open={open} />
         </div>
-        {layout.bottom.length > 0 && <Legs legs={layout.bottom} top={false} g={g} wide={wide} open={open[1]} back={ends(layout.top, true, s[0])} />}
+        {layout.bottom.length > 0 && <Legs legs={layout.bottom} top={false} g={g} wide={wide} open={open[1]} back={{ legs: layout.top, end: s[0] }} />}
       </div>
       <div className="flex justify-between border-t border-slate-200 pt-2 text-sm dark:border-slate-700">
         <span className="text-slate-500 dark:text-slate-400">{t('lines.busiest')}</span>
