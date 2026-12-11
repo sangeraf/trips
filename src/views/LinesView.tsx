@@ -8,7 +8,7 @@ import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, Section, Segment
 import { deleteLine, emptyLine, saveLine, type LineDraft } from '../db/repo'
 import { CITY_TYPES, LONG_TYPES, type Dataset, type LineRoute, type SavedLine, type StopDir, type Trip } from '../db/types'
 import { subtypeLabel, useFormat } from '../i18n'
-import { isJunction, lineGraph, lineHas, lineLayout, lineLoad, lineRoutes, lineTrips, routeError, routeStops, sameText, served, type Branch, type GraphBlock, type Leg, type LineLoad, type Route } from '../lib/lines'
+import { isJunction, isTwin, lineGraph, lineHas, lineLayout, lineLoad, lineRoutes, lineTrips, routeError, routeStops, sameText, served, type Branch, type GraphBlock, type Leg, type LineLoad, type Route } from '../lib/lines'
 import { avgMin, filterTrips, summarize } from '../lib/stats'
 import { clean } from '../lib/text'
 import { cityOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
@@ -237,11 +237,11 @@ function Bracket({ join }: { join?: boolean }) {
  * top or bottom (`meet`) and runs off to `side`, with the branch's label beyond it. `through` carries the line on.
  */
 function Spur({ side, meet, through, lanes, from = 0, children }: { side: Side; meet: 'top' | 'bottom'; through?: boolean; lanes?: boolean; from?: number; children: ReactNode }) {
-  const d = meet === 'top' ? 'M1,0 Q1,16 13,16 H48' : 'M1,32 Q1,16 13,16 H48'
+  const d = meet === 'top' ? 'M1,0 Q1,16 9,16 H24' : 'M1,32 Q1,16 9,16 H24'
   const x = side === 'right' ? from : -from
   // From split lanes, a curve leaves each lane and they merge into the branch.
   const xs = lanes ? [x, -x] : [x]
-  const pad = Math.max(...xs) + 52
+  const pad = Math.max(...xs) + 28
   return (
     <div className="relative flex min-h-[2rem] items-center">
       {through && !lanes && <span className={lineCls} />}
@@ -254,9 +254,9 @@ function Spur({ side, meet, through, lanes, from = 0, children }: { side: Side; 
       {xs.map((x) => (
         <svg
           key={x}
-          className={`absolute inset-y-0 h-full w-12 text-teal-600 dark:text-teal-400 ${side === 'left' ? '-scale-x-100' : ''}`}
+          className={`absolute inset-y-0 h-full w-6 text-teal-600 dark:text-teal-400 ${side === 'left' ? '-scale-x-100' : ''}`}
           style={side === 'right' ? { left: `calc(50% + ${x - 1}px)` } : { right: `calc(50% + ${x - 1}px)` }}
-          viewBox="0 0 48 32"
+          viewBox="0 0 24 32"
           preserveAspectRatio="none"
           aria-hidden
         >
@@ -481,14 +481,14 @@ function Dests({ dests, g }: { dests: [string, number[]][]; g: GraphCtx }) {
   return (
     <span className="flex min-w-0 flex-col gap-0.5 text-xs leading-tight text-slate-500 dark:text-slate-400">
       {dests.map(([stop, ns]) => (
-        <span key={stop} className="flex min-w-0 flex-wrap items-center gap-x-1">
+        <span key={stop} className="min-w-0 break-words [text-wrap:pretty]">
           {ns.map((n) => (
-            <span key={n} className="inline-flex items-center gap-0.5">
+            <span key={n} className="mr-1 inline-flex items-center gap-0.5 whitespace-nowrap">
               <span className={`h-2 w-2 rounded-full ${g.colors[n]}`} />
               {g.numbers[n]}
             </span>
           ))}
-          <span className="min-w-0 break-words">→ {stop}</span>
+          → {stop}
         </span>
       ))}
     </span>
@@ -512,7 +512,8 @@ function Legs({ legs, top, g, wide, open }: { legs: Leg[]; top: boolean; g: Grap
     return (
       <div>
         {!top && <Bracket />}
-        <div className={`grid grid-cols-2 ${top ? 'items-end' : 'items-start'}`}>
+        <div className={`relative grid grid-cols-2 ${top ? 'items-end' : 'items-start'}`}>
+          <span className="pointer-events-none absolute inset-y-1 left-1/2 border-l border-dashed border-slate-400 dark:border-slate-500" aria-hidden />
           {legs.map((leg, i) => (
             <div key={i} className="min-w-0 px-1">
               {stretch(leg)}
@@ -864,6 +865,33 @@ function LineEditor({
           const rs = lr.map((r, j) => (j === sel ? trial : r))
           return lineLayout(rs) ? [{ i, stop: name(k) }] : []
         })
+  // With two branches at an end, the selected number can move onto the other one, or a branch can go for good.
+  const legs = (top: boolean) => (layout ? (top ? layout.top : layout.bottom) : [])
+  const legStops = (leg: Leg) => new Set(leg.path.stops.filter((x) => !isJunction(x) && !isTwin(x)).map((x) => x.toLowerCase()))
+  const legKeys = (leg: Leg) => {
+    const own = legStops(leg)
+    return new Set(items.flatMap((x) => (own.has(name(x.k).toLowerCase()) ? [x.k] : [])))
+  }
+  const switchTo = (top: boolean, leg: Leg) => {
+    const src = leg.routes.map((n) => routes[n]).reduce((a, b) => (b.keys.length > a.keys.length ? b : a))
+    const own = legKeys(leg)
+    const theirs = src.keys.filter((k) => own.has(k))
+    const mine = cur.keys.filter((k) => !legs(top).some((l) => legKeys(l).has(k)))
+    setCur((r) => ({
+      ...r,
+      keys: top ? [...theirs, ...mine] : [...mine, ...theirs],
+      skip: [...r.skip.filter((k) => mine.includes(k)), ...src.skip.filter((k) => theirs.includes(k))],
+    }))
+  }
+  const deleteLeg = (leg: Leg, stop: string) => {
+    if (!confirm(t('lines.confirmDeleteBranch', { stop }))) return
+    const own = legKeys(leg)
+    setRoutes((rs) => rs.map((r) => keep(r, r.keys.filter((k) => !own.has(k)))))
+  }
+  const legName = (leg: Leg, top: boolean) => {
+    const xs = leg.path.stops.filter((x) => !isJunction(x) && !isTwin(x))
+    return top ? xs[0] : xs[xs.length - 1]
+  }
   const addNumber = () => {
     setRoutes((rs) => [...rs, { line: '', keys: [...cur.keys], skip: [...cur.skip] }])
     setSel(routes.length)
@@ -902,6 +930,13 @@ function LineEditor({
   const ends2 = (top: boolean) => {
     const opts = branchOptions(top)
     const label = t(top ? 'lines.branchTop' : 'lines.branchBottom')
+    const ls = legs(top).length === 2 ? legs(top) : []
+    const pick = (v: string) => {
+      const [op, n] = [v[0], Number(v.slice(1))]
+      if (op === 'b') branchAt(top, n)
+      else if (op === 's') switchTo(top, ls[n])
+      else if (op === 'd') deleteLeg(ls[n], legName(ls[n], top))
+    }
     return (
       <div className="flex flex-wrap gap-2">
         <button type="button" className={btnGhostCls} onClick={() => addStop(top)}>
@@ -911,16 +946,28 @@ function LineEditor({
           <select
             className={`${btnGhostCls} max-w-full appearance-none`}
             value=""
-            disabled={!opts.length}
+            disabled={!opts.length && !ls.length}
             aria-label={label}
-            onChange={(e) => e.target.value && branchAt(top, Number(e.target.value))}
+            onChange={(e) => e.target.value && pick(e.target.value)}
           >
             <option value="" disabled hidden>
               {top ? '↱' : '↳'} {label} ▾
             </option>
             {opts.map((o) => (
-              <option key={o.i} value={o.i}>
+              <option key={o.i} value={`b${o.i}`}>
                 {t(top ? 'lines.branchBefore' : 'lines.branchFrom', { stop: o.stop })}
+              </option>
+            ))}
+            {ls.map((l, j) =>
+              l.routes.includes(sel) ? null : (
+                <option key={`s${j}`} value={`s${j}`}>
+                  {t('lines.switchBranch', { stop: legName(l, top) })}
+                </option>
+              ),
+            )}
+            {ls.map((l, j) => (
+              <option key={`d${j}`} value={`d${j}`}>
+                {t('lines.deleteBranch', { stop: legName(l, top) })}
               </option>
             ))}
           </select>
@@ -982,8 +1029,7 @@ function LineEditor({
           </button>
         </div>
         <Field label={t(d.mode === 'city' ? 'field.line' : 'field.lineName')}>{numberField}</Field>
-        {routes.length > 1 && (
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-slate-500 dark:text-slate-400">{t('lines.color')}</span>
             {PALETTE.map((c, ci) => (
               <button
@@ -995,11 +1041,12 @@ function LineEditor({
                 className={`h-6 w-6 rounded-full ${c} ${(cur.color ?? sel) % PALETTE.length === ci ? 'ring-2 ring-slate-500 ring-offset-2 dark:ring-offset-slate-900' : ''}`}
               />
             ))}
-            <button type="button" className={`${btnGhostCls} ml-auto`} onClick={removeNumber}>
-              {t('lines.removeNumber')}
-            </button>
+            {routes.length > 1 && (
+              <button type="button" className={`${btnGhostCls} ml-auto`} onClick={removeNumber}>
+                {t('lines.removeNumber')}
+              </button>
+            )}
           </div>
-        )}
       </div>
 
       <Section title={t('lines.stops')}>
