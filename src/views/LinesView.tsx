@@ -878,29 +878,36 @@ function LineEditor({
     const n = xs.findIndex((k) => !skip.includes(k))
     return new Set(xs.slice(0, n < 0 ? xs.length : n))
   }
-  const switchTo = (top: boolean, leg: Leg) => {
+  // Puts a number onto a branch; `unserved` marks the branch's stops ∅, so it keeps ending where it did.
+  const onto = (r: EdRoute, top: boolean, leg: Leg, unserved: boolean): EdRoute => {
     const own = legKeys(leg)
-    const ownCount = (r: EdRoute) => r.keys.filter((k) => own.has(k)).length
+    const ownCount = (x: EdRoute) => x.keys.filter((k) => own.has(k)).length
     const src = leg.routes.map((n) => routes[n]).reduce((a, b) => (ownCount(b) > ownCount(a) ? b : a))
     const theirs = src.keys.filter((k) => own.has(k))
     const inLegs = (k: number) => legs(top).some((l) => legKeys(l).has(k))
-    const mine = cur.keys.filter((k) => !inLegs(k))
+    const mine = r.keys.filter((k) => !inLegs(k))
     // A number ending before the fork runs on to it along the trunk, and stops at the stops it used to skip at that end.
     const trunk = src.keys.filter((k) => !own.has(k))
     const at = trunk.indexOf(top ? mine[0] : mine[mine.length - 1])
     const fill = at < 0 ? [] : top ? trunk.slice(0, at) : trunk.slice(at + 1)
-    const freed = cur.keys.some(inLegs) ? new Set<number>() : endRun(mine, cur.skip, top)
+    const freed = r.keys.some(inLegs) ? new Set<number>() : endRun(mine, r.skip, top)
     const far = endRun(theirs, src.skip, top)
-    setCur((r) => ({
+    return {
       ...r,
       keys: top ? [...theirs, ...fill, ...mine] : [...mine, ...fill, ...theirs],
-      skip: [...r.skip.filter((k) => mine.includes(k) && !freed.has(k)), ...src.skip.filter((k) => theirs.includes(k) && !far.has(k))],
-    }))
+      skip: [
+        ...r.skip.filter((k) => mine.includes(k) && !freed.has(k)),
+        ...(unserved ? theirs : src.skip.filter((k) => theirs.includes(k) && !far.has(k))),
+      ],
+    }
   }
-  const deleteLeg = (leg: Leg, stop: string) => {
+  const switchTo = (top: boolean, leg: Leg) => setCur((r) => onto(r, top, leg, false))
+  // Numbers on a deleted branch move onto the other one, without stopping at its stops.
+  const deleteLeg = (top: boolean, j: number, stop: string) => {
     if (!confirm(t('lines.confirmDeleteBranch', { stop }))) return
-    const own = legKeys(leg)
-    setRoutes((rs) => rs.map((r) => keep(r, r.keys.filter((k) => !own.has(k)))))
+    const [gone, other] = [legs(top)[j], legs(top)[1 - j]]
+    const own = legKeys(gone)
+    setRoutes((rs) => rs.map((r) => (r.keys.some((k) => own.has(k)) ? onto(r, top, other, true) : r)))
   }
   const legName = (leg: Leg, top: boolean) => {
     const xs = leg.path.stops.filter((x) => !isJunction(x) && !isTwin(x))
@@ -949,7 +956,7 @@ function LineEditor({
       const [op, n] = [v[0], Number(v.slice(1))]
       if (op === 'b') branchAt(top, n)
       else if (op === 's') switchTo(top, ls[n])
-      else if (op === 'd') deleteLeg(ls[n], legName(ls[n], top))
+      else if (op === 'd') deleteLeg(top, n, legName(ls[n], top))
     }
     return (
       <div className="flex flex-wrap gap-2">

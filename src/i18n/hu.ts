@@ -19,7 +19,7 @@ const hu: Messages = {
     branchBefore: '{{stop}} előtt',
     switchBranch: 'Erre az ágra: → {{stop}}',
     deleteBranch: 'Ág törlése: → {{stop}}',
-    confirmDeleteBranch: 'Törlöd a(z) {{stop}} felé menő ágat? Az ezen futó számok az elágazásnál végződnek majd.',
+    confirmDeleteBranch: 'Törlöd a(z) {{stop}} felé menő ágat? Az ezen futó számok a másik ágra kerülnek, annak megállóiban nem állnak meg.',
     addNumber: 'Szám',
     removeNumber: 'Szám törlése',
     color: 'Szín',

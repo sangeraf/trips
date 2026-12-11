@@ -17,7 +17,7 @@ const en = {
     branchBefore: 'before {{stop}}',
     switchBranch: 'Use this branch: → {{stop}}',
     deleteBranch: 'Delete branch: → {{stop}}',
-    confirmDeleteBranch: 'Delete the branch to {{stop}}? Numbers running on it will end at the junction.',
+    confirmDeleteBranch: 'Delete the branch to {{stop}}? Numbers running on it move to the other branch, without stopping at its stops.',
     addNumber: 'Number',
     removeNumber: 'Delete number',
     color: 'Colour',
