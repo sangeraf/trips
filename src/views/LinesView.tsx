@@ -701,7 +701,9 @@ function LineEditor({
           if (!name(k) || (top ? i <= ends[0] : i >= ends[1])) return []
           const trial = toRoute(keep(cur, top ? cur.keys.slice(i) : cur.keys.slice(0, i + 1)))
           trial.stops = top ? ['\u0000', ...trial.stops] : [...trial.stops, '\u0000']
-          return lineLayout(lr.map((r, j) => (j === sel ? trial : r))) ? [{ i, stop: name(k) }] : []
+          const rs = lr.map((r, j) => (j === sel ? trial : r))
+          const l = lineLayout(rs)
+          return l && !endsOneWay(rs, l) ? [{ i, stop: name(k) }] : []
         })
   const addNumber = () => {
     setRoutes((rs) => [...rs, { line: '', keys: [...cur.keys], skip: [...cur.skip] }])
