@@ -872,15 +872,29 @@ function LineEditor({
     const own = legStops(leg)
     return new Set(items.flatMap((x) => (own.has(name(x.k).toLowerCase()) ? [x.k] : [])))
   }
+  // The skipped stops at one end of a key list: there the number ends earlier.
+  const endRun = (keys: number[], skip: number[], atStart: boolean) => {
+    const xs = atStart ? keys : [...keys].reverse()
+    const n = xs.findIndex((k) => !skip.includes(k))
+    return new Set(xs.slice(0, n < 0 ? xs.length : n))
+  }
   const switchTo = (top: boolean, leg: Leg) => {
-    const src = leg.routes.map((n) => routes[n]).reduce((a, b) => (b.keys.length > a.keys.length ? b : a))
     const own = legKeys(leg)
+    const ownCount = (r: EdRoute) => r.keys.filter((k) => own.has(k)).length
+    const src = leg.routes.map((n) => routes[n]).reduce((a, b) => (ownCount(b) > ownCount(a) ? b : a))
     const theirs = src.keys.filter((k) => own.has(k))
-    const mine = cur.keys.filter((k) => !legs(top).some((l) => legKeys(l).has(k)))
+    const inLegs = (k: number) => legs(top).some((l) => legKeys(l).has(k))
+    const mine = cur.keys.filter((k) => !inLegs(k))
+    // A number ending before the fork runs on to it along the trunk, and stops at the stops it used to skip at that end.
+    const trunk = src.keys.filter((k) => !own.has(k))
+    const at = trunk.indexOf(top ? mine[0] : mine[mine.length - 1])
+    const fill = at < 0 ? [] : top ? trunk.slice(0, at) : trunk.slice(at + 1)
+    const freed = cur.keys.some(inLegs) ? new Set<number>() : endRun(mine, cur.skip, top)
+    const far = endRun(theirs, src.skip, top)
     setCur((r) => ({
       ...r,
-      keys: top ? [...theirs, ...mine] : [...mine, ...theirs],
-      skip: [...r.skip.filter((k) => mine.includes(k)), ...src.skip.filter((k) => theirs.includes(k))],
+      keys: top ? [...theirs, ...fill, ...mine] : [...mine, ...fill, ...theirs],
+      skip: [...r.skip.filter((k) => mine.includes(k) && !freed.has(k)), ...src.skip.filter((k) => theirs.includes(k) && !far.has(k))],
     }))
   }
   const deleteLeg = (leg: Leg, stop: string) => {
