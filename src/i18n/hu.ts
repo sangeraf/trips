@@ -26,7 +26,7 @@ const hu: Messages = {
     needNumber: 'Adj meg minden számot.',
     duplicateNumber: 'Egy szám csak egyszer szerepelhet.',
     shape: 'A számok együtt csak egyenes, Y vagy X alakú vonalat adhatnak, mindkét végén legfeljebb két ággal.',
-    oneWayEnd: 'Egy szám csak mindkét irányban kiszolgált megállóban végződhet vagy ágazhat el.',
+    oneWayEnd: 'Egy szám csak mindkét irányban kiszolgált megállóban végződhet.',
     otherBranch: 'Másik ág: {{stop}}',
     passes: 'Áthalad',
     reverse: 'Sorrend megfordítása',

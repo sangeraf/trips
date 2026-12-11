@@ -132,7 +132,7 @@ export interface LineLoad {
 /** A ride from A to D counts on every segment its number travels: A–B, B–C and C–D, also past stops it skips. */
 export function lineLoad(l: LineRoutes, trips: Trip[]): LineLoad {
   const routes = lineRoutes(l)
-  const runs = routes.map(served)
+  const runs = graphRoutes(routes, routes.length > 1 ? lineLayout(routes) : null).map(served)
   const walks = runs.map(lineWalk)
   const byRoute = routes.map(() => new Map<string, number>())
   const edges = new Map<string, number>()
@@ -191,13 +191,17 @@ export function lineGraph(r: Route, edges: Map<string, number>[]): GraphBlock[] 
   return blocks
 }
 
-/** A stretch beyond a fork: from the fork stop outwards, and the numbers that run on it. */
+/** Where the legs part: a point on the line between two stops, not a stop itself. */
+export const JUNCTION = { top: '\u0001top', bottom: '\u0001bottom' } as const
+export const isJunction = (s: string) => s.startsWith('\u0001')
+
+/** A stretch beyond a fork: from the junction outwards, and the numbers that run on it. */
 export interface Leg {
   path: Route
   routes: number[]
 }
 
-/** The shared middle and, at each end, either nothing (it is part of the trunk) or two legs; the first number's leg first. */
+/** The shared middle and, at each end, either nothing (it is part of the trunk) or two legs; the first number's leg first. The trunk and the legs meet at a `JUNCTION`. */
 export interface LineLayout {
   trunk: Route
   top: Leg[]
@@ -249,9 +253,9 @@ export function lineLayout(routes: LineRoute[]): LineLayout | null {
   const lo = up.fork < 0 ? 0 : up.fork
   const hi = down.fork < 0 ? T.length - 1 : down.fork
   if (lo >= hi && (up.fork >= 0 || down.fork >= 0)) return null
-  const trunk = [...(up.fork < 0 ? up.ext : []), ...T.slice(lo, hi + 1), ...(down.fork < 0 ? down.ext : [])]
-  const topLegs = up.fork < 0 ? [] : [[...up.ext, ...T.slice(0, lo + 1)], [...up.own, T[lo]]]
-  const bottomLegs = down.fork < 0 ? [] : [[T[hi], ...T.slice(hi + 1), ...down.ext], [T[hi], ...down.own]]
+  const trunk = [...(up.fork < 0 ? up.ext : [JUNCTION.top]), ...T.slice(lo, hi + 1), ...(down.fork < 0 ? down.ext : [JUNCTION.bottom])]
+  const topLegs = up.fork < 0 ? [] : [[...up.ext, ...T.slice(0, lo), JUNCTION.top], [...up.own, JUNCTION.top]]
+  const bottomLegs = down.fork < 0 ? [] : [[JUNCTION.bottom, ...T.slice(hi + 1), ...down.ext], [JUNCTION.bottom, ...down.own]]
   const all = [...trunk, ...topLegs.flatMap((l) => l.slice(0, -1)), ...bottomLegs.flatMap((l) => l.slice(1))].map(low)
   if (new Set(all).size !== all.length) return null
 
@@ -280,17 +284,40 @@ function sharedDirs(routes: LineRoute[]): Map<string, StopDir> {
 }
 
 /**
- * Whether a number ends or a branch leaves at a stop another number serves one way only. The graph
- * draws such a stop on one side, while the number that ends there rides it both ways.
+ * The numbers as the graph counts them: shared stops take the line's directions, and each number
+ * that crosses a junction passes it, so a ride is split there between the trunk and its leg.
  */
-export function endsOneWay(routes: LineRoute[], layout: LineLayout): boolean {
+export function graphRoutes(routes: LineRoute[], layout: LineLayout | null): LineRoute[] {
   const dirs = sharedDirs(routes)
-  const forks = [...layout.top.map((l) => l.path.stops[l.path.stops.length - 1]), ...layout.bottom.map((l) => l.path.stops[0])]
-  const ends = routes.flatMap((r) => {
-    const s = served(r).stops
-    return s.length ? [s[0], s[s.length - 1]] : []
+  const t = layout?.trunk.stops ?? []
+  const top = layout?.top.length ? low(t[1]) : null
+  const bottom = layout?.bottom.length ? low(t[t.length - 2]) : null
+  return routes.map((r) => {
+    const out: LineRoute = { ...r, stops: [], dirs: [], skip: [] }
+    const add = (stop: string, skip: boolean) => {
+      if (skip) out.skip!.push(out.stops.length)
+      out.stops.push(stop)
+      out.dirs!.push(dirs.get(low(stop)) ?? 'both')
+    }
+    r.stops.forEach((s, i) => {
+      if (i > 0 && low(s) === top) add(JUNCTION.top, true)
+      add(s, !!r.skip?.includes(i))
+      if (i < r.stops.length - 1 && low(s) === bottom) add(JUNCTION.bottom, true)
+    })
+    return out
   })
-  return [...forks, ...ends].some((s) => dirs.has(low(s)))
+}
+
+/**
+ * Whether a number ends at a stop another number serves one way only. The graph draws such a stop
+ * on one side, while the number that ends there rides it both ways.
+ */
+export function endsOneWay(routes: LineRoute[]): boolean {
+  const dirs = sharedDirs(routes)
+  return routes.some((r) => {
+    const s = served(r).stops
+    return s.length > 0 && (dirs.has(low(s[0])) || dirs.has(low(s[s.length - 1])))
+  })
 }
 
 export type RouteError = 'needStops' | 'repeatedStop'

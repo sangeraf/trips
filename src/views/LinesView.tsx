@@ -8,7 +8,7 @@ import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, Section, Segment
 import { deleteLine, emptyLine, saveLine, type LineDraft } from '../db/repo'
 import { CITY_TYPES, LONG_TYPES, type Dataset, type LineRoute, type SavedLine, type StopDir, type Trip } from '../db/types'
 import { subtypeLabel, useFormat } from '../i18n'
-import { endsOneWay, lineGraph, lineHas, lineLayout, lineLoad, lineRoutes, lineTrips, routeError, routeStops, sameText, served, type Branch, type Leg, type LineLoad, type Route } from '../lib/lines'
+import { endsOneWay, isJunction, lineGraph, lineHas, lineLayout, lineLoad, lineRoutes, lineTrips, routeError, routeStops, sameText, served, type Branch, type Leg, type LineLoad, type Route } from '../lib/lines'
 import { avgMin, filterTrips, summarize } from '../lib/stats'
 import { clean } from '../lib/text'
 import { cityOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
@@ -197,8 +197,8 @@ function LoadBar({ side, parts, g, label }: { side: Side; parts: number[]; g: Gr
 function StopLabel({ stop, end }: { stop: string; end?: boolean }) {
   return (
     <span
-      className={`relative max-w-full break-words rounded-xl border-2 border-teal-600 px-1.5 py-0.5 text-center text-xs leading-tight dark:border-teal-400 ${
-        end ? 'bg-teal-600 font-semibold text-white dark:bg-teal-400 dark:text-slate-900' : 'bg-white dark:bg-slate-800'
+      className={`relative max-w-full break-words px-1.5 py-0.5 text-center text-xs leading-tight ${
+        end ? 'rounded-xl bg-teal-600 font-semibold text-white dark:bg-teal-400 dark:text-slate-900' : 'bg-white dark:bg-slate-800'
       }`}
     >
       {stop}
@@ -221,14 +221,36 @@ function Fork({ join }: { join?: boolean }) {
 }
 
 /** Where the line parts into two branches side by side, each centred in its half (or joins again, `join`). */
-function WideFork({ join }: { join?: boolean }) {
-  const d = join ? ['M25,0 C25,8 50,8 50,16', 'M75,0 C75,8 50,8 50,16'] : ['M50,0 C50,8 25,8 25,16', 'M50,0 C50,8 75,8 75,16']
+function Bracket({ join }: { join?: boolean }) {
   return (
-    <svg className="block h-4 w-full text-teal-600 dark:text-teal-400" viewBox="0 0 100 16" preserveAspectRatio="none" aria-hidden>
-      {d.map((p) => (
-        <path key={p} d={p} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-      ))}
-    </svg>
+    <div className="relative h-5" aria-hidden>
+      <span className={`absolute left-1/2 h-2 w-0.5 -translate-x-1/2 bg-teal-600 dark:bg-teal-400 ${join ? 'bottom-0' : 'top-0'}`} />
+      <span
+        className={`absolute left-[calc(25%-1px)] right-[calc(25%-1px)] h-3 border-x-2 border-teal-600 dark:border-teal-400 ${join ? 'top-0 rounded-b-xl border-b-2' : 'bottom-0 rounded-t-xl border-t-2'}`}
+      />
+    </div>
+  )
+}
+
+/**
+ * A branch leaving the line sideways, as on route diagrams: the curve meets the line at the row's
+ * top or bottom (`meet`) and runs off to `side`, with the branch's label beyond it. `through` carries the line on.
+ */
+function Spur({ side, meet, through, children }: { side: Side; meet: 'top' | 'bottom'; through?: boolean; children: ReactNode }) {
+  const d = meet === 'top' ? 'M1,0 Q1,16 17,16 H40' : 'M1,32 Q1,16 17,16 H40'
+  return (
+    <div className="relative flex min-h-[2rem] items-center">
+      {through && <span className={lineCls} />}
+      <svg
+        className={`absolute inset-y-0 h-full w-10 text-teal-600 dark:text-teal-400 ${side === 'right' ? 'left-[calc(50%-1px)]' : 'right-[calc(50%-1px)] -scale-x-100'}`}
+        viewBox="0 0 40 32"
+        preserveAspectRatio="none"
+        aria-hidden
+      >
+        <path d={d} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <div className={`flex w-full ${side === 'right' ? 'pl-[calc(50%+2.75rem)]' : 'justify-end pr-[calc(50%+2.75rem)]'}`}>{children}</div>
+    </div>
   )
 }
 
@@ -276,37 +298,33 @@ interface GraphCtx {
 }
 const arrow = { down: '▼', up: '▲' }
 
-/**
- * One stretch of the line. `cut` leaves out the stop at that end (the fork, drawn elsewhere);
- * `ends` marks the termini; `above` / `below` carry the line on past the first / last stop.
- */
-function Stretch({ path, g, cut, ends, above, below }: { path: Route; g: GraphCtx; cut?: 'first' | 'last'; ends: [boolean, boolean]; above?: boolean; below?: boolean }) {
+/** One stretch of the line; `ends` marks the termini. Junctions, where legs part, are drawn by `Legs`. */
+function Stretch({ path, g, ends }: { path: Route; g: GraphCtx; ends: [boolean, boolean] }) {
   const all = lineGraph(path, g.edges)
   const last = all.length - 1
-  const blocks = all
-    .map((b, i) => (b.kind === 'stop' ? { ...b, end: i === 0 ? ends[0] : i === last ? ends[1] : false } : b))
-    .filter((_, i) => !(cut === 'first' && i === 0) && !(cut === 'last' && i === last))
+  const blocks = all.map((b, i) => (b.kind === 'stop' ? { ...b, end: i === 0 ? ends[0] : i === last ? ends[1] : false } : b))
   return (
     <div>
       {blocks.map((b, i) => {
         if (b.kind === 'stop') {
+          if (isJunction(b.stop)) return null
           const passing = g.pass.get(b.stop.toLowerCase())
           return (
-            <div key={i} className={`relative ${passing ? 'grid grid-cols-[1fr_auto_1fr] items-center' : 'flex justify-center'}`}>
-              {(i > 0 || above) && <span className={`${lineCls} bottom-1/2`} />}
-              {(i < blocks.length - 1 || below) && <span className={`${lineCls} top-1/2`} />}
-              {passing && <span />}
-              <StopLabel stop={b.stop} end={b.end} />
-              {passing && (
-                <span className="flex flex-wrap items-center gap-1 pl-1.5 text-[0.65rem] leading-tight text-slate-400" aria-label={g.passes}>
-                  ↷
+            <div key={i} className="relative flex justify-center">
+              {i > 0 && <span className={`${lineCls} bottom-1/2`} />}
+              {i < last && <span className={`${lineCls} top-1/2`} />}
+              {passing ? (
+                <span
+                  className="relative flex max-w-full items-center gap-1 bg-white px-1 py-0.5 text-[0.65rem] leading-tight text-slate-400 dark:bg-slate-800 dark:text-slate-500"
+                  aria-label={`${b.stop} · ${g.passes}: ${passing.map((n) => g.numbers[n]).join(', ')}`}
+                >
+                  <span className="break-words">{b.stop}</span>
                   {passing.map((n) => (
-                    <span key={n} className="flex items-center gap-0.5">
-                      <span className={`h-1.5 w-1.5 rounded-full ${g.colors[n]}`} />
-                      {g.numbers[n]}
-                    </span>
+                    <span key={n} className={`h-1.5 w-1.5 shrink-0 rounded-full opacity-60 ${g.colors[n]}`} />
                   ))}
                 </span>
+              ) : (
+                <StopLabel stop={b.stop} end={b.end} />
               )}
             </div>
           )
@@ -364,47 +382,59 @@ function Legs({ legs, top, g, wide }: { legs: Leg[]; top: boolean; g: GraphCtx; 
   const view = useSettings((s) => s.branchView)
   const [shown, setShown] = useState(0)
   const touch = useRef(0)
-  const stretch = (leg: Leg) =>
-    top ? <Stretch path={leg.path} g={g} cut="last" ends={[true, false]} below /> : <Stretch path={leg.path} g={g} cut="first" ends={[false, true]} above />
-  const fork = top ? legs[0].path.stops[legs[0].path.stops.length - 1] : legs[0].path.stops[0]
+  const stretch = (leg: Leg) => <Stretch path={leg.path} g={g} ends={[top, !top]} />
+  const label = (leg: Leg) => (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-1 text-xs leading-tight text-slate-500 dark:text-slate-400">
+      <LegNumbers leg={leg} g={g} />
+      <span className="break-words">
+        → {legEnd(leg, top)}
+      </span>
+    </span>
+  )
 
   if (wide)
     return (
       <div>
-        {!top && <WideFork />}
+        {!top && <Bracket />}
         <div className={`grid grid-cols-2 ${top ? 'items-end' : 'items-start'}`}>
           {legs.map((leg, i) => (
-            <div key={i} className="min-w-0 px-3">
+            <div key={i} className="min-w-0 px-1">
               {top && <LegHead leg={leg} g={g} />}
               {stretch(leg)}
               {!top && <LegHead leg={leg} g={g} />}
             </div>
           ))}
         </div>
-        {top && <WideFork join />}
+        {top && <Bracket join />}
       </div>
     )
 
   if (view === 'stack') {
-    // The first number's leg carries on from the fork; the other starts again under the fork's name.
-    const again = (
-      <div className="relative my-2 flex justify-center">
-        <span className={`${lineCls} ${top ? 'bottom-1/2' : 'top-1/2'}`} />
-        <span className="relative flex items-center gap-1 rounded-xl border-2 border-dashed border-teal-600 bg-white px-1.5 py-0.5 text-xs leading-tight text-slate-500 dark:border-teal-400 dark:bg-slate-800 dark:text-slate-400">
-          ↳ {fork} · <LegNumbers leg={legs[1]} g={g} />
-        </span>
+    // The first number's leg carries straight on; the other leaves sideways and is drawn after it, coming in from that side.
+    const leave = (
+      <Spur side="right" meet={top ? 'bottom' : 'top'} through>
+        {label(legs[1])}
+      </Spur>
+    )
+    const enter = (
+      <div className="mt-1">
+        <Spur side="right" meet={top ? 'top' : 'bottom'}>
+          {label(legs[1])}
+        </Spur>
       </div>
     )
     return top ? (
       <div>
         {stretch(legs[1])}
-        {again}
-        {stretch(legs[0])}
+        {enter}
+        <div className="mt-2">{stretch(legs[0])}</div>
+        {leave}
       </div>
     ) : (
       <div>
+        {leave}
         {stretch(legs[0])}
-        {again}
+        <div className="mt-2">{enter}</div>
         {stretch(legs[1])}
       </div>
     )
@@ -412,17 +442,18 @@ function Legs({ legs, top, g, wide }: { legs: Leg[]; top: boolean; g: GraphCtx; 
 
   const other = legs[1 - shown]
   const switcher = (
-    <div className={`relative flex min-h-[1.75rem] items-center ${shown ? 'justify-start' : 'justify-end'}`}>
-      <span className={lineCls} />
+    <Spur side={shown ? 'left' : 'right'} meet={top ? 'bottom' : 'top'} through>
       <button
         type="button"
-        className="relative z-[1] flex max-w-[45%] items-center gap-1 rounded-md px-1 py-1 text-left text-xs text-teal-700 active:bg-slate-100 dark:text-teal-300 dark:active:bg-slate-700"
+        className="relative z-[1] flex items-center gap-1 rounded-md px-1 py-1 text-left active:bg-slate-100 dark:active:bg-slate-700"
         aria-label={t('lines.otherBranch', { stop: legEnd(other, top) })}
         onClick={() => setShown(1 - shown)}
       >
-        {shown ? '‹' : ''} {top ? (shown ? '↖' : '↗') : shown ? '↙' : '↘'} <LegNumbers leg={other} g={g} /> <span className="break-words">{legEnd(other, top)}</span> {shown ? '' : '›'}
+        {shown ? <span className="text-teal-700 dark:text-teal-300">‹</span> : null}
+        {label(other)}
+        {shown ? null : <span className="text-teal-700 dark:text-teal-300">›</span>}
       </button>
-    </div>
+    </Spur>
   )
   return (
     <div>
@@ -517,7 +548,9 @@ function LoadGraph({ line, load }: { line: SavedLine; load: LineLoad }) {
       </div>
       <div>
         {layout.top.length > 0 && <Legs legs={layout.top} top g={g} wide={wide} />}
-        <Stretch path={layout.trunk} g={g} ends={[!layout.top.length, !layout.bottom.length]} above={layout.top.length > 0 && !wide} below={layout.bottom.length > 0 && !wide} />
+        <div className={wide && (layout.top.length || layout.bottom.length) ? 'mx-auto w-1/2 px-1' : ''}>
+          <Stretch path={layout.trunk} g={g} ends={[!layout.top.length, !layout.bottom.length]} />
+        </div>
         {layout.bottom.length > 0 && <Legs legs={layout.bottom} top={false} g={g} wide={wide} />}
       </div>
       <div className="flex justify-between border-t border-slate-200 pt-2 text-sm dark:border-slate-700">
@@ -648,7 +681,7 @@ function LineEditor({
   const routeErr = lr.map((r) => routeError(r) ?? (routeStops(r).length < 2 ? 'needStops' : null)).find(Boolean)
   const layout = !routeErr && lr.length > 1 ? lineLayout(lr) : undefined
   const shape = layout === null
-  const oneWayEnd = !!layout && endsOneWay(lr, layout)
+  const oneWayEnd = !routeErr && lr.length > 1 && endsOneWay(lr)
   const error = duplicate
     ? t('lines.duplicate')
     : duplicateNumber
@@ -709,8 +742,7 @@ function LineEditor({
             trial.dirs = [...trial.dirs!, 'both']
           }
           const rs = lr.map((r, j) => (j === sel ? trial : r))
-          const l = lineLayout(rs)
-          return l && !endsOneWay(rs, l) ? [{ i, stop: name(k) }] : []
+          return lineLayout(rs) ? [{ i, stop: name(k) }] : []
         })
   const addNumber = () => {
     setRoutes((rs) => [...rs, { line: '', keys: [...cur.keys], skip: [...cur.skip] }])
@@ -872,9 +904,6 @@ function LineEditor({
                   )}
                 </span>
                 {i <= ends[0] || i >= ends[1] ? <span className="w-7 shrink-0" /> : <DirToggle dir={it.dir} onChange={(dir) => update(k, { dir })} />}
-                <div className={`min-w-0 flex-1 ${skipped ? 'opacity-50' : ''}`} aria-label={t('lines.stopN', { n: i + 1 })}>
-                  <Autocomplete value={it.v} onChange={(v) => update(k, { v })} options={places} />
-                </div>
                 <button
                   type="button"
                   aria-pressed={skipped}
@@ -886,6 +915,9 @@ function LineEditor({
                 >
                   ∅
                 </button>
+                <div className={`min-w-0 flex-1 ${skipped ? 'opacity-50' : ''}`} aria-label={t('lines.stopN', { n: i + 1 })}>
+                  <Autocomplete value={it.v} onChange={(v) => update(k, { v })} options={places} />
+                </div>
                 <button type="button" className={iconCls} disabled={i === 0} onClick={() => move(i, -1)} aria-label={t('lines.moveUp')}>
                   ↑
                 </button>
