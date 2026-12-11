@@ -952,24 +952,21 @@ function LineEditor({
       return i >= 0 && lk[1 - x].has(r.keys[i + 1])
     }
     const label = top ? 'lines.moveForkBefore' : 'lines.moveForkAfter'
+    // Only moves that leave a line the graph can draw are offered.
+    const fits = (next: EdRoute[]) => !!lineLayout(f(next).map(toRoute))
     const out = [0, 1].flatMap((x) => {
       const c = firstOwn(x)
       if (c === undefined) return []
-      const run = () =>
-        setRoutes(
-          f(rs.map((r) => (onOther(r, x) ? { ...r, keys: r.keys.flatMap((k) => (k === j ? [j, c] : [k])), skip: [...r.skip, c] } : r))),
-        )
-      return [{ label: t(label, { stop: name(c) }), run }]
+      const next = rs.map((r) => (onOther(r, x) ? { ...r, keys: r.keys.flatMap((k) => (k === j ? [j, c] : [k])), skip: [...r.skip, c] } : r))
+      return fits(next) ? [{ label: t(label, { stop: name(c) }), run: () => setRoutes(f(next)) }] : []
     })
     const x = lk.findIndex((l) => rs[sel].keys.some((k) => l.has(k)))
     const ck = rs[sel].keys
     const prev = ck[ck.indexOf(j) - 1]
     if (x >= 0 && prev !== undefined) {
-      const run = () => {
-        const lose = rs.filter((r) => onOther(r, x))
-        if (dropOk(j, lose)) setRoutes(f(rs.map((r) => (onOther(r, x) ? keep(r, r.keys.filter((k) => k !== j)) : r))))
-      }
-      out.push({ label: t(label, { stop: name(prev) }), run })
+      const next = rs.map((r) => (onOther(r, x) ? keep(r, r.keys.filter((k) => k !== j)) : r))
+      const run = () => dropOk(j, rs.filter((r) => onOther(r, x))) && setRoutes(f(next))
+      if (fits(next)) out.push({ label: t(label, { stop: name(prev) }), run })
     }
     return out
   }
