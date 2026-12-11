@@ -802,7 +802,9 @@ function LineEditor({
   const duplicate = numbers.some((n) => n && ds.lines.some((l) => !l.deleted && l.id !== d.id && lineHas(l, { ...id, line: n })))
   const duplicateNumber = numbers.some((n, i) => n && numbers.findIndex((m) => sameText(m, n)) !== i)
   const needNumber = numbers.some((n) => !n)
-  const routeErr = lr.map((r) => routeError(r) ?? (routeStops(r).length < 2 ? 'needStops' : null)).find(Boolean)
+  const errOf = (r: LineRoute) => routeError(r) ?? (routeStops(r).length < 2 ? 'needStops' : null)
+  const routeErr = lr.map(errOf).find(Boolean)
+  const savable = (rs: LineRoute[]) => !rs.some(errOf) && (rs.length < 2 || !!lineLayout(rs))
   const layout = !routeErr && lr.length > 1 ? lineLayout(lr) : undefined
   const shape = layout === null
   const error = duplicate
@@ -849,7 +851,10 @@ function LineEditor({
       }
       return r
     })
-    setRoutes(down ? flipR(next) : next)
+    // If passing through would leave a line that can't be saved, only the numbers where the two are neighbours swap.
+    const swapOnly = rs.map((r, n) => (r.keys[r.keys.indexOf(p) + 1] === m || n === sel ? next[n] : r))
+    const pick = savable(next.map(toRoute)) || !savable(swapOnly.map(toRoute)) ? next : swapOnly
+    setRoutes(down ? flipR(pick) : pick)
   }
   const keep = (r: EdRoute, keys: number[]) => ({ ...r, keys, skip: r.skip.filter((k) => keys.includes(k)) })
 
@@ -940,10 +945,10 @@ function LineEditor({
     if (j === undefined) return []
     const label = top ? 'lines.moveForkBefore' : 'lines.moveForkAfter'
     const out: { label: string; run: () => void }[] = []
-    // Only moves that leave a line the graph can draw are offered.
+    // Only moves that leave a line that can be saved are offered.
     const offer = (stop: number, keys: number[]) => {
       const next = rs.map((r, n) => (n === sel ? keep(r, keys) : r))
-      if (lineLayout(f(next).map(toRoute))) out.push({ label: t(label, { stop: name(stop) }), run: () => setRoutes(f(next)) })
+      if (savable(f(next).map(toRoute))) out.push({ label: t(label, { stop: name(stop) }), run: () => setRoutes(f(next)) })
     }
     const c = rs[ls[1 - x].routes[0]].keys.find((k) => lk[1 - x].has(k))
     if (c !== undefined) offer(c, ck.flatMap((k) => (k === j ? [j, c] : [k])))
