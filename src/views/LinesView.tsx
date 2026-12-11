@@ -700,7 +700,14 @@ function LineEditor({
       : cur.keys.flatMap((k, i) => {
           if (!name(k) || (top ? i <= ends[0] : i >= ends[1])) return []
           const trial = toRoute(keep(cur, top ? cur.keys.slice(i) : cur.keys.slice(0, i + 1)))
-          trial.stops = top ? ['\u0000', ...trial.stops] : [...trial.stops, '\u0000']
+          if (top) {
+            trial.stops = ['\u0000', ...trial.stops]
+            trial.dirs = ['both', ...trial.dirs!]
+            trial.skip = trial.skip!.map((x) => x + 1)
+          } else {
+            trial.stops = [...trial.stops, '\u0000']
+            trial.dirs = [...trial.dirs!, 'both']
+          }
           const rs = lr.map((r, j) => (j === sel ? trial : r))
           const l = lineLayout(rs)
           return l && !endsOneWay(rs, l) ? [{ i, stop: name(k) }] : []
