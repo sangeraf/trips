@@ -481,7 +481,7 @@ function Dests({ dests, g }: { dests: [string, number[]][]; g: GraphCtx }) {
   return (
     <span className="flex min-w-0 flex-col gap-0.5 text-xs leading-tight text-slate-500 dark:text-slate-400">
       {dests.map(([stop, ns]) => (
-        <span key={stop} className="flex min-w-0 items-center gap-x-1">
+        <span key={stop} className="flex min-w-0 flex-wrap items-center gap-x-1">
           {ns.map((n) => (
             <span key={n} className="inline-flex items-center gap-0.5">
               <span className={`h-2 w-2 rounded-full ${g.colors[n]}`} />
