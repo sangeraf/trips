@@ -8,7 +8,7 @@ import { syncNow, useSyncState } from '../lib/autosync'
 import { exportCsv, exportFlightsCsv, exportJson, parseBackup, saveFile } from '../lib/backup'
 import { repoInfo } from '../lib/github'
 import { todayIso } from '../lib/text'
-import { isConfigured, TEXT_SIZE_PX, useSettings, type Lang, type TextSize, type TrafficSide } from '../store/settings'
+import { isConfigured, TEXT_SIZE_PX, useSettings, type BranchView, type Lang, type TextSize, type TrafficSide } from '../store/settings'
 
 export function SettingsView({ ds }: { ds: Dataset }) {
   const { t } = useTranslation()
@@ -73,6 +73,18 @@ export function SettingsView({ ds }: { ds: Dataset }) {
           ]}
         />
         <p className="text-xs text-slate-500 dark:text-slate-400">{t('settings.trafficSideHint')}</p>
+      </Section>
+
+      <Section title={t('settings.branchView')}>
+        <Segmented<BranchView>
+          value={s.branchView}
+          onChange={s.setBranchView}
+          options={[
+            { value: 'stack', label: t('settings.branchViews.stack') },
+            { value: 'swipe', label: t('settings.branchViews.swipe') },
+          ]}
+        />
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t('settings.branchViewHint')}</p>
       </Section>
 
       <Section title={t('settings.sync')}>

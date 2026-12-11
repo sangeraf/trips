@@ -195,7 +195,16 @@ export interface SavedLine extends SyncRecord {
   stops: string[]
   /** Per stop, which directions it is served in; absent means both. Termini are always both. */
   dirs?: StopDir[]
+  /** Indexes of stops the number doesn't stop at: in the middle it passes them, at the ends its route is shorter. */
+  skip?: number[]
+  /** Palette index of the number's colour; absent means by position. */
+  color?: number
+  /** Further numbers on the line (4-6, 123A, 7E, a Y branch). The record's own fields are the first number. */
+  more?: LineRoute[]
 }
+
+/** One number of a saved line. Stops with the same name are the same stop on every number. */
+export type LineRoute = Pick<SavedLine, 'line' | 'stops' | 'dirs' | 'skip' | 'color'>
 
 /** 'down': from the first stop towards the last; 'up': back towards the first. */
 export type StopDir = 'both' | 'down' | 'up'
