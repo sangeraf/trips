@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Autocomplete } from '../components/Autocomplete'
@@ -689,6 +689,7 @@ let stopKey = 0
 type Item = { k: number; v: string; dir: StopDir }
 /** One number in the editor: its stops as keys into the shared items, so linked stops are edited once. */
 type EdRoute = { line: string; keys: number[]; skip: number[]; color?: number }
+type ForkOp = { next: EdRoute[]; ask?: string }
 const iconCls = 'shrink-0 rounded-md px-1.5 py-2 text-slate-500 active:bg-slate-100 disabled:opacity-30 dark:text-slate-400 dark:active:bg-slate-700'
 const swapDir = (d: StopDir): StopDir => (d === 'down' ? 'up' : d === 'up' ? 'down' : d)
 
@@ -930,30 +931,86 @@ function LineEditor({
     const own = legKeys(gone)
     setRoutes((rs) => rs.map((r) => (r.keys.some((k) => own.has(k)) ? onto(r, top, other, true) : r)))
   }
-  // Moves the selected number's junction one stop on: into the other branch (it then serves that stop too),
-  // or back (it drops the junction stop). Other numbers stay as they are. Top ends work on reversed lists.
-  const forkMoves = (top: boolean) => {
+  // The junction line in the selected number's list sits before row `at`. Moving it outwards makes the number's first
+  // own stop shared (numbers on the other branch pass it); inwards the junction stop becomes its own (the other branch
+  // loses it). The "only" moves change just this number: it takes the other branch's first stop, or drops the junction
+  // stop. Only moves that leave a line that can be saved are offered. Top ends work on reversed lists.
+  const fork = (top: boolean) => {
     const ls = legs(top)
-    if (ls.length !== 2) return []
+    if (ls.length !== 2) return undefined
     const f = (rs: EdRoute[]) => (top ? flipR(rs) : rs)
     const rs = f(routes)
     const lk = ls.map(legKeys)
     const ck = rs[sel].keys
     const x = lk.findIndex((l) => ck.some((k) => l.has(k)))
     const i = x < 0 ? -1 : ck.findIndex((k) => lk[x].has(k))
-    const j = ck[i - 1]
-    if (j === undefined) return []
-    const label = top ? 'lines.moveForkBefore' : 'lines.moveForkAfter'
-    const out: { label: string; run: () => void }[] = []
-    // Only moves that leave a line that can be saved are offered.
-    const offer = (stop: number, keys: number[]) => {
-      const next = rs.map((r, n) => (n === sel ? keep(r, keys) : r))
-      if (savable(f(next).map(toRoute))) out.push({ label: t(label, { stop: name(stop) }), run: () => setRoutes(f(next)) })
+    const [j, b] = [ck[i - 1], ck[i]]
+    if (j === undefined) return undefined
+    const other = lk[1 - x]
+    const crosses = (r: EdRoute) => r.keys.includes(j) && other.has(r.keys[r.keys.indexOf(j) + 1])
+    const op = (next: EdRoute[], ask?: string): ForkOp | undefined => (savable(f(next).map(toRoute)) ? { next: f(next), ask } : undefined)
+    const mine = (keys: number[]) => rs.map((r, n) => (n === sel ? keep(r, keys) : r))
+    const losing = rs.flatMap((r, n) => (n !== sel && crosses(r) ? [n] : []))
+    const served = losing.filter((n) => !rs[n].skip.includes(j)).map((n) => clean(rs[n].line) || '?')
+    const c = rs[ls[1 - x].routes[0]].keys.find((k) => other.has(k))
+    return {
+      at: top ? ck.length - i : i,
+      outward: op(
+        rs.map((r, n) => {
+          if (n === sel || !crosses(r)) return r
+          const keys = [...r.keys]
+          keys.splice(keys.indexOf(j) + 1, 0, b)
+          return { ...r, keys, skip: [...r.skip, b] }
+        }),
+      ),
+      inward: op(
+        rs.map((r, n) => (losing.includes(n) ? keep(r, r.keys.filter((k) => k !== j)) : r)),
+        served.length ? t('lines.confirmDropStop', { stop: name(j), numbers: served.join(', ') }) : undefined,
+      ),
+      take: c === undefined ? undefined : op(mine(ck.flatMap((k) => (k === j ? [j, c] : [k])))),
+      drop: op(mine(ck.filter((k) => k !== j))),
     }
-    const c = rs[ls[1 - x].routes[0]].keys.find((k) => lk[1 - x].has(k))
-    if (c !== undefined) offer(c, ck.flatMap((k) => (k === j ? [j, c] : [k])))
-    if (ck[i - 2] !== undefined) offer(ck[i - 2], ck.filter((k) => k !== j))
-    return out
+  }
+  const forks = { top: fork(true), bottom: fork(false) }
+  const runFork = (o: ForkOp) => (!o.ask || confirm(o.ask)) && setRoutes(o.next)
+  // ↑/↓ on a stop next to a junction line moves the line instead.
+  const rowMove = (i: number, by: number) => {
+    const { top: ft, bottom: fb } = forks
+    if (by < 0 && fb?.at === i) return { op: fb.outward }
+    if (by < 0 && ft?.at === i) return { op: ft.inward }
+    if (by > 0 && fb?.at === i + 1) return { op: fb.inward }
+    if (by > 0 && ft?.at === i + 1) return { op: ft.outward }
+    return undefined
+  }
+  const forkRow = (top: boolean) => {
+    const fk = forks[top ? 'top' : 'bottom']!
+    const [up, down, upOnly, downOnly] = top ? [fk.outward, fk.inward, fk.take, fk.drop] : [fk.inward, fk.outward, fk.drop, fk.take]
+    const btn = (o: ForkOp | undefined, label: string, glyph: ReactNode, cls = iconCls) => (
+      <button type="button" className={cls} disabled={!o} onClick={() => o && runFork(o)} aria-label={label} title={label}>
+        {glyph}
+      </button>
+    )
+    const dbl = (d: string) => (
+      <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+        <path d={d} />
+      </svg>
+    )
+    const half = 'shrink-0 rounded px-1.5 py-0.5 text-slate-500 active:bg-slate-100 disabled:opacity-30 dark:text-slate-400 dark:active:bg-slate-700'
+    return (
+      <li key={top ? 'fork-top' : 'fork-bottom'} className="flex items-center gap-1" aria-label={t('lines.fork')}>
+        <span className="flex min-w-0 flex-1 items-center gap-2 pl-6 text-xs text-slate-500 dark:text-slate-400">
+          <span className="flex-1 border-t-2 border-dashed border-slate-300 dark:border-slate-600" />
+          {t('lines.fork')}
+          <span className="flex-1 border-t-2 border-dashed border-slate-300 dark:border-slate-600" />
+        </span>
+        {btn(up, t('lines.forkUp'), '↑')}
+        {btn(down, t('lines.forkDown'), '↓')}
+        <span className="flex shrink-0 flex-col">
+          {btn(upOnly, t('lines.forkUpOnly'), dbl('M2 6l4-4 4 4M2 10l4-4 4 4'), half)}
+          {btn(downOnly, t('lines.forkDownOnly'), dbl('M2 2l4 4 4-4M2 6l4 4 4-4'), half)}
+        </span>
+      </li>
+    )
   }
   const legName = (leg: Leg, top: boolean) => {
     const xs = leg.path.stops.filter((x) => !isJunction(x) && !isTwin(x))
@@ -998,13 +1055,11 @@ function LineEditor({
     const opts = branchOptions(top)
     const label = t(top ? 'lines.branchTop' : 'lines.branchBottom')
     const ls = legs(top).length === 2 ? legs(top) : []
-    const forks = forkMoves(top)
     const pick = (v: string) => {
       const [op, n] = [v[0], Number(v.slice(1))]
       if (op === 'b') branchAt(top, n)
       else if (op === 's') switchTo(top, ls[n])
       else if (op === 'd') deleteLeg(top, n, legName(ls[n], top))
-      else if (op === 'f') forks[n].run()
     }
     return (
       <div className="flex flex-wrap gap-2">
@@ -1037,11 +1092,6 @@ function LineEditor({
             {ls.map((l, j) => (
               <option key={`d${j}`} value={`d${j}`}>
                 {t('lines.deleteBranch', { stop: legName(l, top) })}
-              </option>
-            ))}
-            {forks.map((o, j) => (
-              <option key={`f${j}`} value={`f${j}`}>
-                {o.label}
               </option>
             ))}
           </select>
@@ -1126,14 +1176,19 @@ function LineEditor({
       <Section title={t('lines.stops')}>
         <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.dirHint')}</p>
         <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.numbersHint')}</p>
+        {(forks.top || forks.bottom) && <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.forkHint')}</p>}
         {ends2(true)}
         <ol ref={listRef} className="space-y-2">
           {cur.keys.map((k, i) => {
             const it = itemOf.get(k)!
+            const [mu, md] = [rowMove(i, -1), rowMove(i, 1)]
             const skipped = cur.skip.includes(k)
             const linked = routes.flatMap((r, j) => (j !== sel && r.keys.includes(k) ? [j] : []))
             return (
-              <li key={k} data-k={k} className="flex items-center gap-1">
+              <Fragment key={k}>
+              {forks.top?.at === i && forkRow(true)}
+              {forks.bottom?.at === i && forkRow(false)}
+              <li data-k={k} className="flex items-center gap-1">
                 <span className="flex w-5 shrink-0 flex-col items-end gap-0.5" title={linked.length ? t('lines.shared') : undefined}>
                   <span className="text-xs tabular-nums text-slate-400">{i + 1}.</span>
                   {linked.length > 0 && (
@@ -1159,10 +1214,10 @@ function LineEditor({
                 <div className={`min-w-0 flex-1 ${skipped ? 'opacity-50' : ''}`} aria-label={t('lines.stopN', { n: i + 1 })}>
                   <Autocomplete value={it.v} onChange={(v) => update(k, { v })} options={places} />
                 </div>
-                <button type="button" className={iconCls} disabled={i === 0} onClick={() => move(i, -1)} aria-label={t('lines.moveUp')}>
+                <button type="button" className={iconCls} disabled={mu ? !mu.op : i === 0} onClick={() => (mu ? mu.op && runFork(mu.op) : move(i, -1))} aria-label={t('lines.moveUp')}>
                   ↑
                 </button>
-                <button type="button" className={iconCls} disabled={i === cur.keys.length - 1} onClick={() => move(i, 1)} aria-label={t('lines.moveDown')}>
+                <button type="button" className={iconCls} disabled={md ? !md.op : i === cur.keys.length - 1} onClick={() => (md ? md.op && runFork(md.op) : move(i, 1))} aria-label={t('lines.moveDown')}>
                   ↓
                 </button>
                 <button
@@ -1175,6 +1230,7 @@ function LineEditor({
                   ✕
                 </button>
               </li>
+              </Fragment>
             )
           })}
         </ol>
