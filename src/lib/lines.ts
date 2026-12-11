@@ -165,6 +165,8 @@ export type GraphBlock =
   | { kind: 'stop'; stop: string; end: boolean }
   | { kind: 'gap'; down: number[]; up: number[] }
   | { kind: 'split'; down: Branch; up: Branch }
+  /** A one-way stop where a number turns back: `stop` sits on its `side` lane, and the turn runs from the `from` lane across to the other. */
+  | { kind: 'turn'; stop: string; side: 'down' | 'up'; from: 'down' | 'up' }
 
 /** The line top to bottom: two-way stops, the segments between them, and stretches where the directions part. */
 export function lineGraph(r: Route, edges: Map<string, number>[]): GraphBlock[] {
@@ -175,15 +177,31 @@ export function lineGraph(r: Route, edges: Map<string, number>[]): GraphBlock[] 
   for (let i = 0; i < s.length - 1; ) {
     let j = i + 1
     while (stopDir(r, j) !== 'both') j++
-    const mid = s.slice(i + 1, j).map((stop, k) => ({ stop, dir: stopDir(r, i + 1 + k) }))
+    const mid = s.slice(i + 1, j).map((stop, k) => ({ stop, dir: stopDir(r, i + 1 + k) as 'down' | 'up' }))
     if (!mid.length) blocks.push({ kind: 'gap', down: c(s[i], s[j]), up: c(s[j], s[i]) })
     else {
-      const branch = (dir: 'down' | 'up'): Branch => {
-        const stops = mid.filter((m) => m.dir === dir).map((m) => m.stop)
-        const seq = [s[i], ...stops, s[j]]
+      // A stop and its twin on the other lane make one turn row, and the lanes run on to it from either side.
+      let ends = { down: s[i], up: s[i] }
+      let part: typeof mid = []
+      const branch = (dir: 'down' | 'up', to: string): Branch => {
+        const stops = part.filter((m) => m.dir === dir).map((m) => m.stop)
+        const seq = [ends[dir], ...stops, to]
         return { stops, counts: seq.slice(1).map((b, k) => (dir === 'down' ? c(seq[k], b) : c(b, seq[k]))) }
       }
-      blocks.push({ kind: 'split', down: branch('down'), up: branch('up') })
+      const flush = (down: string, up: string) => blocks.push({ kind: 'split', down: branch('down', down), up: branch('up', up) })
+      for (let k = 0; k < mid.length; k++) {
+        const [m, n] = [mid[k], mid[k + 1]]
+        if (n && (low(n.stop) === TWIN + low(m.stop) || low(m.stop) === TWIN + low(n.stop))) {
+          const real = isTwin(m.stop) ? n : m
+          const lanes = m.dir === 'down' ? { down: m.stop, up: n.stop } : { down: n.stop, up: m.stop }
+          flush(lanes.down, lanes.up)
+          blocks.push({ kind: 'turn', stop: real.stop, side: real.dir, from: m.dir })
+          ends = lanes
+          part = []
+          k++
+        } else part.push(m)
+      }
+      flush(s[j], s[j])
     }
     blocks.push({ kind: 'stop', stop: s[j], end: j === s.length - 1 })
     i = j
@@ -194,6 +212,10 @@ export function lineGraph(r: Route, edges: Map<string, number>[]): GraphBlock[] 
 /** Where the legs part: a point on the line between two stops, not a stop itself. */
 export const JUNCTION = { top: '\u0001top', bottom: '\u0001bottom' } as const
 export const isJunction = (s: string) => s.startsWith('\u0001')
+
+/** A one-way stop's place on the other lane, where numbers that end at the stop turn back. */
+const TWIN = '\u0002'
+export const isTwin = (s: string) => s.startsWith(TWIN)
 
 /** A stretch beyond a fork: from the junction outwards, and the numbers that run on it. */
 export interface Leg {
@@ -260,7 +282,11 @@ export function lineLayout(routes: LineRoute[]): LineLayout | null {
   if (new Set(all).size !== all.length) return null
 
   const dirs = sharedDirs(routes)
-  const path = (stops: string[]): Route => ({ stops, dirs: stops.map((s) => dirs.get(low(s)) ?? 'both') })
+  const tw = turns(routes, dirs)
+  const path = (stops: string[]): Route => {
+    const s = withTwins(stops, dirs, tw)
+    return { stops: s, dirs: s.map((x) => dirOf(x, dirs)) }
+  }
   const leg = (stops: string[], own: string[]): Leg => {
     const set = new Set(own.map(low))
     return { path: path(stops), routes: routes.flatMap((r, i) => (r.stops.some((s) => set.has(low(s))) ? [i] : [])) }
@@ -283,40 +309,54 @@ function sharedDirs(routes: LineRoute[]): Map<string, StopDir> {
   return dirs
 }
 
+const flip = (d: StopDir): StopDir => (d === 'down' ? 'up' : d === 'up' ? 'down' : d)
+const dirOf = (s: string, dirs: Map<string, StopDir>): StopDir => (isTwin(s) ? flip(dirs.get(low(s.slice(1))) ?? 'both') : (dirs.get(low(s)) ?? 'both'))
+
 /**
- * The numbers as the graph counts them: shared stops take the line's directions, and each number
- * that crosses a junction passes it, so a ride is split there between the trunk and its leg.
+ * One-way stops where a number ends, and the lane it reaches them on: going down at its last stop,
+ * going up at its first. It turns back there, across to the other lane.
  */
-export function graphRoutes(routes: LineRoute[], layout: LineLayout | null): LineRoute[] {
-  const dirs = sharedDirs(routes)
-  const t = layout?.trunk.stops ?? []
-  const top = layout?.top.length ? low(t[1]) : null
-  const bottom = layout?.bottom.length ? low(t[t.length - 2]) : null
-  return routes.map((r) => {
-    const out: LineRoute = { ...r, stops: [], dirs: [], skip: [] }
-    const add = (stop: string, skip: boolean) => {
-      if (skip) out.skip!.push(out.stops.length)
-      out.stops.push(stop)
-      out.dirs!.push(dirs.get(low(stop)) ?? 'both')
-    }
-    r.stops.forEach((s, i) => {
-      if (i > 0 && low(s) === top) add(JUNCTION.top, true)
-      add(s, !!r.skip?.includes(i))
-      if (i < r.stops.length - 1 && low(s) === bottom) add(JUNCTION.bottom, true)
-    })
-    return out
+function turns(routes: LineRoute[], dirs: Map<string, StopDir>): Map<string, 'down' | 'up'> {
+  const out = new Map<string, 'down' | 'up'>()
+  for (const { stops } of routes.map(served)) {
+    if (stops.length < 2) continue
+    const [first, last] = [low(stops[0]), low(stops[stops.length - 1])]
+    if (dirs.has(last)) out.set(last, 'down')
+    if (dirs.has(first) && !out.has(first)) out.set(first, 'up')
+  }
+  return out
+}
+
+/** Puts each turning stop's twin next to it, the lane the turn starts from first. */
+function withTwins(stops: string[], dirs: Map<string, StopDir>, tw: Map<string, 'down' | 'up'>): string[] {
+  return stops.flatMap((s) => {
+    const from = tw.get(low(s))
+    if (!from) return [s]
+    return dirs.get(low(s)) === from ? [s, TWIN + s] : [TWIN + s, s]
   })
 }
 
 /**
- * Whether a number ends at a stop another number serves one way only. The graph draws such a stop
- * on one side, while the number that ends there rides it both ways.
+ * The numbers as the graph counts them: shared stops take the line's directions, a number turns
+ * back at a one-way end through the stop's twin, and each number that crosses a junction passes it,
+ * so a ride is split there between the trunk and its leg.
  */
-export function endsOneWay(routes: LineRoute[]): boolean {
+export function graphRoutes(routes: LineRoute[], layout: LineLayout | null): LineRoute[] {
   const dirs = sharedDirs(routes)
-  return routes.some((r) => {
-    const s = served(r).stops
-    return s.length > 0 && (dirs.has(low(s[0])) || dirs.has(low(s[s.length - 1])))
+  const tw = turns(routes, dirs)
+  const t = layout?.trunk.stops ?? []
+  const real = (s: string) => low(isTwin(s) ? s.slice(1) : s)
+  const top = layout?.top.length ? real(t[1]) : null
+  const bottom = layout?.bottom.length ? real(t[t.length - 2]) : null
+  return routes.map((r) => {
+    const sv = served(r)
+    const stops = withTwins(sv.stops, dirs, tw)
+    const a = stops.findIndex((s) => real(s) === top)
+    if (a > 0) stops.splice(a, 0, JUNCTION.top)
+    const b = stops.findLastIndex((s) => real(s) === bottom)
+    if (b >= 0 && b < stops.length - 1) stops.splice(b + 1, 0, JUNCTION.bottom)
+    const skip = stops.flatMap((s, i) => (isJunction(s) || sv.pass.has(low(s)) || (isTwin(s) && i > 0 && i < stops.length - 1) ? [i] : []))
+    return { ...r, stops, dirs: stops.map((s) => dirOf(s, dirs)), skip }
   })
 }
 

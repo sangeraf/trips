@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SavedLine, Trip } from '../db/types'
-import { JUNCTION, edgeKey, endsOneWay, findLine, lineGraph, lineLayout, lineLoad, lineTrips, routeError, routeStops, tripLineIdentity, withLineStops, type Route } from './lines'
+import { JUNCTION, edgeKey, findLine, lineGraph, lineLayout, lineLoad, lineTrips, routeError, routeStops, tripLineIdentity, withLineStops, type Route } from './lines'
 
 const line: SavedLine = {
   id: 'l1',
@@ -148,14 +148,20 @@ describe('saved lines', () => {
     expect(lineLayout([base, { line: '2', stops: ['A', 'B', 'X'] }, { line: '3', stops: ['A', 'B', 'X', 'Y'] }])?.bottom).toHaveLength(2)
   })
 
-  it('flags a number that ends at a one-way stop', () => {
-    const base = { line: '1', stops: ['A', 'B', 'C', 'D'], dirs: ['both', 'down', 'both', 'both'] as Route['dirs'] }
-    expect(endsOneWay([base, { line: '1A', stops: ['A', 'B', 'C', 'D'], skip: [2, 3] }])).toBe(true)
-    expect(endsOneWay([base, { line: '2', stops: ['A', 'B', 'X'] }])).toBe(false)
-    expect(endsOneWay([base, { line: '1B', stops: ['A', 'B', 'C'] }])).toBe(false)
-    const short = { line: '1', stops: ['A', 'B', 'C'] }
-    const long = { line: '1A', stops: ['A', 'B', 'C', 'D'], dirs: ['both', 'both', 'down', 'both'] as Route['dirs'], skip: [3] }
-    expect(endsOneWay([short, long])).toBe(false)
+  it('turns a number back at a one-way end, through the stop on the other lane', () => {
+    const l = multi([{ line: '1A', stops: ['A', 'B'] }], { stops: ['A', 'B', 'C', 'D'], dirs: ['both', 'down', 'both', 'both'] })
+    const T = '\u0002B'
+    const load = lineLoad(l, [ride('A', 'B', { line: '1A' }), ride('B', 'A', { line: '1A' }), ride('D', 'A'), ride('B', 'D')])
+    expect(load.unmatched).toEqual([])
+    expect(Object.fromEntries(load.byRoute[1])).toEqual({ [edgeKey('A', 'B')]: 1, [edgeKey('B', T)]: 1, [edgeKey(T, 'A')]: 1 })
+    expect(Object.fromEntries(load.byRoute[0])).toEqual({ [edgeKey('D', 'C')]: 1, [edgeKey('C', T)]: 1, [edgeKey(T, 'A')]: 1, [edgeKey('B', 'C')]: 1, [edgeKey('C', 'D')]: 1 })
+    const layout = lineLayout([l, ...l.more!])!
+    expect(layout.trunk.stops).toEqual(['A', 'B', T, 'C', 'D'])
+    expect(lineGraph(layout.trunk, load.byRoute).slice(1, 4)).toEqual([
+      { kind: 'split', down: { stops: [], counts: [[0, 1]] }, up: { stops: [], counts: [[1, 1]] } },
+      { kind: 'turn', stop: 'B', side: 'down', from: 'down' },
+      { kind: 'split', down: { stops: [], counts: [[1, 0]] }, up: { stops: [], counts: [[1, 0]] } },
+    ])
   })
 
   it('splits rides at the junction, also where the fork is next to a one-way stop', () => {
