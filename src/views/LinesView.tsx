@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Autocomplete } from '../components/Autocomplete'
@@ -6,9 +6,9 @@ import { StatTiles } from '../components/BarList'
 import { PeriodPicker } from '../components/PeriodPicker'
 import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, Section, Segmented } from '../components/ui'
 import { deleteLine, emptyLine, saveLine, type LineDraft } from '../db/repo'
-import { CITY_TYPES, LONG_TYPES, type Dataset, type SavedLine, type StopDir, type Trip } from '../db/types'
+import { CITY_TYPES, LONG_TYPES, type Dataset, type LineRoute, type SavedLine, type StopDir, type Trip } from '../db/types'
 import { subtypeLabel, useFormat } from '../i18n'
-import { lineGraph, lineLoad, lineTrips, routeError, sameLine, type Branch, type LineLoad, type Route } from '../lib/lines'
+import { lineGraph, lineHas, lineLayout, lineLoad, lineRoutes, lineTrips, routeError, routeStops, sameText, served, type Branch, type Leg, type LineLoad, type Route } from '../lib/lines'
 import { avgMin, filterTrips, summarize } from '../lib/stats'
 import { clean } from '../lib/text'
 import { cityOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
@@ -17,10 +17,27 @@ import { useSettings } from '../store/settings'
 
 const SUBTYPES = [...CITY_TYPES.map((s) => ['city', s] as const), ...LONG_TYPES.map((s) => ['long', s] as const)]
 
-const savedLineLabel = (l: SavedLine) =>
-  l.mode === 'city'
-    ? `${subtypeLabel('city', l.subtype, true)} ${l.line}${l.city ? ` · ${l.city}` : ''}`
-    : [l.company, l.lineType, l.line].filter(Boolean).join(' ')
+const savedLineLabel = (l: SavedLine) => {
+  const numbers = lineRoutes(l)
+    .map((r) => r.line)
+    .join(', ')
+  return l.mode === 'city'
+    ? `${subtypeLabel('city', l.subtype, true)} ${numbers}${l.city ? ` · ${l.city}` : ''}`
+    : [l.company, l.lineType, numbers].filter(Boolean).join(' ')
+}
+
+const PALETTE = [
+  'bg-teal-600 dark:bg-teal-400',
+  'bg-orange-500',
+  'bg-violet-500',
+  'bg-sky-500',
+  'bg-rose-500',
+  'bg-lime-600',
+  'bg-amber-400',
+  'bg-slate-500',
+]
+const routeColor = (r: Pick<LineRoute, 'color'>, i: number) => PALETTE[(r.color ?? i) % PALETTE.length]
+const stopCount = (l: SavedLine) => new Set(lineRoutes(l).flatMap((r) => r.stops.map((x) => x.toLowerCase()))).size
 
 export function LinesView({ ds, onOpenTrip }: { ds: Dataset; onOpenTrip: (t: Trip) => void }) {
   const { t } = useTranslation()
@@ -73,7 +90,7 @@ export function LinesView({ ds, onOpenTrip }: { ds: Dataset; onOpenTrip: (t: Tri
                   <div className="min-w-0">
                     <div className="break-words font-semibold">{savedLineLabel(l)}</div>
                     <div className="mt-0.5 break-words text-xs text-slate-500 dark:text-slate-400">
-                      {l.stops[0]} – {l.stops[l.stops.length - 1]} · {t('lines.stopCount', { count: l.stops.length })}
+                      {l.stops[0]} – {l.stops[l.stops.length - 1]} · {t('lines.stopCount', { count: stopCount(l) })}
                     </div>
                   </div>
                   <span className="shrink-0 text-sm tabular-nums text-slate-600 dark:text-slate-300">{rides.get(l.id) ?? 0}×</span>
@@ -162,13 +179,16 @@ type Side = 'left' | 'right'
 const COLS = 'minmax(0,1fr) 1rem 1rem minmax(0,1fr)'
 const lineCls = 'absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-teal-600 dark:bg-teal-400'
 
-/** Rides on one segment; the bar's filled end is on the line's side, so bars line up. */
-function LoadBar({ side, value, max, label }: { side: Side; value: number; max: number; label: string }) {
+/** Rides on one segment, split by number; the filled end is on the line's side, so bars line up. */
+function LoadBar({ side, parts, g, label }: { side: Side; parts: number[]; g: GraphCtx; label: string }) {
+  const value = parts.reduce((a, b) => a + b, 0)
   return (
     <div className={`flex w-full items-center gap-1 text-xs ${side === 'right' ? 'flex-row-reverse' : ''}`} aria-label={`${label}: ${value}`}>
       <span className={`w-5 shrink-0 tabular-nums text-slate-700 dark:text-slate-200 ${side === 'right' ? 'text-right' : ''}`}>{value}</span>
       <div className={`flex h-2.5 min-w-0 flex-1 rounded-full bg-slate-100 dark:bg-slate-700 ${side === 'left' ? 'justify-end' : ''}`}>
-        <div className="h-2.5 rounded-full bg-teal-600 dark:bg-teal-400" style={{ width: max ? `${(value / max) * 100}%` : 0 }} />
+        <div className={`flex h-2.5 overflow-hidden rounded-full ${side === 'left' ? 'flex-row-reverse' : ''}`} style={{ width: g.max ? `${(value / g.max) * 100}%` : 0 }}>
+          {parts.map((n, i) => (n ? <div key={i} className={`h-full ${g.colors[i]}`} style={{ width: `${(n / value) * 100}%` }} /> : null))}
+        </div>
       </div>
     </div>
   )
@@ -200,11 +220,23 @@ function Fork({ join }: { join?: boolean }) {
   )
 }
 
+/** Where the line parts into two branches side by side, each centred in its half (or joins again, `join`). */
+function WideFork({ join }: { join?: boolean }) {
+  const d = join ? ['M25,0 C25,8 50,8 50,16', 'M75,0 C75,8 50,8 50,16'] : ['M50,0 C50,8 25,8 25,16', 'M50,0 C50,8 75,8 75,16']
+  return (
+    <svg className="block h-4 w-full text-teal-600 dark:text-teal-400" viewBox="0 0 100 16" preserveAspectRatio="none" aria-hidden>
+      {d.map((p) => (
+        <path key={p} d={p} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      ))}
+    </svg>
+  )
+}
+
 const arrowCls = 'relative text-[0.55rem] leading-none'
 
 /** One side of a split stretch: its stops (a dot, the name beside it) spaced evenly, one arrow on the line per segment. */
-function BranchColumn({ side, branch, arrow, label, max }: { side: Side; branch: Branch; arrow: string; label: string; max: number }) {
-  const cell = (lane: React.ReactNode, outer?: React.ReactNode) => (
+function BranchColumn({ side, branch, arrow, label, g }: { side: Side; branch: Branch; arrow: string; label: string; g: GraphCtx }) {
+  const cell = (lane: ReactNode, outer?: ReactNode) => (
     <div className={`flex ${side === 'right' ? 'flex-row-reverse' : ''}`}>
       <div className={`flex min-w-0 flex-1 items-center ${side === 'left' ? 'justify-end pr-1' : 'pl-1'}`}>{outer}</div>
       <div className="relative flex w-4 shrink-0 items-center justify-center">
@@ -218,10 +250,7 @@ function BranchColumn({ side, branch, arrow, label, max }: { side: Side; branch:
       {branch.counts.map((n, i) => (
         <div key={i} className="contents">
           <div className="flex min-h-[1.75rem] flex-1 flex-col [&>div]:flex-1">
-            {cell(
-              <span className={`${arrowCls} bg-white text-teal-700 dark:bg-slate-800 dark:text-teal-300`}>{arrow}</span>,
-              <LoadBar side={side} value={n} max={max} label={label} />,
-            )}
+            {cell(<span className={`${arrowCls} bg-white text-teal-700 dark:bg-slate-800 dark:text-teal-300`}>{arrow}</span>, <LoadBar side={side} parts={n} g={g} label={label} />)}
           </div>
           {i < branch.stops.length &&
             cell(
@@ -234,64 +263,262 @@ function BranchColumn({ side, branch, arrow, label, max }: { side: Side; branch:
   )
 }
 
-/** The line down the middle: ▼ rides on one side, ▲ on the other (by traffic side); one-way stretches split into two branches. */
-function LoadGraph({ line, load }: { line: Route; load: LineLoad }) {
+interface GraphCtx {
+  sides: Record<Side, 'down' | 'up'>
+  label: Record<'down' | 'up', string>
+  max: number
+  colors: string[]
+  numbers: string[]
+  edges: Map<string, number>[]
+  /** Per stop (lower case), the numbers that pass it without stopping. */
+  pass: Map<string, number[]>
+  passes: string
+}
+const arrow = { down: '▼', up: '▲' }
+
+/**
+ * One stretch of the line. `cut` leaves out the stop at that end (the fork, drawn elsewhere);
+ * `ends` marks the termini; `above` / `below` carry the line on past the first / last stop.
+ */
+function Stretch({ path, g, cut, ends, above, below }: { path: Route; g: GraphCtx; cut?: 'first' | 'last'; ends: [boolean, boolean]; above?: boolean; below?: boolean }) {
+  const all = lineGraph(path, g.edges)
+  const last = all.length - 1
+  const blocks = all
+    .map((b, i) => (b.kind === 'stop' ? { ...b, end: i === 0 ? ends[0] : i === last ? ends[1] : false } : b))
+    .filter((_, i) => !(cut === 'first' && i === 0) && !(cut === 'last' && i === last))
+  return (
+    <div>
+      {blocks.map((b, i) => {
+        if (b.kind === 'stop') {
+          const passing = g.pass.get(b.stop.toLowerCase())
+          return (
+            <div key={i} className={`relative ${passing ? 'grid grid-cols-[1fr_auto_1fr] items-center' : 'flex justify-center'}`}>
+              {(i > 0 || above) && <span className={`${lineCls} bottom-1/2`} />}
+              {(i < blocks.length - 1 || below) && <span className={`${lineCls} top-1/2`} />}
+              {passing && <span />}
+              <StopLabel stop={b.stop} end={b.end} />
+              {passing && (
+                <span className="flex flex-wrap items-center gap-1 pl-1.5 text-[0.65rem] leading-tight text-slate-400" aria-label={g.passes}>
+                  ↷
+                  {passing.map((n) => (
+                    <span key={n} className="flex items-center gap-0.5">
+                      <span className={`h-1.5 w-1.5 rounded-full ${g.colors[n]}`} />
+                      {g.numbers[n]}
+                    </span>
+                  ))}
+                </span>
+              )}
+            </div>
+          )
+        }
+        if (b.kind === 'gap')
+          return (
+            <div key={i} className="grid" style={{ gridTemplateColumns: COLS }}>
+              {(['left', 'right'] as const).map((side) => (
+                <div key={side} className={`flex items-center py-1.5 ${side === 'right' ? 'col-start-4 row-start-1 pl-1' : 'pr-1'}`}>
+                  <LoadBar side={side} parts={b[g.sides[side]]} g={g} label={g.label[g.sides[side]]} />
+                </div>
+              ))}
+              <div className="relative col-span-2 col-start-2 row-start-1 flex items-center text-slate-400">
+                <span className={lineCls} />
+                <span className={`${arrowCls} w-4 text-center`}>{arrow[g.sides.left]}</span>
+                <span className={`${arrowCls} w-4 text-center`}>{arrow[g.sides.right]}</span>
+              </div>
+            </div>
+          )
+        return (
+          <div key={i}>
+            <Fork />
+            <div className="grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
+              {(['left', 'right'] as const).map((side) => (
+                <BranchColumn key={side} side={side} branch={b[g.sides[side]]} arrow={arrow[g.sides[side]]} label={g.label[g.sides[side]]} g={g} />
+              ))}
+            </div>
+            <Fork join />
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** The numbers that run on a leg, as coloured dots. */
+function LegNumbers({ leg, g }: { leg: Leg; g: GraphCtx }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      {leg.routes.map((n) => (
+        <span key={n} className="inline-flex items-center gap-0.5">
+          <span className={`h-2 w-2 rounded-full ${g.colors[n]}`} />
+          {g.numbers[n]}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+const legEnd = (leg: Leg, top: boolean) => (top ? leg.path.stops[0] : leg.path.stops[leg.path.stops.length - 1])
+
+/** The two legs at one end of the line: side by side when wide, else stacked or swiped as set. */
+function Legs({ legs, top, g, wide }: { legs: Leg[]; top: boolean; g: GraphCtx; wide: boolean }) {
+  const { t } = useTranslation()
+  const view = useSettings((s) => s.branchView)
+  const [shown, setShown] = useState(0)
+  const touch = useRef(0)
+  const stretch = (leg: Leg) =>
+    top ? <Stretch path={leg.path} g={g} cut="last" ends={[true, false]} below /> : <Stretch path={leg.path} g={g} cut="first" ends={[false, true]} above />
+  const fork = top ? legs[0].path.stops[legs[0].path.stops.length - 1] : legs[0].path.stops[0]
+
+  if (wide)
+    return (
+      <div>
+        {!top && <WideFork />}
+        <div className={`grid grid-cols-2 ${top ? 'items-end' : 'items-start'}`}>
+          {legs.map((leg, i) => (
+            <div key={i} className="min-w-0 px-3">
+              {top && <LegHead leg={leg} g={g} />}
+              {stretch(leg)}
+              {!top && <LegHead leg={leg} g={g} />}
+            </div>
+          ))}
+        </div>
+        {top && <WideFork join />}
+      </div>
+    )
+
+  if (view === 'stack') {
+    // The first number's leg carries on from the fork; the other starts again under the fork's name.
+    const again = (
+      <div className="relative my-2 flex justify-center">
+        <span className={`${lineCls} ${top ? 'bottom-1/2' : 'top-1/2'}`} />
+        <span className="relative flex items-center gap-1 rounded-xl border-2 border-dashed border-teal-600 bg-white px-1.5 py-0.5 text-xs leading-tight text-slate-500 dark:border-teal-400 dark:bg-slate-800 dark:text-slate-400">
+          ↳ {fork} · <LegNumbers leg={legs[1]} g={g} />
+        </span>
+      </div>
+    )
+    return top ? (
+      <div>
+        {stretch(legs[1])}
+        {again}
+        {stretch(legs[0])}
+      </div>
+    ) : (
+      <div>
+        {stretch(legs[0])}
+        {again}
+        {stretch(legs[1])}
+      </div>
+    )
+  }
+
+  const other = legs[1 - shown]
+  const switcher = (
+    <div className={`relative flex min-h-[1.75rem] items-center ${shown ? 'justify-start' : 'justify-end'}`}>
+      <span className={lineCls} />
+      <button
+        type="button"
+        className="relative z-[1] flex max-w-[45%] items-center gap-1 rounded-md px-1 py-1 text-left text-xs text-teal-700 active:bg-slate-100 dark:text-teal-300 dark:active:bg-slate-700"
+        aria-label={t('lines.otherBranch', { stop: legEnd(other, top) })}
+        onClick={() => setShown(1 - shown)}
+      >
+        {shown ? '‹' : ''} {top ? (shown ? '↖' : '↗') : shown ? '↙' : '↘'} <LegNumbers leg={other} g={g} /> <span className="break-words">{legEnd(other, top)}</span> {shown ? '' : '›'}
+      </button>
+    </div>
+  )
+  return (
+    <div>
+      {!top && switcher}
+      <div
+        className="overflow-hidden"
+        onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
+        onTouchEnd={(e) => {
+          const dx = e.changedTouches[0].clientX - touch.current
+          if (Math.abs(dx) > 50) setShown(dx < 0 ? 1 : 0)
+        }}
+      >
+        <div className={`flex w-[200%] transition-transform duration-300 ease-out ${top ? 'items-end' : 'items-start'}`} style={{ transform: `translateX(-${shown * 50}%)` }}>
+          {legs.map((leg, i) => (
+            <div key={i} className="w-1/2 min-w-0" aria-hidden={i !== shown}>
+              {stretch(leg)}
+            </div>
+          ))}
+        </div>
+      </div>
+      {top && switcher}
+    </div>
+  )
+}
+
+function LegHead({ leg, g }: { leg: Leg; g: GraphCtx }) {
+  return (
+    <div className="flex justify-center py-1 text-[0.65rem] text-slate-500 dark:text-slate-400">
+      <LegNumbers leg={leg} g={g} />
+    </div>
+  )
+}
+
+function useWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    setWidth(el.clientWidth)
+    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, width] as const
+}
+
+/** The line down the middle: ▼ rides on one side, ▲ on the other (by traffic side); one-way stretches split into two branches, and the numbers' own branches fork off at the ends. */
+function LoadGraph({ line, load }: { line: SavedLine; load: LineLoad }) {
   const { t } = useTranslation()
   const trafficSide = useSettings((s) => s.trafficSide)
-  const blocks = useMemo(() => lineGraph(line, load.edges), [line, load.edges])
-  const s = line.stops
-  const down = t('lines.towards', { stop: s[s.length - 1] })
-  const up = t('lines.towards', { stop: s[0] })
-  const sides: Record<Side, 'down' | 'up'> = trafficSide === 'right' ? { left: 'down', right: 'up' } : { left: 'up', right: 'down' }
-  const arrow = { down: '▼', up: '▲' }
-  const label = { down, up }
+  const [ref, width] = useWidth<HTMLDivElement>()
+  const routes = useMemo(() => lineRoutes(line), [line])
+  const layout = useMemo(() => lineLayout(routes) ?? { trunk: served(routes[0]), top: [], bottom: [] }, [routes])
+  const s = layout.trunk.stops
+  const ends = (legs: Leg[], top: boolean, fallback: string) => (legs.length ? legs.map((l) => legEnd(l, top)).join(' / ') : fallback)
+  const g: GraphCtx = {
+    sides: trafficSide === 'right' ? { left: 'down', right: 'up' } : { left: 'up', right: 'down' },
+    label: {
+      down: t('lines.towards', { stop: ends(layout.bottom, false, s[s.length - 1]) }),
+      up: t('lines.towards', { stop: ends(layout.top, true, s[0]) }),
+    },
+    max: load.max,
+    colors: routes.map(routeColor),
+    numbers: routes.map((r) => r.line),
+    edges: load.byRoute,
+    pass: new Map(),
+    passes: t('lines.passes'),
+  }
+  routes.forEach((r, n) => served(r).pass.forEach((stop) => g.pass.set(stop, [...(g.pass.get(stop) ?? []), n])))
+  // Two legs side by side need room for a bar on each side of both.
+  const wide = width >= 520
   return (
-    <div className="space-y-3">
+    <div ref={ref} className="space-y-3">
+      {routes.length > 1 && (
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+          {routes.map((r, i) => (
+            <span key={i} className="flex items-center gap-1">
+              <span className={`h-2.5 w-2.5 rounded-full ${g.colors[i]}`} />
+              {r.line}
+            </span>
+          ))}
+        </div>
+      )}
       <div className="grid gap-x-2 text-xs text-slate-500 dark:text-slate-400" style={{ gridTemplateColumns: '1fr 1fr' }}>
         <div className="break-words">
-          {arrow[sides.left]} {label[sides.left]}
+          {arrow[g.sides.left]} {g.label[g.sides.left]}
         </div>
         <div className="break-words text-right">
-          {arrow[sides.right]} {label[sides.right]}
+          {arrow[g.sides.right]} {g.label[g.sides.right]}
         </div>
       </div>
       <div>
-        {blocks.map((b, i) => {
-          if (b.kind === 'stop')
-            return (
-              <div key={i} className="relative flex justify-center">
-                {i > 0 && <span className={`${lineCls} bottom-1/2`} />}
-                {i < blocks.length - 1 && <span className={`${lineCls} top-1/2`} />}
-                <StopLabel stop={b.stop} end={b.end} />
-              </div>
-            )
-          if (b.kind === 'gap')
-            return (
-              <div key={i} className="grid" style={{ gridTemplateColumns: COLS }}>
-                {(['left', 'right'] as const).map((side) => (
-                  <div key={side} className={`flex items-center py-1.5 ${side === 'right' ? 'col-start-4 row-start-1 pl-1' : 'pr-1'}`}>
-                    <LoadBar side={side} value={b[sides[side]]} max={load.max} label={label[sides[side]]} />
-                  </div>
-                ))}
-                <div className="relative col-span-2 col-start-2 row-start-1 flex items-center text-slate-400">
-                  <span className={lineCls} />
-                  <span className={`${arrowCls} w-4 text-center`}>{arrow[sides.left]}</span>
-                  <span className={`${arrowCls} w-4 text-center`}>{arrow[sides.right]}</span>
-                </div>
-              </div>
-            )
-          return (
-            <div key={i}>
-              <Fork />
-              <div className="grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
-                {(['left', 'right'] as const).map((side) => (
-                  <BranchColumn key={side} side={side} branch={b[sides[side]]} arrow={arrow[sides[side]]} label={label[sides[side]]} max={load.max} />
-                ))}
-              </div>
-              <Fork join />
-            </div>
-          )
-        })}
+        {layout.top.length > 0 && <Legs legs={layout.top} top g={g} wide={wide} />}
+        <Stretch path={layout.trunk} g={g} ends={[!layout.top.length, !layout.bottom.length]} above={layout.top.length > 0 && !wide} below={layout.bottom.length > 0 && !wide} />
+        {layout.bottom.length > 0 && <Legs legs={layout.bottom} top={false} g={g} wide={wide} />}
       </div>
       <div className="flex justify-between border-t border-slate-200 pt-2 text-sm dark:border-slate-700">
         <span className="text-slate-500 dark:text-slate-400">{t('lines.busiest')}</span>
@@ -303,8 +530,34 @@ function LoadGraph({ line, load }: { line: Route; load: LineLoad }) {
 
 let stopKey = 0
 type Item = { k: number; v: string; dir: StopDir }
-const iconCls = 'shrink-0 rounded-md px-2 py-2 text-slate-500 active:bg-slate-100 disabled:opacity-30 dark:text-slate-400 dark:active:bg-slate-700'
+/** One number in the editor: its stops as keys into the shared items, so linked stops are edited once. */
+type EdRoute = { line: string; keys: number[]; skip: number[]; color?: number }
+const iconCls = 'shrink-0 rounded-md px-1.5 py-2 text-slate-500 active:bg-slate-100 disabled:opacity-30 dark:text-slate-400 dark:active:bg-slate-700'
 const swapDir = (d: StopDir): StopDir => (d === 'down' ? 'up' : d === 'up' ? 'down' : d)
+
+/** Stops with the same name become one shared item. */
+function editorState(initial: LineDraft) {
+  const items: Item[] = []
+  const byName = new Map<string, Item>()
+  const keyOf = (name: string, dir: StopDir) => {
+    const n = clean(name).toLowerCase()
+    const known = n ? byName.get(n) : undefined
+    if (known) {
+      if (dir !== 'both') known.dir = dir
+      return known.k
+    }
+    const it = { k: stopKey++, v: name, dir }
+    items.push(it)
+    if (n) byName.set(n, it)
+    return it.k
+  }
+  const routes = lineRoutes(initial).map((r): EdRoute => {
+    const stops = r.stops.length >= 2 ? r.stops : [...r.stops, '', ''].slice(0, 2)
+    const keys = stops.map((v, i) => keyOf(v, i > 0 && i < stops.length - 1 ? (r.dirs?.[i] ?? 'both') : 'both'))
+    return { line: r.line, keys, skip: (r.skip ?? []).flatMap((i) => (keys[i] === undefined ? [] : [keys[i]])), color: r.color }
+  })
+  return { items, routes }
+}
 
 /** ▼ ▲ toggles for a middle stop; one of them always stays on. */
 function DirToggle({ dir, onChange }: { dir: StopDir; onChange: (d: StopDir) => void }) {
@@ -349,9 +602,10 @@ function LineEditor({
 }) {
   const { t } = useTranslation()
   const [d, setD] = useState<LineDraft>(initial)
-  const [stops, setStops] = useState<Item[]>(() =>
-    (initial.stops.length >= 2 ? initial.stops : [...initial.stops, '', ''].slice(0, 2)).map((v, i) => ({ k: stopKey++, v, dir: initial.dirs?.[i] ?? 'both' })),
-  )
+  const [start] = useState(() => editorState(initial))
+  const [items, setItems] = useState<Item[]>(start.items)
+  const [routes, setRoutes] = useState<EdRoute[]>(start.routes)
+  const [sel, setSel] = useState(0)
   const [tried, setTried] = useState(false)
   const listRef = useRef<HTMLOListElement>(null)
   const set = <K extends keyof LineDraft>(k: K, v: LineDraft[K]) => setD((s) => ({ ...s, [k]: v }))
@@ -366,46 +620,103 @@ function LineEditor({
   )
   const places = useMemo(() => placeOptions(trips, d.mode, d.mode === 'city' ? d.city : ''), [trips, d.mode, d.city])
 
-  const kept = stops.filter((s) => clean(s.v))
-  // Termini are the first and last filled rows: blank rows around them are dropped on save.
-  const filled = stops.flatMap((s, i) => (clean(s.v) ? [i] : []))
-  const ends = [filled[0] ?? stops.length, filled[filled.length - 1] ?? -1]
-  const route: Route = { stops: kept.map((s) => clean(s.v)), dirs: kept.map((s) => s.dir) }
-  const duplicate = ds.lines.some(
-    (l) =>
-      !l.deleted &&
-      l.id !== d.id &&
-      sameLine(l, {
-        ...d,
-        city: d.mode === 'city' ? clean(d.city) : '',
-        company: d.mode === 'long' ? clean(d.company) : '',
-        lineType: d.mode === 'long' ? clean(d.lineType ?? '') : '',
-        line: clean(d.line),
-      }),
-  )
-  const routeErr = routeError(route)
-  const error = duplicate ? t('lines.duplicate') : routeErr ? t(`lines.${routeErr}`) : ''
-  const canSave = !!d.line.trim() && !error
+  const itemOf = new Map(items.map((x) => [x.k, x]))
+  const name = (k: number) => clean(itemOf.get(k)?.v ?? '')
+  const cur = routes[sel]
+  // Blank rows are dropped on save, so the termini are the first and last filled rows.
+  const toRoute = (r: EdRoute): LineRoute => {
+    const keys = r.keys.filter(name)
+    return {
+      line: clean(r.line),
+      stops: keys.map(name),
+      dirs: keys.map((k) => itemOf.get(k)!.dir),
+      skip: keys.flatMap((k, i) => (r.skip.includes(k) ? [i] : [])),
+      color: r.color,
+    }
+  }
+  const lr = routes.map(toRoute)
+  const id = {
+    ...d,
+    city: d.mode === 'city' ? clean(d.city) : '',
+    company: d.mode === 'long' ? clean(d.company) : '',
+    lineType: d.mode === 'long' ? clean(d.lineType ?? '') : '',
+  }
+  const numbers = lr.map((r) => r.line)
+  const duplicate = numbers.some((n) => n && ds.lines.some((l) => !l.deleted && l.id !== d.id && lineHas(l, { ...id, line: n })))
+  const duplicateNumber = numbers.some((n, i) => n && numbers.findIndex((m) => sameText(m, n)) !== i)
+  const needNumber = numbers.some((n) => !n)
+  const routeErr = lr.map((r) => routeError(r) ?? (routeStops(r).length < 2 ? 'needStops' : null)).find(Boolean)
+  const shape = !routeErr && lr.length > 1 && !lineLayout(lr)
+  const error = duplicate
+    ? t('lines.duplicate')
+    : duplicateNumber
+      ? t('lines.duplicateNumber')
+      : routeErr
+        ? t(`lines.${routeErr}`)
+        : shape
+          ? t('lines.shape')
+          : needNumber
+            ? t('lines.needNumber')
+            : ''
+  const showError = tried || duplicate || duplicateNumber || routeErr === 'repeatedStop' || shape
 
-  const update = (i: number, patch: Partial<Item>) => setStops((s) => s.map((x, j) => (j === i ? { ...x, ...patch } : x)))
-  const move = (i: number, by: number) =>
-    setStops((s) => {
-      const next = [...s]
-      ;[next[i], next[i + by]] = [next[i + by], next[i]]
-      return next
-    })
+  const filled = cur.keys.flatMap((k, i) => (name(k) ? [i] : []))
+  const ends = [filled[0] ?? cur.keys.length, filled[filled.length - 1] ?? -1]
+  const setCur = (f: (r: EdRoute) => EdRoute) => setRoutes((rs) => rs.map((r, i) => (i === sel ? f(r) : r)))
+  const update = (k: number, patch: Partial<Item>) => setItems((s) => s.map((x) => (x.k === k ? { ...x, ...patch } : x)))
+  // Moving a linked stop moves it on every number where the two stops are neighbours in the same order.
+  const move = (i: number, by: number) => {
+    const [a, b] = [cur.keys[i], cur.keys[i + by]]
+    setRoutes((rs) =>
+      rs.map((r) => {
+        const j = r.keys.indexOf(a)
+        if (j < 0 || r.keys[j + by] !== b) return r
+        const keys = [...r.keys]
+        ;[keys[j], keys[j + by]] = [b, a]
+        return { ...r, keys }
+      }),
+    )
+  }
+  const keep = (r: EdRoute, keys: number[]) => ({ ...r, keys, skip: r.skip.filter((k) => keys.includes(k)) })
 
   // Focusing inside the tap itself is what lets Android's WebView open the keyboard.
-  const addStop = () => {
+  const addStop = (top: boolean) => {
     const k = stopKey++
-    flushSync(() => setStops((x) => [...x, { k, v: '', dir: 'both' }]))
+    flushSync(() => {
+      setItems((x) => [...x, { k, v: '', dir: 'both' }])
+      setCur((r) => ({ ...r, keys: top ? [k, ...r.keys] : [...r.keys, k] }))
+    })
     listRef.current?.querySelector<HTMLInputElement>(`li[data-k="${k}"] input`)?.focus()
+  }
+  // A branch keeps this number's stops up to the chosen one; the rest is no longer this number's, and new stops are its own.
+  const branchAt = (top: boolean, i: number) => setCur((r) => keep(r, top ? r.keys.slice(i) : r.keys.slice(0, i + 1)))
+  const branchOptions = (top: boolean) =>
+    routes.length < 2
+      ? []
+      : cur.keys.flatMap((k, i) => {
+          if (!name(k) || (top ? i <= ends[0] : i >= ends[1])) return []
+          const trial = toRoute(keep(cur, top ? cur.keys.slice(i) : cur.keys.slice(0, i + 1)))
+          trial.stops = top ? ['\u0000', ...trial.stops] : [...trial.stops, '\u0000']
+          return lineLayout(lr.map((r, j) => (j === sel ? trial : r))) ? [{ i, stop: name(k) }] : []
+        })
+  const addNumber = () => {
+    setRoutes((rs) => [...rs, { line: '', keys: [...cur.keys], skip: [...cur.skip] }])
+    setSel(routes.length)
+  }
+  const removeNumber = () => {
+    setRoutes((rs) => rs.filter((_, i) => i !== sel))
+    setSel(0)
+  }
+  const reverse = () => {
+    setRoutes((rs) => rs.map((r) => ({ ...r, keys: [...r.keys].reverse() })))
+    setItems((s) => s.map((x) => ({ ...x, dir: swapDir(x.dir) })))
   }
 
   const save = async () => {
     setTried(true)
-    if (!canSave) return
-    const rec = await saveLine({ ...d, ...route })
+    if (error) return
+    const [first, ...more] = lr
+    const rec = await saveLine({ ...d, ...first, more })
     onSaved(rec.id)
   }
   const remove = async () => {
@@ -413,6 +724,44 @@ function LineEditor({
       await deleteLine(d.id)
       onDeleted()
     }
+  }
+
+  const numberField = (
+    <Autocomplete
+      value={cur.line}
+      onChange={(v) => setCur((r) => ({ ...r, line: v }))}
+      options={lineNames}
+      autoCapitalize={d.mode === 'city' ? 'characters' : 'sentences'}
+    />
+  )
+  const ends2 = (top: boolean) => {
+    const opts = branchOptions(top)
+    const label = t(top ? 'lines.branchTop' : 'lines.branchBottom')
+    return (
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={btnGhostCls} onClick={() => addStop(top)}>
+          + {t(top ? 'lines.addStopTop' : 'lines.addStop')}
+        </button>
+        {routes.length > 1 && (
+          <select
+            className={`${btnGhostCls} max-w-full appearance-none`}
+            value=""
+            disabled={!opts.length}
+            aria-label={label}
+            onChange={(e) => e.target.value && branchAt(top, Number(e.target.value))}
+          >
+            <option value="" disabled hidden>
+              {top ? '↱' : '↳'} {label} ▾
+            </option>
+            {opts.map((o) => (
+              <option key={o.i} value={o.i}>
+                {t(top ? 'lines.branchBefore' : 'lines.branchFrom', { stop: o.stop })}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+    )
   }
 
   return (
@@ -432,14 +781,9 @@ function LineEditor({
         options={(d.mode === 'city' ? CITY_TYPES : LONG_TYPES).map((s) => ({ value: s as string, label: subtypeLabel(d.mode, s, true) }))}
       />
       {d.mode === 'city' ? (
-        <div className="grid grid-cols-2 gap-3">
-          <Field label={t('field.city')}>
-            <Autocomplete value={d.city} onChange={(v) => set('city', v)} options={cities} />
-          </Field>
-          <Field label={t('field.line')}>
-            <Autocomplete value={d.line} onChange={(v) => set('line', v)} options={lineNames} autoCapitalize="characters" />
-          </Field>
-        </div>
+        <Field label={t('field.city')}>
+          <Autocomplete value={d.city} onChange={(v) => set('city', v)} options={cities} />
+        </Field>
       ) : (
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('field.company')}>
@@ -448,54 +792,116 @@ function LineEditor({
           <Field label={t('field.lineType')}>
             <Autocomplete value={d.lineType ?? ''} onChange={(v) => set('lineType', v)} options={lineTypes} autoCapitalize="sentences" />
           </Field>
-          <Field label={t('field.lineName')}>
-            <Autocomplete value={d.line} onChange={(v) => set('line', v)} options={lineNames} autoCapitalize="sentences" />
-          </Field>
         </div>
       )}
 
-      <Section title={t('lines.stops')}>
-        <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.dirHint')}</p>
-        <ol ref={listRef} className="space-y-2">
-          {stops.map((s, i) => (
-            <li key={s.k} data-k={s.k} className="flex items-center gap-1">
-              <span className="w-5 shrink-0 text-right text-xs tabular-nums text-slate-400">{i + 1}.</span>
-              {i <= ends[0] || i >= ends[1] ? <span className="w-7 shrink-0" /> : <DirToggle dir={s.dir} onChange={(dir) => update(i, { dir })} />}
-              <div className="min-w-0 flex-1" aria-label={t('lines.stopN', { n: i + 1 })}>
-                <Autocomplete value={s.v} onChange={(v) => update(i, { v })} options={places} />
-              </div>
-              <button type="button" className={iconCls} disabled={i === 0} onClick={() => move(i, -1)} aria-label={t('lines.moveUp')}>
-                ↑
-              </button>
-              <button type="button" className={iconCls} disabled={i === stops.length - 1} onClick={() => move(i, 1)} aria-label={t('lines.moveDown')}>
-                ↓
-              </button>
-              <button
-                type="button"
-                className={iconCls}
-                disabled={stops.length <= 2}
-                onClick={() => setStops((x) => x.filter((_, j) => j !== i))}
-                aria-label={t('common.remove')}
-              >
-                ✕
-              </button>
-            </li>
+      <div className="space-y-3">
+        <div className="flex flex-wrap gap-2" role="tablist">
+          {routes.map((r, i) => (
+            <button
+              key={i}
+              type="button"
+              role="tab"
+              aria-selected={i === sel}
+              onClick={() => setSel(i)}
+              className={`flex items-center gap-1.5 rounded-full border-2 px-3 py-1 text-sm ${
+                i === sel ? 'border-teal-600 font-semibold dark:border-teal-400' : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
+              }`}
+            >
+              <span className={`h-2.5 w-2.5 rounded-full ${routeColor(r, i)}`} />
+              {clean(r.line) || '?'}
+            </button>
           ))}
-        </ol>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={btnGhostCls} onClick={addStop}>
-            + {t('lines.addStop')}
-          </button>
-          <button type="button" className={btnGhostCls} onClick={() => setStops((x) => [...x].reverse().map((s) => ({ ...s, dir: swapDir(s.dir) })))}>
-            ⇅ {t('lines.reverse')}
+          <button type="button" onClick={addNumber} className="rounded-full border-2 border-dashed border-slate-300 px-3 py-1 text-sm text-slate-600 dark:border-slate-600 dark:text-slate-300">
+            + {t('lines.addNumber')}
           </button>
         </div>
+        <Field label={t(d.mode === 'city' ? 'field.line' : 'field.lineName')}>{numberField}</Field>
+        {routes.length > 1 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-slate-500 dark:text-slate-400">{t('lines.color')}</span>
+            {PALETTE.map((c, ci) => (
+              <button
+                key={c}
+                type="button"
+                aria-label={`${t('lines.color')} ${ci + 1}`}
+                aria-pressed={(cur.color ?? sel) % PALETTE.length === ci}
+                onClick={() => setCur((r) => ({ ...r, color: ci }))}
+                className={`h-6 w-6 rounded-full ${c} ${(cur.color ?? sel) % PALETTE.length === ci ? 'ring-2 ring-slate-500 ring-offset-2 dark:ring-offset-slate-900' : ''}`}
+              />
+            ))}
+            <button type="button" className={`${btnGhostCls} ml-auto`} onClick={removeNumber}>
+              {t('lines.removeNumber')}
+            </button>
+          </div>
+        )}
+      </div>
+
+      <Section title={t('lines.stops')}>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.dirHint')}</p>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.numbersHint')}</p>
+        {ends2(true)}
+        <ol ref={listRef} className="space-y-2">
+          {cur.keys.map((k, i) => {
+            const it = itemOf.get(k)!
+            const skipped = cur.skip.includes(k)
+            const linked = routes.flatMap((r, j) => (j !== sel && r.keys.includes(k) ? [j] : []))
+            return (
+              <li key={k} data-k={k} className="flex items-center gap-1">
+                <span className="flex w-5 shrink-0 flex-col items-end gap-0.5" title={linked.length ? t('lines.shared') : undefined}>
+                  <span className="text-xs tabular-nums text-slate-400">{i + 1}.</span>
+                  {linked.length > 0 && (
+                    <span className="flex flex-wrap justify-end gap-0.5" aria-label={t('lines.shared')}>
+                      {linked.map((j) => (
+                        <span key={j} className={`h-1.5 w-1.5 rounded-full ${routeColor(routes[j], j)}`} />
+                      ))}
+                    </span>
+                  )}
+                </span>
+                {i <= ends[0] || i >= ends[1] ? <span className="w-7 shrink-0" /> : <DirToggle dir={it.dir} onChange={(dir) => update(k, { dir })} />}
+                <div className={`min-w-0 flex-1 ${skipped ? 'opacity-50' : ''}`} aria-label={t('lines.stopN', { n: i + 1 })}>
+                  <Autocomplete value={it.v} onChange={(v) => update(k, { v })} options={places} />
+                </div>
+                <button
+                  type="button"
+                  aria-pressed={skipped}
+                  aria-label={t('lines.skip')}
+                  onClick={() => setCur((r) => ({ ...r, skip: skipped ? r.skip.filter((x) => x !== k) : [...r.skip, k] }))}
+                  className={`shrink-0 rounded-md px-1.5 py-2 text-sm leading-none ${
+                    skipped ? 'bg-slate-500 text-white dark:bg-slate-400 dark:text-slate-900' : 'text-slate-400 active:bg-slate-100 dark:active:bg-slate-700'
+                  }`}
+                >
+                  ∅
+                </button>
+                <button type="button" className={iconCls} disabled={i === 0} onClick={() => move(i, -1)} aria-label={t('lines.moveUp')}>
+                  ↑
+                </button>
+                <button type="button" className={iconCls} disabled={i === cur.keys.length - 1} onClick={() => move(i, 1)} aria-label={t('lines.moveDown')}>
+                  ↓
+                </button>
+                <button
+                  type="button"
+                  className={iconCls}
+                  disabled={cur.keys.length <= 2}
+                  onClick={() => setCur((r) => keep(r, r.keys.filter((x) => x !== k)))}
+                  aria-label={t('common.remove')}
+                >
+                  ✕
+                </button>
+              </li>
+            )
+          })}
+        </ol>
+        {ends2(false)}
+        <button type="button" className={btnGhostCls} onClick={reverse}>
+          ⇅ {t('lines.reverse')}
+        </button>
       </Section>
 
-      {(tried || duplicate || routeErr === 'repeatedStop') && error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {showError && error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={btnCls} disabled={!d.line.trim()} onClick={save}>
+        <button type="button" className={btnCls} disabled={!numbers[0]} onClick={save}>
           {t('common.save')}
         </button>
         <button type="button" className={btnGhostCls} onClick={onCancel}>

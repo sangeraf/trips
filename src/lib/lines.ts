@@ -1,4 +1,4 @@
-import type { CityType, LongType, Mode, SavedLine, StopDir, Trip } from '../db/types'
+import type { CityType, LongType, LineRoute, Mode, SavedLine, StopDir, Trip } from '../db/types'
 import type { Option } from './suggest'
 
 /** Lines and stops match ignoring case only; accents, spaces and punctuation count. */
@@ -37,15 +37,27 @@ export function sameLine(a: LineIdentity, b: LineIdentity): boolean {
   )
 }
 
-export function findLine(lines: SavedLine[], id: LineIdentity | null): SavedLine | undefined {
-  return id ? lines.find((l) => !l.deleted && sameLine(l, id)) : undefined
+export type LineRoutes = Pick<SavedLine, 'line' | 'stops' | 'dirs' | 'skip' | 'color' | 'more'>
+
+/** The line's numbers, the record's own one first. */
+export const lineRoutes = (l: LineRoutes): LineRoute[] => [{ line: l.line, stops: l.stops, dirs: l.dirs, skip: l.skip, color: l.color }, ...(l.more ?? [])]
+
+export const routeIndex = (l: LineRoutes, number: string) => lineRoutes(l).findIndex((r) => sameText(r.line, number))
+
+/** Whether a trip's line is one of the saved line's numbers. */
+export function lineHas(l: SavedLine, id: LineIdentity): boolean {
+  return lineRoutes(l).some((r) => sameLine({ ...l, line: r.line }, id))
 }
 
-export function lineTrips(line: LineIdentity, trips: Trip[]): Trip[] {
+export function findLine(lines: SavedLine[], id: LineIdentity | null): SavedLine | undefined {
+  return id ? lines.find((l) => !l.deleted && lineHas(l, id)) : undefined
+}
+
+export function lineTrips(line: SavedLine, trips: Trip[]): Trip[] {
   return trips.filter((t) => {
     if (t.deleted) return false
     const id = tripLineIdentity(t)
-    return !!id && sameLine(line, id)
+    return !!id && lineHas(line, id)
   })
 }
 
@@ -65,6 +77,23 @@ export function lineWalk(r: Route): string[] {
   const down = s.filter((_, i) => stopDir(r, i) !== 'up')
   const up = s.filter((_, i) => i > 0 && i < s.length - 1 && stopDir(r, i) !== 'down')
   return [...down, ...up.reverse()]
+}
+
+/** The stretch a number runs: its first to last stop it stops at. Skipped stops in between are passed. */
+export function served(r: LineRoute): Route & { pass: Set<string> } {
+  const skip = new Set(r.skip ?? [])
+  const a = r.stops.findIndex((_, i) => !skip.has(i))
+  if (a < 0) return { stops: [], pass: new Set() }
+  let b = r.stops.length - 1
+  while (skip.has(b)) b--
+  const pass = new Set(r.stops.flatMap((s, i) => (i > a && i < b && skip.has(i) ? [low(s)] : [])))
+  return { stops: r.stops.slice(a, b + 1), dirs: r.dirs?.slice(a, b + 1), pass }
+}
+
+/** The stops a number stops at, in order. */
+export function routeStops(r: LineRoute): string[] {
+  const s = served(r)
+  return s.stops.filter((x) => !s.pass.has(low(x)))
 }
 
 /** Walk indexes of the segments a ride uses: forward along the route, to the nearest matching stop. */
@@ -93,44 +122,54 @@ export const edgeKey = (from: string, to: string) => `${low(from)}\u0000${low(to
 export interface LineLoad {
   /** Rides per directed segment, keyed by `edgeKey`. */
   edges: Map<string, number>
+  /** The same per number, in `lineRoutes` order. */
+  byRoute: Map<string, number>[]
   max: number
-  /** Rides whose start or end is not on the line. */
+  /** Rides whose start or end is not a stop of their number. */
   unmatched: Trip[]
 }
 
-/** A ride from A to D counts on every segment it travels along the route: A–B, B–C and C–D. */
-export function lineLoad(r: Route, trips: Trip[]): LineLoad {
-  const walk = lineWalk(r)
+/** A ride from A to D counts on every segment its number travels: A–B, B–C and C–D, also past stops it skips. */
+export function lineLoad(l: LineRoutes, trips: Trip[]): LineLoad {
+  const routes = lineRoutes(l)
+  const runs = routes.map(served)
+  const walks = runs.map(lineWalk)
+  const byRoute = routes.map(() => new Map<string, number>())
   const edges = new Map<string, number>()
   const unmatched: Trip[] = []
   for (const t of trips) {
     if (t.mode === 'car') continue
-    const path = ridePath(walk, t.from, t.to)
+    const n = Math.max(0, routeIndex(l, tripLineIdentity(t)?.line ?? ''))
+    const walk = walks[n]
+    const passed = runs[n].pass.has(low(t.from)) || runs[n].pass.has(low(t.to))
+    const path = passed ? null : ridePath(walk, t.from, t.to)
     if (!path) unmatched.push(t)
     else
       for (const i of path) {
         const key = edgeKey(walk[i], walk[(i + 1) % walk.length])
+        byRoute[n].set(key, (byRoute[n].get(key) ?? 0) + 1)
         edges.set(key, (edges.get(key) ?? 0) + 1)
       }
   }
-  return { edges, max: Math.max(0, ...edges.values()), unmatched }
+  return { edges, byRoute, max: Math.max(0, ...edges.values()), unmatched }
 }
 
 /** One side of a stretch with one-way stops: its stops top to bottom and the rides on each segment around them. */
 export interface Branch {
   stops: string[]
-  counts: number[]
+  /** Per segment, the rides of each number. */
+  counts: number[][]
 }
 
 export type GraphBlock =
   | { kind: 'stop'; stop: string; end: boolean }
-  | { kind: 'gap'; down: number; up: number }
+  | { kind: 'gap'; down: number[]; up: number[] }
   | { kind: 'split'; down: Branch; up: Branch }
 
 /** The line top to bottom: two-way stops, the segments between them, and stretches where the directions part. */
-export function lineGraph(r: Route, edges: Map<string, number>): GraphBlock[] {
+export function lineGraph(r: Route, edges: Map<string, number>[]): GraphBlock[] {
   const s = r.stops
-  const c = (a: string, b: string) => edges.get(edgeKey(a, b)) ?? 0
+  const c = (a: string, b: string) => edges.map((m) => m.get(edgeKey(a, b)) ?? 0)
   if (!s.length) return []
   const blocks: GraphBlock[] = [{ kind: 'stop', stop: s[0], end: true }]
   for (let i = 0; i < s.length - 1; ) {
@@ -150,6 +189,88 @@ export function lineGraph(r: Route, edges: Map<string, number>): GraphBlock[] {
     i = j
   }
   return blocks
+}
+
+/** A stretch beyond a fork: from the fork stop outwards, and the numbers that run on it. */
+export interface Leg {
+  path: Route
+  routes: number[]
+}
+
+/** The shared middle and, at each end, either nothing (it is part of the trunk) or two legs; the first number's leg first. */
+export interface LineLayout {
+  trunk: Route
+  top: Leg[]
+  bottom: Leg[]
+}
+
+/**
+ * Lays the numbers out as a straight line, a Y or an X. Every number must run along one unbroken
+ * stretch of the first number, and may leave it at either end with stops of its own. At most one
+ * fork per end; null when the numbers don't fit that.
+ */
+export function lineLayout(routes: LineRoute[]): LineLayout | null {
+  const T = routes[0].stops
+  const at = new Map(T.map((s, i) => [low(s), i]))
+  type Own = { fork: number; own: string[] }
+  const tops: Own[] = []
+  const bottoms: Own[] = []
+  for (const r of routes.slice(1)) {
+    const p = r.stops.map((s) => at.get(low(s)) ?? -1)
+    const first = p.findIndex((x) => x >= 0)
+    if (first < 0) return null
+    let last = first
+    while (last + 1 < p.length && p[last + 1] === p[last] + 1) last++
+    if (p.slice(last + 1).some((x) => x >= 0)) return null
+    if (first > 0) tops.push({ fork: p[first], own: r.stops.slice(0, first) })
+    if (last < p.length - 1) bottoms.push({ fork: p[last], own: r.stops.slice(last + 1) })
+  }
+  const same = (a: string[], b: string[]) => a.every((x, i) => low(x) === low(b[i]))
+  // Stops of their own that leave at the same place must be one stretch, the shorter one part of the longer.
+  const merge = (xs: Own[], top: boolean) =>
+    xs.reduce<string[] | null>((acc, { own }) => {
+      if (!acc) return null
+      const [s, l] = acc.length <= own.length ? [acc, own] : [own, acc]
+      return same(s, top ? l.slice(l.length - s.length) : l) ? l : null
+    }, [])
+  const side = (xs: Own[], end: number, top: boolean) => {
+    const ext = merge(
+      xs.filter((o) => o.fork === end),
+      top,
+    )
+    const rest = xs.filter((o) => o.fork !== end)
+    if (!ext || rest.some((o) => o.fork !== rest[0].fork)) return null
+    const own = rest.length ? merge(rest, top) : []
+    return own ? { ext, fork: rest.length ? rest[0].fork : -1, own } : null
+  }
+  const up = side(tops, 0, true)
+  const down = side(bottoms, T.length - 1, false)
+  if (!up || !down) return null
+  const lo = up.fork < 0 ? 0 : up.fork
+  const hi = down.fork < 0 ? T.length - 1 : down.fork
+  if (lo >= hi && (up.fork >= 0 || down.fork >= 0)) return null
+  const trunk = [...(up.fork < 0 ? up.ext : []), ...T.slice(lo, hi + 1), ...(down.fork < 0 ? down.ext : [])]
+  const topLegs = up.fork < 0 ? [] : [[...up.ext, ...T.slice(0, lo + 1)], [...up.own, T[lo]]]
+  const bottomLegs = down.fork < 0 ? [] : [[T[hi], ...T.slice(hi + 1), ...down.ext], [T[hi], ...down.own]]
+  const all = [...trunk, ...topLegs.flatMap((l) => l.slice(0, -1)), ...bottomLegs.flatMap((l) => l.slice(1))].map(low)
+  if (new Set(all).size !== all.length) return null
+
+  const dirs = new Map<string, StopDir>()
+  for (const r of routes)
+    r.stops.forEach((s, i) => {
+      const d = r.dirs?.[i]
+      if (i > 0 && i < r.stops.length - 1 && d && d !== 'both') dirs.set(low(s), d)
+    })
+  const path = (stops: string[]): Route => ({ stops, dirs: stops.map((s) => dirs.get(low(s)) ?? 'both') })
+  const leg = (stops: string[], own: string[]): Leg => {
+    const set = new Set(own.map(low))
+    return { path: path(stops), routes: routes.flatMap((r, i) => (r.stops.some((s) => set.has(low(s))) ? [i] : [])) }
+  }
+  return {
+    trunk: path(trunk),
+    top: topLegs.map((l) => leg(l, l.slice(0, -1))),
+    bottom: bottomLegs.map((l) => leg(l, l.slice(1))),
+  }
 }
 
 export type RouteError = 'needStops' | 'repeatedStop'

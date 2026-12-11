@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SavedLine, Trip } from '../db/types'
-import { edgeKey, findLine, lineGraph, lineLoad, lineTrips, routeError, tripLineIdentity, withLineStops, type Route } from './lines'
+import { edgeKey, findLine, lineGraph, lineLayout, lineLoad, lineTrips, routeError, routeStops, tripLineIdentity, withLineStops, type Route } from './lines'
 
 const line: SavedLine = {
   id: 'l1',
@@ -44,16 +44,16 @@ describe('saved lines', () => {
       ride('Oktogon', 'Oktogon'),
       ride('Széll Kalman ter', 'Oktogon'),
     ])
-    expect(lineGraph(line, load.edges).filter((b) => b.kind === 'gap')).toEqual([
-      { kind: 'gap', down: 1, up: 1 },
-      { kind: 'gap', down: 2, up: 1 },
-      { kind: 'gap', down: 1, up: 0 },
+    expect(lineGraph(line, load.byRoute).filter((b) => b.kind === 'gap')).toEqual([
+      { kind: 'gap', down: [1], up: [1] },
+      { kind: 'gap', down: [2], up: [1] },
+      { kind: 'gap', down: [1], up: [0] },
     ])
     expect(load.max).toBe(2)
     expect(load.unmatched).toHaveLength(3)
   })
 
-  const rides = (r: Route, pairs: [string, string][]) => lineLoad(r, pairs.map(([a, b]) => ride(a, b)))
+  const rides = (r: Route, pairs: [string, string][]) => lineLoad({ ...line, ...r }, pairs.map(([a, b]) => ride(a, b)))
   const counts = (r: Route, pairs: [string, string][]) => Object.fromEntries(rides(r, pairs).edges)
 
   it('serves one-way stops in their direction only and splits the graph there', () => {
@@ -65,11 +65,11 @@ describe('saved lines', () => {
       [edgeKey('X', 'B')]: 1,
       [edgeKey('B', 'A')]: 1,
     })
-    expect(lineGraph(r, rides(r, [['B', 'D'], ['D', 'A']]).edges)).toEqual([
+    expect(lineGraph(r, rides(r, [['B', 'D'], ['D', 'A']]).byRoute)).toEqual([
       { kind: 'stop', stop: 'A', end: true },
-      { kind: 'gap', down: 0, up: 1 },
+      { kind: 'gap', down: [0], up: [1] },
       { kind: 'stop', stop: 'B', end: false },
-      { kind: 'split', down: { stops: ['C'], counts: [1, 1] }, up: { stops: ['X'], counts: [1, 1] } },
+      { kind: 'split', down: { stops: ['C'], counts: [[1], [1]] }, up: { stops: ['X'], counts: [[1], [1]] } },
       { kind: 'stop', stop: 'D', end: true },
     ])
   })
@@ -97,6 +97,54 @@ describe('saved lines', () => {
     expect(routeError(r)).toBeNull()
     expect(routeError({ stops: ['A', 'B', 'a'] })).toBe('repeatedStop')
     expect(routeError({ stops: ['A'] })).toBe('needStops')
+  })
+
+  const multi = (more: SavedLine['more'], extra: Partial<SavedLine> = {}): SavedLine => ({ ...line, stops: ['A', 'B', 'C', 'D', 'E'], more, ...extra })
+
+  it('matches every number of a line and counts each on its own route', () => {
+    const l = multi([{ line: '4-6', stops: ['A', 'B', 'C', 'D', 'E'], skip: [0, 4] }, { line: '4E', stops: ['A', 'B', 'C', 'D', 'E'], skip: [2] }])
+    expect(findLine([l], tripLineIdentity({ mode: 'city', transitType: 'tram', city: 'Budapest', line: '4e' }))?.id).toBe('l1')
+    const load = lineLoad(l, [ride('A', 'E'), ride('B', 'D', { line: '4-6' }), ride('A', 'E', { line: '4-6' }), ride('A', 'D', { line: '4E' }), ride('C', 'E', { line: '4E' })])
+    expect(Object.fromEntries(load.byRoute[1])).toEqual({ [edgeKey('B', 'C')]: 1, [edgeKey('C', 'D')]: 1 })
+    expect(Object.fromEntries(load.byRoute[2])).toEqual({ [edgeKey('A', 'B')]: 1, [edgeKey('B', 'C')]: 1, [edgeKey('C', 'D')]: 1 })
+    expect(load.edges.get(edgeKey('C', 'D'))).toBe(3)
+    expect(load.unmatched).toHaveLength(2)
+    expect(routeStops(l.more![1])).toEqual(['A', 'B', 'D', 'E'])
+    expect(lineLayout([l, ...l.more!])).toEqual({ trunk: { stops: ['A', 'B', 'C', 'D', 'E'], dirs: ['both', 'both', 'both', 'both', 'both'] }, top: [], bottom: [] })
+  })
+
+  it('lays out a Y and an X, the first number on the first leg', () => {
+    const both = (stops: string[]) => ({ stops, dirs: stops.map(() => 'both') })
+    const y = lineLayout([
+      { line: '4', stops: ['A', 'B', 'C', 'D', 'E'] },
+      { line: '6', stops: ['A', 'B', 'C', 'F'] },
+      { line: '6A', stops: ['B', 'C', 'F', 'G'] },
+    ])
+    expect(y).toEqual({
+      trunk: both(['A', 'B', 'C']),
+      top: [],
+      bottom: [
+        { path: both(['C', 'D', 'E']), routes: [0] },
+        { path: both(['C', 'F', 'G']), routes: [1, 2] },
+      ],
+    })
+    const x = lineLayout([
+      { line: '9', stops: ['A', 'B', 'C', 'D'] },
+      { line: '72', stops: ['X', 'B', 'C', 'Y', 'Z'] },
+    ])
+    expect(x?.trunk.stops).toEqual(['B', 'C'])
+    expect(x?.top.map((l) => l.path.stops)).toEqual([['A', 'B'], ['X', 'B']])
+    expect(x?.bottom.map((l) => l.path.stops)).toEqual([['C', 'D'], ['C', 'Y', 'Z']])
+    expect(lineLayout([{ line: '1', stops: ['A', 'B', 'C'] }, { line: '2', stops: ['A', 'B', 'C', 'D'] }])?.trunk.stops).toEqual(['A', 'B', 'C', 'D'])
+  })
+
+  it('refuses a third leg, two forks at one end, or numbers off the line', () => {
+    const base = { line: '1', stops: ['A', 'B', 'C', 'D'] }
+    expect(lineLayout([base, { line: '2', stops: ['A', 'B', 'X'] }, { line: '3', stops: ['A', 'B', 'Y'] }])).toBeNull()
+    expect(lineLayout([base, { line: '2', stops: ['A', 'X'] }, { line: '3', stops: ['A', 'B', 'C', 'Y'] }])).toBeNull()
+    expect(lineLayout([base, { line: '2', stops: ['X', 'Y'] }])).toBeNull()
+    expect(lineLayout([base, { line: '2', stops: ['A', 'C'] }])).toBeNull()
+    expect(lineLayout([base, { line: '2', stops: ['A', 'B', 'X'] }, { line: '3', stops: ['A', 'B', 'X', 'Y'] }])?.bottom).toHaveLength(2)
   })
 
   it('lists line stops first, then the other places, each by use', () => {

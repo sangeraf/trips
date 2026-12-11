@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core'
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
-import { FLIGHT_CLASS_LABEL, type CustomAirport, type Dataset, type SavedLine, type Flight, type Trip } from '../db/types'
+import { FLIGHT_CLASS_LABEL, type CustomAirport, type Dataset, type SavedLine, type LineRoute, type Flight, type Trip } from '../db/types'
 import { formatDuration } from './duration'
 
 export function exportJson(ds: Dataset): string {
@@ -27,13 +27,18 @@ export function parseBackup(text: string): Dataset {
     Array.isArray(f.companionIds) &&
     typeof f.updatedAt === 'number'
   const validAirport = (a: Partial<CustomAirport>) => typeof a.id === 'string' && typeof a.code === 'string' && typeof a.updatedAt === 'number'
-  const validLine = (l: Partial<SavedLine>) =>
-    typeof l.id === 'string' &&
-    (l.mode === 'city' || l.mode === 'long') &&
+  const validRoute = (l: Partial<LineRoute>) =>
     typeof l.line === 'string' &&
     Array.isArray(l.stops) &&
     l.stops.every((s) => typeof s === 'string') &&
     (l.dirs === undefined || (Array.isArray(l.dirs) && l.dirs.every((d) => d === 'both' || d === 'down' || d === 'up'))) &&
+    (l.skip === undefined || (Array.isArray(l.skip) && l.skip.every((i) => Number.isInteger(i)))) &&
+    (l.color === undefined || Number.isInteger(l.color))
+  const validLine = (l: Partial<SavedLine>) =>
+    typeof l.id === 'string' &&
+    (l.mode === 'city' || l.mode === 'long') &&
+    validRoute(l) &&
+    (l.more === undefined || (Array.isArray(l.more) && l.more.every(validRoute))) &&
     typeof l.updatedAt === 'number'
   return {
     trips: j.trips.filter(valid),

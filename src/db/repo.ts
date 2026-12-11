@@ -1,5 +1,6 @@
 import { calcDelay, calcDuration, formatDuration, parseDuration } from '../lib/duration'
 import { deriveFlight, resolveTimes } from '../lib/flights'
+import { lineRoutes } from '../lib/lines'
 import { clean, newId, normalize, todayIso } from '../lib/text'
 import { db, emitLocalChange, type TripsDb } from './db'
 import { airportKey, dedupe, mergeDatasets, personKey, typeKey, unitKey } from './merge'
@@ -17,6 +18,7 @@ import {
   type Mode,
   type SeatType,
   type VehicleMode,
+  type LineRoute,
   type Person,
   type SavedLine,
   type SyncRecord,
@@ -623,20 +625,32 @@ export type LineDraft = Omit<SavedLine, keyof SyncRecord> & { id?: string; creat
 
 export const emptyLine = (): LineDraft => ({ mode: 'city', subtype: 'tram', city: '', company: '', lineType: '', line: '', stops: ['', ''] })
 
+/** Drops blank stops; termini are two-way; defaults are left out. */
+function cleanRoute(r: LineRoute): LineRoute {
+  const stops = r.stops.map((s, i) => ({ stop: clean(s), dir: r.dirs?.[i] ?? 'both', skip: !!r.skip?.includes(i) })).filter((x) => x.stop)
+  const skip = stops.flatMap((x, i) => (x.skip ? [i] : []))
+  return {
+    line: clean(r.line),
+    stops: stops.map((x) => x.stop),
+    dirs: stops.some((x, i) => i > 0 && i < stops.length - 1 && x.dir !== 'both')
+      ? stops.map((x, i) => (i === 0 || i === stops.length - 1 ? 'both' : x.dir))
+      : undefined,
+    skip: skip.length ? skip : undefined,
+    color: r.color,
+  }
+}
+
 export async function saveLine(draft: LineDraft, d: TripsDb = db): Promise<SavedLine> {
   const now = Date.now()
-  const stops = draft.stops.map((s, i) => ({ stop: clean(s), dir: draft.dirs?.[i] ?? 'both' })).filter((x) => x.stop)
+  const [first, ...more] = lineRoutes(draft).map(cleanRoute)
   const rec: SavedLine = {
     mode: draft.mode,
     subtype: draft.subtype,
     city: draft.mode === 'city' ? clean(draft.city) : '',
     company: draft.mode === 'long' ? clean(draft.company) : '',
     lineType: draft.mode === 'long' ? clean(draft.lineType ?? '') : '',
-    line: clean(draft.line),
-    stops: stops.map((x) => x.stop),
-    dirs: stops.some((x, i) => i > 0 && i < stops.length - 1 && x.dir !== 'both')
-      ? stops.map((x, i) => (i === 0 || i === stops.length - 1 ? 'both' : x.dir))
-      : undefined,
+    ...first,
+    more: more.length ? more : undefined,
     id: draft.id ?? newId(),
     createdAt: draft.createdAt ?? now,
     updatedAt: now,
