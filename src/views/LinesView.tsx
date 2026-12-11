@@ -742,7 +742,7 @@ function LineEditor({
             trial.dirs = [...trial.dirs!, 'both']
           }
           const rs = lr.map((r, j) => (j === sel ? trial : r))
-          return lineLayout(rs) ? [{ i, stop: name(k) }] : []
+          return lineLayout(rs) && !endsOneWay(rs) ? [{ i, stop: name(k) }] : []
         })
   const addNumber = () => {
     setRoutes((rs) => [...rs, { line: '', keys: [...cur.keys], skip: [...cur.skip] }])
