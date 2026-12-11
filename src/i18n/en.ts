@@ -18,7 +18,6 @@ const en = {
     switchBranch: 'Use this branch: → {{stop}}',
     moveForkAfter: 'Move junction: after {{stop}}',
     moveForkBefore: 'Move junction: before {{stop}}',
-    confirmDropStop: 'Stop {{stop}} will be removed from: {{numbers}}. Continue?',
     deleteBranch: 'Delete branch: → {{stop}}',
     confirmDeleteBranch: 'Delete the branch to {{stop}}? Numbers running on it move to the other branch, without stopping at its stops.',
     addNumber: 'Number',
