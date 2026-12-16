@@ -17,7 +17,7 @@ export function YearChart({ years, value, format }: { years: Agg[]; value: (a: A
   const { t } = useTranslation()
   const box = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(320)
-  const [sel, setSel] = useState<number | null>(null)
+  const [picked, setSel] = useState<number | null>(null)
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
@@ -49,6 +49,8 @@ export function YearChart({ years, value, format }: { years: Agg[]; value: (a: A
     const i = Math.round(((clientX - r.left - PAD) / (width - 2 * PAD)) * (n - 1))
     setSel(Math.min(n - 1, Math.max(0, i)))
   }
+  // A narrower period can leave the picked year out of range; then the peak shows again.
+  const sel = picked !== null && picked < n ? picked : null
   const shown = sel === null ? peak : all[sel]
 
   return (
