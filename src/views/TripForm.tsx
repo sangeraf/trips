@@ -62,6 +62,8 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   if (kmSeen !== lineKm) {
     setKmSeen(lineKm)
     if (lineKm != null) set('distanceKm', lineKm)
+    // An unknown post clears the previous automatic value, but not one typed by hand.
+    else if (kmSeen != null && d.distanceKm === kmSeen) set('distanceKm', null)
   }
   const stopLimit = lineStops ? Math.max(8, lineStops.length + 3) : undefined
   const cities = useMemo(() => cityOptions(trips, d.mode), [trips, d.mode])
