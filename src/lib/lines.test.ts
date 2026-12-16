@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SavedLine, Trip } from '../db/types'
-import { JUNCTION, edgeKey, findLine, lineGraph, lineLayout, lineLoad, lineTrips, routeError, routeStops, tripLineIdentity, withLineStops, type Route } from './lines'
+import { JUNCTION, edgeKey, findLine, lineDistance, lineGraph, lineLayout, lineLoad, lineTrips, routeError, routeStops, tripLineIdentity, withLineStops, type Route } from './lines'
 
 const line: SavedLine = {
   id: 'l1',
@@ -195,5 +195,18 @@ describe('saved line dedupe', () => {
     const { dataset, changed } = dedupe(ds, 9)
     expect(dataset.lines.filter((l) => !l.deleted).map((l) => l.id)).toEqual(['l1'])
     expect(changed.lines).toEqual([{ ...copy, deleted: true, updatedAt: 9 }])
+  })
+})
+
+describe('lineDistance', () => {
+  const l = { line: 'IC', stops: ['Budapest', 'Szolnok', 'Szeged'], kms: [0, 100, 191.5], more: [{ line: 'IC2', stops: ['Budapest', 'Cegléd'], kms: [null, 74] }] }
+  it('takes the difference of the kilometre posts, in either direction and across numbers', () => {
+    expect(lineDistance(l, 'Szeged', ' budapest ')).toBe(191.5)
+    expect(lineDistance(l, 'Szolnok', 'Cegléd')).toBe(26)
+  })
+  it('is null when a post or a stop is missing', () => {
+    expect(lineDistance(l, 'Budapest', 'Kecskemét')).toBeNull()
+    expect(lineDistance(l, '', 'Szeged')).toBeNull()
+    expect(lineDistance({ ...l, kms: undefined }, 'Budapest', 'Szeged')).toBeNull()
   })
 })

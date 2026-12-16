@@ -5,7 +5,10 @@ import { useTranslation } from 'react-i18next'
 import { emptyDraft, emptyFlightDraft, flightToDraft, tripToDraft, type FlightDraft, type TripDraft } from './db/repo'
 import type { Mode } from './db/types'
 import { startAutoSync, useSyncState } from './lib/autosync'
+import { goBack, pushBack, useBackStep } from './lib/back'
 import { todayIso } from './lib/text'
+import { APK_URL, checkApkUpdate, externalTarget } from './lib/update'
+import { btnCls, btnGhostCls } from './components/ui'
 import { useDataset } from './lib/useData'
 import { useViewMemory } from './lib/useViewMemory'
 import { isConfigured, TEXT_SIZE_PX, useSettings } from './store/settings'
@@ -69,24 +72,40 @@ export default function App() {
   useEffect(() => {
     document.documentElement.style.fontSize = `${TEXT_SIZE_PX[textSize]}px`
   }, [textSize])
-  const state = useRef({ tab, draft, chooser, flightDraft, tripsPage, flightsPage })
+  const place = useRef({ tab, tripsPage, flightsPage })
   useEffect(() => {
-    state.current = { tab, draft, chooser, flightDraft, tripsPage, flightsPage }
-  }, [tab, draft, chooser, flightDraft, tripsPage, flightsPage])
+    place.current = { tab, tripsPage, flightsPage }
+  }, [tab, tripsPage, flightsPage])
+  /** Switches page and remembers the previous one for the back button. */
+  const go = (to: Partial<typeof place.current>) => {
+    const from = place.current
+    const next = { ...from, ...to }
+    if (next.tab === from.tab && next.tripsPage === from.tripsPage && next.flightsPage === from.flightsPage) return
+    const apply = (p: typeof from) => {
+      setTab(p.tab)
+      setTripsPage(p.tripsPage)
+      setFlightsPage(p.flightsPage)
+    }
+    apply(next)
+    pushBack(() => apply(from))
+  }
+  useBackStep(!!draft, () => setDraft(null))
+  useBackStep(!!flightDraft, () => setFlightDraft(null))
+  useBackStep(chooser, () => setChooser(false))
 
   useEffect(() => startAutoSync(), [])
+  const [update, setUpdate] = useState<string | null>(null)
+  useEffect(() => void checkApkUpdate().then(setUpdate), [])
+  useBackStep(!!update, () => setUpdate(null))
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return
     const sub = CapApp.addListener('backButton', () => {
-      const s = state.current
-      if (s.draft) setDraft(null)
-      else if (s.flightDraft) setFlightDraft(null)
-      else if (s.tab === 'trips' && s.tripsPage !== 'list') setTripsPage('list')
-      else if (s.tab === 'flights' && s.flightsPage === 'stats') setFlightsPage('list')
-      else if (s.chooser) setChooser(false)
-      else if (s.tab !== 'trips') setTab('trips')
-      else void CapApp.exitApp()
+      if (goBack()) return
+      if (place.current.tab !== 'trips' || place.current.tripsPage !== 'list') {
+        setTab('trips')
+        setTripsPage('list')
+      } else void CapApp.exitApp()
     })
     return () => void sub.then((h) => h.remove())
   }, [])
@@ -130,7 +149,7 @@ export default function App() {
       <header className="sticky top-0 z-20 flex items-center justify-between bg-teal-700 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white shadow">
         {!editing && tab === 'trips' ? (
           <HeaderSwitch
-            value={tripsPage} onChange={setTripsPage} options={[
+            value={tripsPage} onChange={(p) => go({ tripsPage: p })} options={[
               ['list', t('nav.trips')],
               ['lines', t('nav.lines')],
               ['stats', t('nav.stats')],
@@ -139,7 +158,7 @@ export default function App() {
         ) : !editing && tab === 'flights' ? (
           <HeaderSwitch
             value={flightsPage}
-            onChange={setFlightsPage}
+            onChange={(p) => go({ flightsPage: p })}
             options={[
               ['list', t('flight.list')],
               ['stats', t('flight.stats')],
@@ -156,7 +175,7 @@ export default function App() {
               title={t('nav.settings')}
               className={`-m-2 rounded-full p-2 ${tab === 'settings' ? 'bg-white/20' : 'active:bg-white/20'}`}
               onClick={() => {
-                setTab('settings')
+                go({ tab: 'settings' })
                 setChooser(false)
               }}
             >
@@ -197,7 +216,7 @@ export default function App() {
         {pane('trips:stats', () => <StatsView ds={ds!} />)}
         {pane('flights:list', () => <FlightList ds={ds!} onOpen={(f) => openFlight(flightToDraft(f, ds!))} />)}
         {pane('flights:stats', () => <FlightStats ds={ds!} onOpen={(f) => openFlight(flightToDraft(f, ds!))} />)}
-        {pane('vehicles', () => <VehiclesView ds={ds!} />)}
+        {pane('vehicles', () => <VehiclesView ds={ds!} onOpenTrip={openTrip} onOpenFlight={(f) => openFlight(flightToDraft(f, ds!))} />)}
         {pane('people', () => <PeopleView ds={ds!} />)}
         {pane('settings', () => <SettingsView ds={ds!} />)}
       </main>
@@ -246,7 +265,7 @@ export default function App() {
               <button
                 key={x}
                 onClick={() => {
-                  setTab(x)
+                  go({ tab: x })
                   setChooser(false)
                 }}
                 className={`min-w-0 flex-1 px-0.5 py-3 text-xs font-medium leading-tight [hyphens:auto] ${tab === x ? 'text-teal-700 dark:text-teal-400' : 'text-slate-500'}`}
@@ -256,6 +275,25 @@ export default function App() {
             ))}
           </div>
         </nav>
+      )}
+
+      {update && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="update-title">
+          <div className="w-full max-w-sm space-y-3 rounded-2xl bg-white p-5 shadow-xl dark:bg-slate-800">
+            <h2 id="update-title" className="text-lg font-semibold">
+              {t('update.title')}
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300">{t('update.text', { version: update, current: __VERSION__ })}</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" className={btnGhostCls} onClick={() => setUpdate(null)}>
+                {t('update.later')}
+              </button>
+              <a href={APK_URL} target={externalTarget()} rel="noopener noreferrer" className={btnCls} onClick={() => setUpdate(null)}>
+                {t('update.download')}
+              </a>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )

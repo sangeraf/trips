@@ -31,7 +31,8 @@ jobs:
 
   pages:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: check
+    # After the APK release, so the app's update notice never points to an APK that isn't there yet.
+    needs: [check, android]
     runs-on: ubuntu-latest
     permissions:
       pages: write

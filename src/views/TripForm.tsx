@@ -8,7 +8,7 @@ import { alive, deleteTrip, saveTrip, type TripDraft } from '../db/repo'
 import { CAR_TYPES, HEV_CARRIAGES, LONG_TYPES, SEAT_COLORS, hasBodyType, CITY_TYPES, plateKind, vehicleSubtype, type Dataset } from '../db/types'
 import { bodyTypeFromText, bodyTypeLabel, carriageFromText, seatColorFromText, seatColorLabel, useFormat } from '../i18n'
 import { calcDelay, calcDuration, formatDuration, parseDuration, parseTime } from '../lib/duration'
-import { findLine, lineRoutes, routeIndex, routeStops, tripLineIdentity, withLineStops } from '../lib/lines'
+import { findLine, lineDistance, lineRoutes, routeIndex, routeStops, tripLineIdentity, withLineStops } from '../lib/lines'
 import { peopleStats } from '../lib/stats'
 import { cityOptions, companyOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
 import { useNoAutofocus } from '../lib/useNoAutofocus'
@@ -56,6 +56,13 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const lineNo = lineId?.line ?? ''
   const lineStops = useMemo(() => (savedLine ? routeStops(lineRoutes(savedLine)[Math.max(0, routeIndex(savedLine, lineNo))]) : undefined), [savedLine, lineNo])
   const stops = useMemo(() => (lineStops ? withLineStops(places, lineStops) : places), [places, lineStops])
+  // A long-distance line with kilometre posts gives the distance; it is filled in whenever the stops change.
+  const lineKm = d.mode === 'long' && savedLine ? lineDistance(savedLine, d.from, d.to) : null
+  const [kmSeen, setKmSeen] = useState(lineKm)
+  if (kmSeen !== lineKm) {
+    setKmSeen(lineKm)
+    if (lineKm != null) set('distanceKm', lineKm)
+  }
   const stopLimit = lineStops ? Math.max(8, lineStops.length + 3) : undefined
   const cities = useMemo(() => cityOptions(trips, d.mode), [trips, d.mode])
   const lines = useMemo(() => lineOptions(trips, d.city, d.transitType), [trips, d.city, d.transitType])
@@ -297,6 +304,11 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
             value={d.distanceKm ?? ''}
             onChange={(e) => set('distanceKm', e.target.value === '' ? null : Number(e.target.value))}
           />
+          {lineKm != null && d.distanceKm !== lineKm && (
+            <button type="button" className="mt-1 text-sm text-teal-700 dark:text-teal-400" onClick={() => set('distanceKm', lineKm)}>
+              ↺ {t('form.useLineKm', { value: f.km(lineKm) })}
+            </button>
+          )}
         </Field>
       )}
 

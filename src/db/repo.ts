@@ -627,7 +627,7 @@ export const emptyLine = (): LineDraft => ({ mode: 'city', subtype: 'tram', city
 
 /** Drops blank stops; termini are two-way; defaults are left out. */
 function cleanRoute(r: LineRoute): LineRoute {
-  const stops = r.stops.map((s, i) => ({ stop: clean(s), dir: r.dirs?.[i] ?? 'both', skip: !!r.skip?.includes(i) })).filter((x) => x.stop)
+  const stops = r.stops.map((s, i) => ({ stop: clean(s), dir: r.dirs?.[i] ?? 'both', skip: !!r.skip?.includes(i), km: r.kms?.[i] ?? null })).filter((x) => x.stop)
   const skip = stops.flatMap((x, i) => (x.skip ? [i] : []))
   return {
     line: clean(r.line),
@@ -637,6 +637,7 @@ function cleanRoute(r: LineRoute): LineRoute {
       : undefined,
     skip: skip.length ? skip : undefined,
     color: r.color,
+    kms: stops.some((x) => x.km != null) ? stops.map((x) => x.km) : undefined,
   }
 }
 

@@ -1,5 +1,6 @@
 import type { CityType, LongType, LineRoute, Mode, SavedLine, StopDir, Trip } from '../db/types'
 import type { Option } from './suggest'
+import { clean } from './text'
 
 /** Lines and stops match ignoring case only; accents, spaces and punctuation count. */
 export const sameText = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -37,10 +38,10 @@ export function sameLine(a: LineIdentity, b: LineIdentity): boolean {
   )
 }
 
-export type LineRoutes = Pick<SavedLine, 'line' | 'stops' | 'dirs' | 'skip' | 'color' | 'more'>
+export type LineRoutes = Pick<SavedLine, 'line' | 'stops' | 'dirs' | 'skip' | 'color' | 'kms' | 'more'>
 
 /** The line's numbers, the record's own one first. */
-export const lineRoutes = (l: LineRoutes): LineRoute[] => [{ line: l.line, stops: l.stops, dirs: l.dirs, skip: l.skip, color: l.color }, ...(l.more ?? [])]
+export const lineRoutes = (l: LineRoutes): LineRoute[] => [{ line: l.line, stops: l.stops, dirs: l.dirs, skip: l.skip, color: l.color, kms: l.kms }, ...(l.more ?? [])]
 
 export const routeIndex = (l: LineRoutes, number: string) => lineRoutes(l).findIndex((r) => sameText(r.line, number))
 
@@ -378,4 +379,17 @@ export function withLineStops(places: Option[], stops: string[]): Option[] {
     out.push({ value: s, count: 0, boost: 2 })
   }
   return out
+}
+
+/** The distance between two stops from their kilometre posts, or null when either post is unknown. */
+export function lineDistance(l: LineRoutes, from: string, to: string): number | null {
+  const posts = new Map<string, number>()
+  for (const r of lineRoutes(l))
+    r.stops.forEach((s, i) => {
+      const km = r.kms?.[i]
+      if (km != null && !posts.has(low(clean(s)))) posts.set(low(clean(s)), km)
+    })
+  const [a, b] = [posts.get(low(clean(from))), posts.get(low(clean(to)))]
+  if (a === undefined || b === undefined || !clean(from) || !clean(to)) return null
+  return Math.round(Math.abs(b - a) * 10) / 10
 }
