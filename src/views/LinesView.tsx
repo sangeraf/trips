@@ -918,7 +918,13 @@ function LineEditor({
     routes.length < 2
       ? []
       : cur.keys.flatMap((k, i) => {
-          if (!name(k) || (top ? i <= ends[0] : i >= ends[1])) return []
+          if (!name(k) || (top ? i < ends[0] : i > ends[1])) return []
+          // At the number's own end: it turns into a branch without stops, if another number runs on from there.
+          if (i === ends[top ? 0 : 1]) {
+            const s = name(k).toLowerCase()
+            const runsOn = (r: LineRoute) => ((x) => x >= 0 && (top ? x > 0 : x < r.stops.length - 1))(r.stops.findIndex((y) => y.toLowerCase() === s))
+            if (cur.stubs?.includes(top ? 'top' : 'bottom') || !lr.some((r, j) => j !== sel && runsOn(r))) return []
+          }
           const trial = toRoute(keep(cur, top ? cur.keys.slice(i) : cur.keys.slice(0, i + 1)))
           if (top) {
             trial.stops = ['\u0000', ...trial.stops]
