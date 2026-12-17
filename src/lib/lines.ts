@@ -310,6 +310,9 @@ export function lineLayout(routes: LineRoute[]): LineLayout | null {
     )
     const rest = xs.filter((o) => o.fork !== end)
     if (!ext || rest.some((o) => o.fork !== rest[0].fork)) return null
+    // Flagged numbers ending with the first number, while others run on: their branch without stops leaves there.
+    const flagged = tips[top ? 'top' : 'bottom'].slice(1)
+    if (!rest.length && ext.length && flagged.length) return { ext, fork: end, own: [], bare: [] as number[], empty: flagged }
     const own = rest.length ? merge(rest, top) : []
     return own ? { ext, fork: rest.length ? rest[0].fork : -1, own, bare: [] as number[], empty: own.length ? [] : rest.map((o) => o.n) } : null
   }

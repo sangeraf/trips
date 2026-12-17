@@ -246,6 +246,9 @@ describe('branches without stops', () => {
     expect(lineLayout([{ line: '4', stops: S }, { line: '6', stops: S, stubs: ['bottom'] }])!.bottom).toEqual([])
     const joined = lineLayout([{ line: '4', stops: ['A', 'B'], stubs: ['bottom'] }, { line: '6', stops: S }, { line: '9', stops: ['A', 'B'], stubs: ['bottom'] }])!
     expect(joined.bottom.map((l) => l.routes)).toEqual([[0, 2], [1]])
+    const tip = lineLayout([{ line: '4', stops: ['A', 'B'] }, { line: '6', stops: S }, { line: '9', stops: ['A', 'B'], stubs: ['bottom'] }])!
+    expect(tip.bottom.map((l) => l.routes)).toEqual([[1], [2]])
+    expect(tip.bottom.map((l) => l.path.stops)).toEqual([[JUNCTION.bottom, 'C', 'D'], [JUNCTION.bottom]])
   })
   it('are drawn as shorter lines', () => {
     expect(lineLayout(drawnRoutes({ line: '4', stops: S, more: [{ line: '6', stops: ['A', 'B'], stubs: ['bottom'] }] }))!.bottom).toEqual([])
