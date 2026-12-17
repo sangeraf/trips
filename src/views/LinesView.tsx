@@ -974,12 +974,13 @@ function LineEditor({
     if (!confirm(t('lines.confirmDeleteBranch', { stop }))) return
     const [gone, other] = [legs(top)[j], legs(top)[1 - j]]
     const own = legKeys(gone)
-    // With a branch without stops on either side, no branch is left: every number ends at the junction.
+    // With a branch without stops on either side, no branch is left: every number ends at the junction. Otherwise
+    // only numbers on the remaining branch keep a branch at this end.
     const none = !own.size || !legKeys(other).size
     setRoutes((rs) =>
-      rs.map((r) => {
+      rs.map((r, n) => {
         const moved = r.keys.some((k) => own.has(k)) ? onto(r, top, other, true) : r
-        return none ? { ...moved, stubs: withStub(moved.stubs, top, false) } : moved
+        return none || !other.routes.includes(n) ? { ...moved, stubs: withStub(moved.stubs, top, false) } : moved
       }),
     )
   }
@@ -1000,13 +1001,15 @@ function LineEditor({
     const [j, b] = [ck[i - 1], ck[i]]
     if (j === undefined) return undefined
     const other = lk[1 - x]
-    const crosses = (r: EdRoute) => r.keys.includes(j) && other.has(r.keys[r.keys.indexOf(j) + 1])
+    // Numbers on an other branch without stops end at the junction stop.
+    const crosses = (r: EdRoute, n: number) =>
+      other.size ? r.keys.includes(j) && other.has(r.keys[r.keys.indexOf(j) + 1]) : ls[1 - x].routes.includes(n)
     const op = (next: EdRoute[], ask?: string): ForkOp | undefined => (savable(f(next).map(toRoute)) ? { next: f(next), ask } : undefined)
     const ask = (ns: number[]) => {
       const served = ns.filter((n) => !rs[n].skip.includes(j)).map((n) => clean(rs[n].line) || '?')
       return served.length ? t('lines.confirmDropStop', { stop: name(j), numbers: served.join(', ') }) : undefined
     }
-    const losing = rs.flatMap((r, n) => (n !== sel && crosses(r) ? [n] : []))
+    const losing = rs.flatMap((r, n) => (n !== sel && crosses(r, n) ? [n] : []))
     // The other numbers on this number's branch follow its "only" moves, passing a taken stop without stopping.
     const onLeg = (r: EdRoute, n: number) => (lk[x].size ? r.keys.includes(j) && lk[x].has(r.keys[r.keys.indexOf(j) + 1]) : ls[x].routes.includes(n))
     const mates = rs.flatMap((r, n) => (n !== sel && onLeg(r, n) ? [n] : []))
@@ -1016,7 +1019,7 @@ function LineEditor({
       at: top ? ck.length - i : i,
       outward: b === undefined ? undefined : op(
         rs.map((r, n) => {
-          if (n === sel || !crosses(r)) return r
+          if (n === sel || !crosses(r, n)) return r
           const keys = [...r.keys]
           keys.splice(keys.indexOf(j) + 1, 0, b)
           return { ...r, keys, skip: [...r.skip, b] }
