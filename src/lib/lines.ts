@@ -272,6 +272,8 @@ export function lineLayout(routes: LineRoute[]): LineLayout | null {
   type Own = { fork: number; own: string[]; n: number }
   const tops: Own[] = []
   const bottoms: Own[] = []
+  // Flagged numbers ending where the first number ends: they share its branch without stops, if it has one.
+  const tips: Record<'top' | 'bottom', number[]> = { top: [0], bottom: [0] }
   for (const [n, r] of routes.entries()) {
     if (!n) continue
     const p = r.stops.map((s) => at.get(low(s)) ?? -1)
@@ -283,8 +285,10 @@ export function lineLayout(routes: LineRoute[]): LineLayout | null {
     // A branch without stops of its own leaves at the number's last stop on the first number.
     if (first > 0) tops.push({ fork: p[first], own: r.stops.slice(0, first), n })
     else if (r.stubs?.includes('top') && p[first] > 0) tops.push({ fork: p[first], own: [], n })
+    else if (r.stubs?.includes('top')) tips.top.push(n)
     if (last < p.length - 1) bottoms.push({ fork: p[last], own: r.stops.slice(last + 1), n })
     else if (r.stubs?.includes('bottom') && p[last] < T.length - 1) bottoms.push({ fork: p[last], own: [], n })
+    else if (r.stubs?.includes('bottom')) tips.bottom.push(n)
   }
   const same = (a: string[], b: string[]) => a.every((x, i) => low(x) === low(b[i]))
   // Stops of their own that leave at the same place must be one stretch, the shorter one part of the longer.
@@ -298,7 +302,7 @@ export function lineLayout(routes: LineRoute[]): LineLayout | null {
     // The first number on a branch without stops: what the others run on beyond its end is the other branch.
     if (routes[0].stubs?.includes(top ? 'top' : 'bottom') && xs.length && xs.every((o) => o.fork === end)) {
       const own = merge(xs, top)
-      return own ? { ext: [], fork: end, own, bare: [0], empty: own.length ? [] : xs.map((o) => o.n) } : null
+      return own ? { ext: [], fork: end, own, bare: tips[top ? 'top' : 'bottom'], empty: own.length ? [] : xs.map((o) => o.n) } : null
     }
     const ext = merge(
       xs.filter((o) => o.fork === end),
