@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SavedLine, Trip } from '../db/types'
-import { JUNCTION, edgeKey, findLine, lineGraph, lineLayout, lineLoad, lineTrips, routeError, routeStops, tripLineIdentity, withLineStops, type Route } from './lines'
+import { JUNCTION, drawnRoutes, edgeKey, findLine, lineDistance, lineGraph, lineLayout, lineLoad, lineTrips, routeError, routeStops, tripLineIdentity, withLineStops, type Route } from './lines'
 
 const line: SavedLine = {
   id: 'l1',
@@ -195,5 +195,59 @@ describe('saved line dedupe', () => {
     const { dataset, changed } = dedupe(ds, 9)
     expect(dataset.lines.filter((l) => !l.deleted).map((l) => l.id)).toEqual(['l1'])
     expect(changed.lines).toEqual([{ ...copy, deleted: true, updatedAt: 9 }])
+  })
+})
+
+describe('lineDistance', () => {
+  const l = { line: 'IC', stops: ['Budapest', 'Szolnok', 'Szeged'], kms: [0, 100, 191.5], more: [{ line: 'IC2', stops: ['Budapest', 'Cegléd'], kms: [null, 74] }] }
+  it('takes the difference of the kilometre posts, in either direction and across numbers', () => {
+    expect(lineDistance(l, 'Szeged', ' budapest ')).toBe(191.5)
+    expect(lineDistance(l, 'Szolnok', 'Cegléd')).toBe(26)
+  })
+  it('is null when a post or a stop is missing', () => {
+    expect(lineDistance(l, 'Budapest', 'Kecskemét')).toBeNull()
+    expect(lineDistance(l, '', 'Szeged')).toBeNull()
+    expect(lineDistance({ ...l, kms: undefined }, 'Budapest', 'Szeged')).toBeNull()
+  })
+})
+
+describe('drawnRoutes', () => {
+  const S = ['A', 'B', 'C', 'D']
+  it('draws a branch nobody serves as a shorter line ending at the junction', () => {
+    const l = { line: '7', stops: S, more: [{ line: '7E', stops: ['A', 'B', 'X', 'Y'], skip: [2, 3], kms: [0, 1, 2, 3] }] }
+    const [, e] = drawnRoutes(l)
+    expect(e).toMatchObject({ stops: ['A', 'B'], skip: [], kms: [0, 1] })
+    expect(lineLayout(drawnRoutes(l))?.bottom).toEqual([])
+  })
+  it('keeps skipped end stops another number serves, and single numbers as saved', () => {
+    const l = { line: '7', stops: S, more: [{ line: '7A', stops: S, skip: [2, 3] }] }
+    expect(drawnRoutes(l)[1].stops).toEqual(S)
+    expect(drawnRoutes({ line: '7', stops: S, skip: [3] })[0].stops).toEqual(S)
+  })
+  it('keeps a skipped end stop that another number passes on its way to its branch', () => {
+    const l = { line: '4', stops: ['A', 'B', 'C', 'D', 'E'], skip: [3, 4], more: [{ line: '6', stops: ['A', 'B', 'C', 'D', 'F'], skip: [3] }, { line: '7', stops: ['A', 'B', 'C', 'D', 'E', 'H'], skip: [3, 4] }] }
+    expect(drawnRoutes(l)[0].stops).toEqual(['A', 'B', 'C', 'D', 'E'])
+    expect(lineLayout(drawnRoutes(l))).not.toBeNull()
+  })
+})
+
+describe('branches without stops', () => {
+  const S = ['A', 'B', 'C', 'D']
+  it('keep a fork where a flagged number ends', () => {
+    const lay = lineLayout([{ line: '4', stops: S }, { line: '6', stops: ['A', 'B'], stubs: ['bottom'] }])!
+    expect(lay.bottom.map((l) => l.routes)).toEqual([[0], [1]])
+    expect(lay.bottom[1].path.stops).toEqual([JUNCTION.bottom])
+    expect(lay.trunk.stops).toEqual(['A', 'B', JUNCTION.bottom])
+  })
+  it('work for the first number too, and are ignored where they mean nothing', () => {
+    const lay = lineLayout([{ line: '4', stops: ['A', 'B'], stubs: ['bottom'] }, { line: '6', stops: S }])!
+    expect(lay.bottom.map((l) => l.routes)).toEqual([[0], [1]])
+    expect(lay.bottom[1].path.stops).toEqual([JUNCTION.bottom, 'C', 'D'])
+    expect(lineLayout([{ line: '4', stops: S }, { line: '6', stops: S, stubs: ['bottom'] }])!.bottom).toEqual([])
+    const joined = lineLayout([{ line: '4', stops: ['A', 'B'], stubs: ['bottom'] }, { line: '6', stops: S }, { line: '9', stops: ['A', 'B'], stubs: ['bottom'] }])!
+    expect(joined.bottom.map((l) => l.routes)).toEqual([[0, 2], [1]])
+  })
+  it('are drawn as shorter lines', () => {
+    expect(lineLayout(drawnRoutes({ line: '4', stops: S, more: [{ line: '6', stops: ['A', 'B'], stubs: ['bottom'] }] }))!.bottom).toEqual([])
   })
 })

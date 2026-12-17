@@ -201,10 +201,14 @@ export interface SavedLine extends SyncRecord {
   color?: number
   /** Further numbers on the line (4-6, 123A, 7E, a Y branch). The record's own fields are the first number. */
   more?: LineRoute[]
+  /** Long distance: each stop's kilometre post, null where unknown; trips take their distance from it. */
+  kms?: (number | null)[]
+  /** Ends where the number leaves on a branch of its own that has no stops yet, so it ends at the junction stop. */
+  stubs?: ('top' | 'bottom')[]
 }
 
 /** One number of a saved line. Stops with the same name are the same stop on every number. */
-export type LineRoute = Pick<SavedLine, 'line' | 'stops' | 'dirs' | 'skip' | 'color'>
+export type LineRoute = Pick<SavedLine, 'line' | 'stops' | 'dirs' | 'skip' | 'color' | 'kms' | 'stubs'>
 
 /** 'down': from the first stop towards the last; 'up': back towards the first. */
 export type StopDir = 'both' | 'down' | 'up'

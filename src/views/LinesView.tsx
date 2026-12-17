@@ -2,17 +2,18 @@ import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } 
 import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Autocomplete } from '../components/Autocomplete'
-import { StatTiles } from '../components/BarList'
+import { BarList, StatTiles } from '../components/BarList'
 import { PeriodPicker } from '../components/PeriodPicker'
-import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, Section, Segmented } from '../components/ui'
+import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, inputCls, Section, Segmented } from '../components/ui'
 import { deleteLine, emptyLine, saveLine, type LineDraft } from '../db/repo'
-import { CITY_TYPES, LONG_TYPES, type Dataset, type LineRoute, type SavedLine, type StopDir, type Trip } from '../db/types'
-import { subtypeLabel, useFormat } from '../i18n'
-import { isJunction, isTwin, lineGraph, lineHas, lineLayout, lineLoad, lineRoutes, lineTrips, routeError, routeStops, sameText, served, type Branch, type GraphBlock, type Leg, type LineLoad, type Route } from '../lib/lines'
-import { avgMin, filterTrips, summarize } from '../lib/stats'
+import { CITY_TYPES, LONG_TYPES, plateKind, type Dataset, type LineRoute, type SavedLine, type StopDir, type Trip } from '../db/types'
+import { bodyTypeLabel, subtypeLabel, useFormat } from '../i18n'
+import { isJunction, isTwin, lineGraph, lineHas, lineLayout, lineLoad, drawnRoutes, lineRoutes, lineTrips, routeError, routeStops, sameText, served, type Branch, type GraphBlock, type Leg, type LineLoad, type Route } from '../lib/lines'
+import { avgMin, filterTrips, groupBy, one, summarize, type RankBy } from '../lib/stats'
 import { clean } from '../lib/text'
 import { cityOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
 import { usePeriod } from '../lib/usePeriod'
+import { useBackStep } from '../lib/back'
 import { useSettings } from '../store/settings'
 
 const SUBTYPES = [...CITY_TYPES.map((s) => ['city', s] as const), ...LONG_TYPES.map((s) => ['long', s] as const)]
@@ -45,6 +46,8 @@ export function LinesView({ ds, onOpenTrip }: { ds: Dataset; onOpenTrip: (t: Tri
   const [editing, setEditing] = useState<LineDraft | null>(null)
   const lines = useMemo(() => ds.lines.filter((l) => !l.deleted), [ds.lines])
   const rides = useMemo(() => new Map(lines.map((l) => [l.id, lineTrips(l, ds.trips).length])), [lines, ds.trips])
+  useBackStep(!!openId, () => setOpenId(null))
+  useBackStep(!!editing, () => setEditing(null))
 
   if (editing)
     return (
@@ -126,6 +129,31 @@ function LineDetail({
   const avg = avgMin(total)
   const load = useMemo(() => lineLoad(line, trips), [line, trips])
   const unmatched = useMemo(() => [...load.unmatched].sort((a, b) => b.date.localeCompare(a.date)), [load.unmatched])
+  const [rank, setRank] = useState<RankBy>('count')
+  // The vehicle types used on the line; with at most two of them, the single vehicles say more.
+  const vehicles = useMemo(() => {
+    const units = new Map(ds.vehicleUnits.map((u) => [u.id, u]))
+    const types = new Map(ds.vehicleTypes.map((v) => [v.id, v]))
+    const of = (x: Trip) => {
+      const unit = x.vehicleUnitId ? units.get(x.vehicleUnitId) : undefined
+      const type = unit && types.get(unit.vehicleTypeId)
+      return unit && type ? { unit, type } : undefined
+    }
+    const typeName = (v: NonNullable<ReturnType<typeof of>>['type']) =>
+      [v.manufacturer, v.model, v.bodyType && bodyTypeLabel(v.bodyType)].filter(Boolean).join(' ') || t('vehicles.unknownType')
+    const byType = groupBy(trips, (x) => {
+      const v = of(x)
+      return v ? one(v.type.id, typeName(v.type)) : null
+    })
+    if (byType.length > 2) return { title: t('lines.topTypes'), items: byType }
+    const byUnit = groupBy(trips, (x) => {
+      const v = of(x)
+      if (!v?.unit.licence) return null
+      return one(v.unit.id, byType.length > 1 ? `${v.unit.licence} · ${typeName(v.type)}` : v.unit.licence)
+    })
+    return { title: t(`lines.topUnits.${plateKind(line.mode, line.subtype)}`), items: byUnit }
+  }, [trips, ds.vehicleUnits, ds.vehicleTypes, line.mode, line.subtype, t])
+  const ranks: RankBy[] = line.mode === 'long' ? ['count', 'time', 'distance'] : ['count', 'time']
 
   return (
     <div className="space-y-5">
@@ -153,6 +181,12 @@ function LineDetail({
           <LoadGraph line={line} load={load} />
         </Card>
       </Section>
+      {vehicles.items.length > 0 && (
+        <Section title={vehicles.title}>
+          <Segmented value={rank} onChange={setRank} options={ranks.map((r) => ({ value: r, label: t(`stats.rankBy.${r}`) }))} />
+          <BarList items={rank === 'distance' ? vehicles.items.filter((a) => a.km > 0) : vehicles.items} by={rank} />
+        </Section>
+      )}
       {unmatched.length > 0 && (
         <Section title={t('lines.unmatched')}>
           <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.unmatchedHint')}</p>
@@ -613,7 +647,7 @@ function LoadGraph({ line, load }: { line: SavedLine; load: LineLoad }) {
   const { t } = useTranslation()
   const trafficSide = useSettings((s) => s.trafficSide)
   const [ref, width] = useWidth<HTMLDivElement>()
-  const routes = useMemo(() => lineRoutes(line), [line])
+  const routes = useMemo(() => drawnRoutes(line), [line])
   const layout = useMemo(() => lineLayout(routes) ?? { trunk: served(routes[0]), top: [], bottom: [] }, [routes])
   const s = layout.trunk.stops
   const ends = (legs: Leg[], top: boolean, fallback: string) => (legs.length ? legs.map((l) => legEnd(l, top)).join(' / ') : fallback)
@@ -686,9 +720,10 @@ function LoadGraph({ line, load }: { line: SavedLine; load: LineLoad }) {
 }
 
 let stopKey = 0
-type Item = { k: number; v: string; dir: StopDir }
+type Item = { k: number; v: string; dir: StopDir; km?: number | null }
 /** One number in the editor: its stops as keys into the shared items, so linked stops are edited once. */
-type EdRoute = { line: string; keys: number[]; skip: number[]; color?: number }
+type End = 'top' | 'bottom'
+type EdRoute = { line: string; keys: number[]; skip: number[]; color?: number; stubs?: End[] }
 type ForkOp = { next: EdRoute[]; ask?: string }
 const iconCls = 'shrink-0 rounded-md px-1.5 py-2 text-slate-500 active:bg-slate-100 disabled:opacity-30 dark:text-slate-400 dark:active:bg-slate-700'
 const swapDir = (d: StopDir): StopDir => (d === 'down' ? 'up' : d === 'up' ? 'down' : d)
@@ -697,22 +732,23 @@ const swapDir = (d: StopDir): StopDir => (d === 'down' ? 'up' : d === 'up' ? 'do
 function editorState(initial: LineDraft) {
   const items: Item[] = []
   const byName = new Map<string, Item>()
-  const keyOf = (name: string, dir: StopDir) => {
+  const keyOf = (name: string, dir: StopDir, km: number | null) => {
     const n = clean(name).toLowerCase()
     const known = n ? byName.get(n) : undefined
     if (known) {
       if (dir !== 'both') known.dir = dir
+      if (known.km == null) known.km = km
       return known.k
     }
-    const it = { k: stopKey++, v: name, dir }
+    const it: Item = { k: stopKey++, v: name, dir, km }
     items.push(it)
     if (n) byName.set(n, it)
     return it.k
   }
   const routes = lineRoutes(initial).map((r): EdRoute => {
     const stops = r.stops.length >= 2 ? r.stops : [...r.stops, '', ''].slice(0, 2)
-    const keys = stops.map((v, i) => keyOf(v, i > 0 && i < stops.length - 1 ? (r.dirs?.[i] ?? 'both') : 'both'))
-    return { line: r.line, keys, skip: (r.skip ?? []).flatMap((i) => (keys[i] === undefined ? [] : [keys[i]])), color: r.color }
+    const keys = stops.map((v, i) => keyOf(v, i > 0 && i < stops.length - 1 ? (r.dirs?.[i] ?? 'both') : 'both', r.kms?.[i] ?? null))
+    return { line: r.line, keys, skip: (r.skip ?? []).flatMap((i) => (keys[i] === undefined ? [] : [keys[i]])), color: r.color, stubs: r.stubs }
   })
   return { items, routes }
 }
@@ -790,6 +826,8 @@ function LineEditor({
       dirs: keys.map((k) => itemOf.get(k)!.dir),
       skip: keys.flatMap((k, i) => (r.skip.includes(k) ? [i] : [])),
       color: r.color,
+      kms: d.mode === 'long' && keys.some((k) => itemOf.get(k)!.km != null) ? keys.map((k) => itemOf.get(k)!.km ?? null) : undefined,
+      stubs: r.stubs?.length ? r.stubs : undefined,
     }
   }
   const lr = routes.map(toRoute)
@@ -857,6 +895,12 @@ function LineEditor({
     const pick = savable(next.map(toRoute)) || !savable(swapOnly.map(toRoute)) ? next : swapOnly
     setRoutes(down ? flipR(pick) : pick)
   }
+  // Marks or clears a branch without stops at one end.
+  const withStub = (stubs: End[] | undefined, top: boolean, on: boolean) => {
+    const e: End = top ? 'top' : 'bottom'
+    const rest = (stubs ?? []).filter((x) => x !== e)
+    return on ? [...rest, e] : rest.length ? rest : undefined
+  }
   const keep = (r: EdRoute, keys: number[]) => ({ ...r, keys, skip: r.skip.filter((k) => keys.includes(k)) })
 
   // Focusing inside the tap itself is what lets Android's WebView open the keyboard.
@@ -869,7 +913,7 @@ function LineEditor({
     listRef.current?.querySelector<HTMLInputElement>(`li[data-k="${k}"] input`)?.focus()
   }
   // A branch keeps this number's stops up to the chosen one; the rest is no longer this number's, and new stops are its own.
-  const branchAt = (top: boolean, i: number) => setCur((r) => keep(r, top ? r.keys.slice(i) : r.keys.slice(0, i + 1)))
+  const branchAt = (top: boolean, i: number) => setCur((r) => ({ ...keep(r, top ? r.keys.slice(i) : r.keys.slice(0, i + 1)), stubs: withStub(r.stubs, top, true) }))
   const branchOptions = (top: boolean) =>
     routes.length < 2
       ? []
@@ -916,6 +960,7 @@ function LineEditor({
     const far = endRun(theirs, src.skip, top)
     return {
       ...r,
+      stubs: withStub(r.stubs, top, !own.size),
       keys: top ? [...theirs, ...fill, ...mine] : [...mine, ...fill, ...theirs],
       skip: [
         ...r.skip.filter((k) => mine.includes(k) && !freed.has(k)),
@@ -929,7 +974,15 @@ function LineEditor({
     if (!confirm(t('lines.confirmDeleteBranch', { stop }))) return
     const [gone, other] = [legs(top)[j], legs(top)[1 - j]]
     const own = legKeys(gone)
-    setRoutes((rs) => rs.map((r) => (r.keys.some((k) => own.has(k)) ? onto(r, top, other, true) : r)))
+    // With a branch without stops on either side, no branch is left: every number ends at the junction. Otherwise
+    // only numbers on the remaining branch keep a branch at this end.
+    const none = !own.size || !legKeys(other).size
+    setRoutes((rs) =>
+      rs.map((r, n) => {
+        const moved = r.keys.some((k) => own.has(k)) ? onto(r, top, other, true) : r
+        return none || !other.routes.includes(n) ? { ...moved, stubs: withStub(moved.stubs, top, false) } : moved
+      }),
+    )
   }
   // The junction line in the selected number's list sits before row `at`. Moving it outwards makes the number's first
   // own stop shared (numbers on the other branch pass it); inwards the junction stop becomes its own (the other branch
@@ -942,22 +995,31 @@ function LineEditor({
     const rs = f(routes)
     const lk = ls.map(legKeys)
     const ck = rs[sel].keys
-    const x = lk.findIndex((l) => ck.some((k) => l.has(k)))
-    const i = x < 0 ? -1 : ck.findIndex((k) => lk[x].has(k))
+    // On a branch without stops the number's list ends at the junction stop.
+    const x = ((y) => (y < 0 ? ls.findIndex((l, n) => !lk[n].size && l.routes.includes(sel)) : y))(lk.findIndex((l) => ck.some((k) => l.has(k))))
+    const i = x < 0 ? -1 : lk[x].size ? ck.findIndex((k) => lk[x].has(k)) : ck.length
     const [j, b] = [ck[i - 1], ck[i]]
     if (j === undefined) return undefined
     const other = lk[1 - x]
-    const crosses = (r: EdRoute) => r.keys.includes(j) && other.has(r.keys[r.keys.indexOf(j) + 1])
+    // Numbers on an other branch without stops end at the junction stop.
+    const crosses = (r: EdRoute, n: number) =>
+      other.size ? r.keys.includes(j) && other.has(r.keys[r.keys.indexOf(j) + 1]) : ls[1 - x].routes.includes(n)
     const op = (next: EdRoute[], ask?: string): ForkOp | undefined => (savable(f(next).map(toRoute)) ? { next: f(next), ask } : undefined)
-    const mine = (keys: number[]) => rs.map((r, n) => (n === sel ? keep(r, keys) : r))
-    const losing = rs.flatMap((r, n) => (n !== sel && crosses(r) ? [n] : []))
-    const served = losing.filter((n) => !rs[n].skip.includes(j)).map((n) => clean(rs[n].line) || '?')
-    const c = rs[ls[1 - x].routes[0]].keys.find((k) => other.has(k))
+    const ask = (ns: number[]) => {
+      const served = ns.filter((n) => !rs[n].skip.includes(j)).map((n) => clean(rs[n].line) || '?')
+      return served.length ? t('lines.confirmDropStop', { stop: name(j), numbers: served.join(', ') }) : undefined
+    }
+    const losing = rs.flatMap((r, n) => (n !== sel && crosses(r, n) ? [n] : []))
+    // The other numbers on this number's branch follow its "only" moves, passing a taken stop without stopping.
+    const onLeg = (r: EdRoute, n: number) => (lk[x].size ? r.keys.includes(j) && lk[x].has(r.keys[r.keys.indexOf(j) + 1]) : ls[x].routes.includes(n))
+    const mates = rs.flatMap((r, n) => (n !== sel && onLeg(r, n) ? [n] : []))
+    const c = rs[ls[1 - x].routes[0]]?.keys.find((k) => other.has(k))
+    const withC = (r: EdRoute) => r.keys.flatMap((k) => (k === j ? [j, c!] : [k]))
     return {
       at: top ? ck.length - i : i,
-      outward: op(
+      outward: b === undefined ? undefined : op(
         rs.map((r, n) => {
-          if (n === sel || !crosses(r)) return r
+          if (n === sel || !crosses(r, n)) return r
           const keys = [...r.keys]
           keys.splice(keys.indexOf(j) + 1, 0, b)
           return { ...r, keys, skip: [...r.skip, b] }
@@ -965,10 +1027,16 @@ function LineEditor({
       ),
       inward: op(
         rs.map((r, n) => (losing.includes(n) ? keep(r, r.keys.filter((k) => k !== j)) : r)),
-        served.length ? t('lines.confirmDropStop', { stop: name(j), numbers: served.join(', ') }) : undefined,
+        ask(losing),
       ),
-      take: c === undefined ? undefined : op(mine(ck.flatMap((k) => (k === j ? [j, c] : [k])))),
-      drop: op(mine(ck.filter((k) => k !== j))),
+      take:
+        c === undefined
+          ? undefined
+          : op(rs.map((r, n) => (n === sel ? keep(r, withC(r)) : mates.includes(n) ? { ...r, keys: withC(r), skip: [...r.skip, c] } : r))),
+      drop: op(
+        rs.map((r, n) => (n === sel || mates.includes(n) ? keep(r, r.keys.filter((k) => k !== j)) : r)),
+        ask(mates),
+      ),
     }
   }
   const forks = { top: fork(true), bottom: fork(false) }
@@ -1013,7 +1081,9 @@ function LineEditor({
     )
   }
   const legName = (leg: Leg, top: boolean) => {
-    const xs = leg.path.stops.filter((x) => !isJunction(x) && !isTwin(x))
+    const own = leg.path.stops.filter((x) => !isJunction(x) && !isTwin(x))
+    // A branch without stops is named after its junction stop.
+    const xs = own.length ? own : (layout?.trunk.stops ?? []).filter((x) => !isJunction(x) && !isTwin(x))
     return top ? xs[0] : xs[xs.length - 1]
   }
   const addNumber = () => {
@@ -1025,7 +1095,7 @@ function LineEditor({
     setSel(0)
   }
   const reverse = () => {
-    setRoutes((rs) => rs.map((r) => ({ ...r, keys: [...r.keys].reverse() })))
+    setRoutes((rs) => rs.map((r) => ({ ...r, keys: [...r.keys].reverse(), stubs: r.stubs?.map((e): End => (e === 'top' ? 'bottom' : 'top')) })))
     setItems((s) => s.map((x) => ({ ...x, dir: swapDir(x.dir) })))
   }
 
@@ -1177,6 +1247,7 @@ function LineEditor({
         <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.dirHint')}</p>
         <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.numbersHint')}</p>
         {(forks.top || forks.bottom) && <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.forkHint')}</p>}
+        {d.mode === 'long' && <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.kmHint')}</p>}
         {ends2(true)}
         <ol ref={listRef} className="space-y-2">
           {cur.keys.map((k, i) => {
@@ -1214,6 +1285,21 @@ function LineEditor({
                 <div className={`min-w-0 flex-1 ${skipped ? 'opacity-50' : ''}`} aria-label={t('lines.stopN', { n: i + 1 })}>
                   <Autocomplete value={it.v} onChange={(v) => update(k, { v })} options={places} />
                 </div>
+                {d.mode === 'long' && (
+                  <label className={`relative w-20 shrink-0 ${skipped ? 'opacity-50' : ''}`}>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      inputMode="decimal"
+                      className={`${inputCls} pr-8 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                      value={it.km ?? ''}
+                      onChange={(e) => update(k, { km: e.target.value === '' ? null : Number(e.target.value) })}
+                      aria-label={t('lines.km', { stop: it.v || i + 1 })}
+                    />
+                    <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-xs text-slate-400">km</span>
+                  </label>
+                )}
                 <button type="button" className={iconCls} disabled={mu ? !mu.op : i === 0} onClick={() => (mu ? mu.op && runFork(mu.op) : move(i, -1))} aria-label={t('lines.moveUp')}>
                   ↑
                 </button>
@@ -1233,6 +1319,7 @@ function LineEditor({
               </Fragment>
             )
           })}
+          {forks.bottom?.at === cur.keys.length && forkRow(false)}
         </ol>
         {ends2(false)}
         <button type="button" className={btnGhostCls} onClick={reverse}>

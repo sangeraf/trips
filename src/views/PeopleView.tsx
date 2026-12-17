@@ -7,6 +7,7 @@ import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, inputCls, Sectio
 import { deleteRecord, findPersonCollision, renamePerson } from '../db/repo'
 import type { Dataset } from '../db/types'
 import { useFormat, lineLabel } from '../i18n'
+import { useBackStep } from '../lib/back'
 import { airlineKey, flightRouteKey, groupBy, groupFlights, lineKey, one, PEOPLE_SORTS, peopleStats, RANKS, routeKey, sortPeople, type PeopleSortBy, type PersonStats } from '../lib/stats'
 
 
@@ -34,6 +35,7 @@ export function PeopleView({ ds }: { ds: Dataset }) {
   const [sort, setSort] = useState<PeopleSortBy>('count')
   const stats = useMemo(() => peopleStats(ds.trips, ds.people, ds.flights), [ds.trips, ds.people, ds.flights])
   const open = stats.find((s) => s.person.id === openId)
+  useBackStep(!!openId, () => setOpenId(null))
 
   if (open) return <PersonDetail s={open} ds={ds} onBack={() => setOpenId(null)} />
   if (!stats.length) return <Empty>{t('people.empty')}</Empty>
@@ -47,19 +49,25 @@ export function PeopleView({ ds }: { ds: Dataset }) {
               <div className="break-words text-lg font-semibold">{s.person.name}</div>
               {s.count > 0 && <div className="mt-0.5 text-xs text-slate-500">{modeLine(s)}</div>}
             </div>
-            <div className="grid shrink-0 grid-cols-[auto_auto_auto] items-center gap-x-2 gap-y-1 text-sm tabular-nums text-slate-600 dark:text-slate-300">
-              <span className="text-teal-700 dark:text-teal-400" title={t('people.trips')}>
-                <BusIcon />
-                <span className="sr-only">{t('people.trips')}</span>
-              </span>
-              <span className="text-right">{s.count}×</span>
-              <span className="text-right">{f.hours(s.minutes)}</span>
-              <span className="text-sky-700 dark:text-sky-400" title={t('people.flights')}>
-                <PlaneIcon />
-                <span className="sr-only">{t('people.flights')}</span>
-              </span>
-              <span className="text-right">{s.flights.count}×</span>
-              <span className="text-right">{f.hours(s.flights.minutes)}</span>
+            <div className="grid shrink-0 grid-cols-[auto_auto] items-center gap-x-2 gap-y-1 text-sm tabular-nums text-slate-600 dark:text-slate-300">
+              {s.count > 0 && (
+                <>
+                  <span className="text-teal-700 dark:text-teal-400" title={t('people.trips')}>
+                    <BusIcon />
+                    <span className="sr-only">{t('people.trips')}</span>
+                  </span>
+                  <span className="text-right">{f.rank(s, sort)}</span>
+                </>
+              )}
+              {s.flights.count > 0 && (
+                <>
+                  <span className="text-sky-700 dark:text-sky-400" title={t('people.flights')}>
+                    <PlaneIcon />
+                    <span className="sr-only">{t('people.flights')}</span>
+                  </span>
+                  <span className="text-right">{f.rank(s.flights, sort)}</span>
+                </>
+              )}
             </div>
           </div>
         </Card>
@@ -108,10 +116,18 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
       <StatTiles
         paired
         tiles={[
-          { label: t('stats.trips'), value: String(s.count) },
-          { label: t('people.tripTime'), value: f.hours(s.minutes) },
-          { label: t('fstats.flights'), value: String(s.flights.count) },
-          { label: t('people.flightTime'), value: f.hours(s.flights.minutes) },
+          ...(s.count > 0 || !s.flights.count
+            ? [
+                { label: t('stats.trips'), value: String(s.count) },
+                { label: t('people.tripTime'), value: f.hours(s.minutes) },
+              ]
+            : []),
+          ...(s.flights.count > 0
+            ? [
+                { label: t('fstats.flights'), value: String(s.flights.count) },
+                { label: t('people.flightTime'), value: f.hours(s.flights.minutes) },
+              ]
+            : []),
         ]}
       />
       {s.count > 0 && (

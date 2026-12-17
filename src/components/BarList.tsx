@@ -11,20 +11,21 @@ export function BarList({
   limit = 5,
   showKm,
   onClick,
-  by = 'count',
+  by,
   countOnly,
 }: {
   items: Agg[]
   limit?: number
   showKm?: boolean
   onClick?: (a: Agg) => void
+  /** The ranking chosen by the user; only its value is shown. Without it the full summary is shown. */
   by?: RankBy
   /** Hide time and always rank by count (e.g. places, where a trip's time belongs to neither end). */
   countOnly?: boolean
 }) {
   const { t } = useTranslation()
   const f = useFormat()
-  const rank = countOnly ? 'count' : by
+  const rank = countOnly || !by ? 'count' : by
   const metric = (a: Agg) => rankValue(a, rank)
   const sorted = rank === 'count' ? items : sortAgg(items, rank)
   const top = sorted.slice(0, limit)
@@ -42,7 +43,7 @@ export function BarList({
           <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
             <span className="min-w-0 break-words font-medium">{a.label || '—'}</span>
             <span className="ml-auto min-w-0 text-right text-slate-500">
-              {countOnly ? `${a.count}×` : f.agg(a, showKm || rank === 'distance')}
+              {countOnly ? `${a.count}×` : by ? f.rank(a, by) : f.agg(a, showKm)}
             </span>
           </div>
           <div className="mt-1 h-1.5 rounded bg-slate-100 dark:bg-slate-700">

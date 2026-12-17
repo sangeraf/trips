@@ -8,6 +8,7 @@ import { syncNow, useSyncState } from '../lib/autosync'
 import { exportCsv, exportFlightsCsv, exportJson, parseBackup, saveFile } from '../lib/backup'
 import { repoInfo } from '../lib/github'
 import { todayIso } from '../lib/text'
+import { APK_URL, externalTarget } from '../lib/update'
 import { isConfigured, TEXT_SIZE_PX, useSettings, type BranchView, type Lang, type TextSize, type TrafficSide } from '../store/settings'
 
 export function SettingsView({ ds }: { ds: Dataset }) {
@@ -172,6 +173,11 @@ export function SettingsView({ ds }: { ds: Dataset }) {
         </div>
         {importMsg && <p className="text-sm text-slate-500">{importMsg}</p>}
       </Section>
+      <div className="flex justify-center">
+        <a href={APK_URL} target={externalTarget()} rel="noopener noreferrer" className={btnGhostCls}>
+          {t('settings.apk')}
+        </a>
+      </div>
       <p className="text-center text-sm text-slate-500">
         {t('settings.version')} {__VERSION__}
         <span className="block text-xs text-slate-400">
