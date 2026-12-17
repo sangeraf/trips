@@ -1004,7 +1004,12 @@ function LineEditor({
     // Numbers on an other branch without stops end at the junction stop.
     const crosses = (r: EdRoute, n: number) =>
       other.size ? r.keys.includes(j) && other.has(r.keys[r.keys.indexOf(j) + 1]) : ls[1 - x].routes.includes(n)
-    const op = (next: EdRoute[], ask?: string): ForkOp | undefined => (savable(f(next).map(toRoute)) ? { next: f(next), ask } : undefined)
+    // A branch without stops exists only through its junction, so a move must not merge it away.
+    const keepsFork = (lr: LineRoute[]) => lk.every((l) => l.size) || ((l) => (top ? l?.top : l?.bottom)?.length === 2)(lineLayout(lr))
+    const op = (next: EdRoute[], ask?: string): ForkOp | undefined => {
+      const lr = f(next).map(toRoute)
+      return savable(lr) && keepsFork(lr) ? { next: f(next), ask } : undefined
+    }
     const ask = (ns: number[]) => {
       const served = ns.filter((n) => !rs[n].skip.includes(j)).map((n) => clean(rs[n].line) || '?')
       return served.length ? t('lines.confirmDropStop', { stop: name(j), numbers: served.join(', ') }) : undefined
