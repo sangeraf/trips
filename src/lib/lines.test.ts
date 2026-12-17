@@ -224,4 +224,9 @@ describe('drawnRoutes', () => {
     expect(drawnRoutes(l)[1].stops).toEqual(S)
     expect(drawnRoutes({ line: '7', stops: S, skip: [3] })[0].stops).toEqual(S)
   })
+  it('keeps a skipped end stop that another number passes on its way to its branch', () => {
+    const l = { line: '4', stops: ['A', 'B', 'C', 'D', 'E'], skip: [3, 4], more: [{ line: '6', stops: ['A', 'B', 'C', 'D', 'F'], skip: [3] }, { line: '7', stops: ['A', 'B', 'C', 'D', 'E', 'H'], skip: [3, 4] }] }
+    expect(drawnRoutes(l)[0].stops).toEqual(['A', 'B', 'C', 'D', 'E'])
+    expect(lineLayout(drawnRoutes(l))).not.toBeNull()
+  })
 })

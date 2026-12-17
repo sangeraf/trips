@@ -50,9 +50,19 @@ export const lineRoutes = (l: LineRoutes): LineRoute[] => [{ line: l.line, stops
 export function drawnRoutes(l: LineRoutes): LineRoute[] {
   const routes = lineRoutes(l)
   if (routes.length < 2) return routes
-  const served = new Set(routes.flatMap((r) => r.stops.flatMap((s, i) => (r.skip?.includes(i) ? [] : [low(s)]))))
+  // A stop can go only if every number that has it skips it within a run of skipped stops at one of its ends.
+  const atEnd = (r: LineRoute) => {
+    const sk = (i: number) => !!r.skip?.includes(i)
+    const n = r.stops.length
+    let [a, b] = [0, n - 1]
+    while (a < n && sk(a)) a++
+    while (b >= 0 && sk(b)) b--
+    return r.stops.filter((_, i) => i < a || i > b).map(low)
+  }
+  const ends = routes.map((r) => new Set(atEnd(r)))
+  const idleStop = (s: string) => routes.every((r, n) => ends[n].has(s) || !r.stops.some((x) => low(x) === s))
   return routes.map((r) => {
-    const idle = (i: number) => !!r.skip?.includes(i) && !served.has(low(r.stops[i]))
+    const idle = (i: number) => !!r.skip?.includes(i) && idleStop(low(r.stops[i]))
     let [a, b] = [0, r.stops.length - 1]
     while (a < b && idle(a)) a++
     while (b > a && idle(b)) b--
