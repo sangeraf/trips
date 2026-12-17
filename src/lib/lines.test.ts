@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SavedLine, Trip } from '../db/types'
-import { JUNCTION, edgeKey, findLine, lineDistance, lineGraph, lineLayout, lineLoad, lineTrips, routeError, routeStops, tripLineIdentity, withLineStops, type Route } from './lines'
+import { JUNCTION, drawnRoutes, edgeKey, findLine, lineDistance, lineGraph, lineLayout, lineLoad, lineTrips, routeError, routeStops, tripLineIdentity, withLineStops, type Route } from './lines'
 
 const line: SavedLine = {
   id: 'l1',
@@ -208,5 +208,20 @@ describe('lineDistance', () => {
     expect(lineDistance(l, 'Budapest', 'Kecskemét')).toBeNull()
     expect(lineDistance(l, '', 'Szeged')).toBeNull()
     expect(lineDistance({ ...l, kms: undefined }, 'Budapest', 'Szeged')).toBeNull()
+  })
+})
+
+describe('drawnRoutes', () => {
+  const S = ['A', 'B', 'C', 'D']
+  it('draws a branch nobody serves as a shorter line ending at the junction', () => {
+    const l = { line: '7', stops: S, more: [{ line: '7E', stops: ['A', 'B', 'X', 'Y'], skip: [2, 3], kms: [0, 1, 2, 3] }] }
+    const [, e] = drawnRoutes(l)
+    expect(e).toMatchObject({ stops: ['A', 'B'], skip: [], kms: [0, 1] })
+    expect(lineLayout(drawnRoutes(l))?.bottom).toEqual([])
+  })
+  it('keeps skipped end stops another number serves, and single numbers as saved', () => {
+    const l = { line: '7', stops: S, more: [{ line: '7A', stops: S, skip: [2, 3] }] }
+    expect(drawnRoutes(l)[1].stops).toEqual(S)
+    expect(drawnRoutes({ line: '7', stops: S, skip: [3] })[0].stops).toEqual(S)
   })
 })

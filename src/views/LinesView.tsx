@@ -8,7 +8,7 @@ import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, inputCls, Sectio
 import { deleteLine, emptyLine, saveLine, type LineDraft } from '../db/repo'
 import { CITY_TYPES, LONG_TYPES, plateKind, type Dataset, type LineRoute, type SavedLine, type StopDir, type Trip } from '../db/types'
 import { bodyTypeLabel, subtypeLabel, useFormat } from '../i18n'
-import { isJunction, isTwin, lineGraph, lineHas, lineLayout, lineLoad, lineRoutes, lineTrips, routeError, routeStops, sameText, served, type Branch, type GraphBlock, type Leg, type LineLoad, type Route } from '../lib/lines'
+import { isJunction, isTwin, lineGraph, lineHas, lineLayout, lineLoad, drawnRoutes, lineRoutes, lineTrips, routeError, routeStops, sameText, served, type Branch, type GraphBlock, type Leg, type LineLoad, type Route } from '../lib/lines'
 import { avgMin, filterTrips, groupBy, one, summarize, type RankBy } from '../lib/stats'
 import { clean } from '../lib/text'
 import { cityOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
@@ -647,7 +647,7 @@ function LoadGraph({ line, load }: { line: SavedLine; load: LineLoad }) {
   const { t } = useTranslation()
   const trafficSide = useSettings((s) => s.trafficSide)
   const [ref, width] = useWidth<HTMLDivElement>()
-  const routes = useMemo(() => lineRoutes(line), [line])
+  const routes = useMemo(() => drawnRoutes(line), [line])
   const layout = useMemo(() => lineLayout(routes) ?? { trunk: served(routes[0]), top: [], bottom: [] }, [routes])
   const s = layout.trunk.stops
   const ends = (legs: Leg[], top: boolean, fallback: string) => (legs.length ? legs.map((l) => legEnd(l, top)).join(' / ') : fallback)

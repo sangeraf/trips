@@ -43,6 +43,25 @@ export type LineRoutes = Pick<SavedLine, 'line' | 'stops' | 'dirs' | 'skip' | 'c
 /** The line's numbers, the record's own one first. */
 export const lineRoutes = (l: LineRoutes): LineRoute[] => [{ line: l.line, stops: l.stops, dirs: l.dirs, skip: l.skip, color: l.color, kms: l.kms }, ...(l.more ?? [])]
 
+/**
+ * The numbers as drawn: stops at a number's ends that it skips and that no number serves are left out, so a branch
+ * nobody serves is drawn as a shorter line ending at the junction. Single numbers are drawn as saved.
+ */
+export function drawnRoutes(l: LineRoutes): LineRoute[] {
+  const routes = lineRoutes(l)
+  if (routes.length < 2) return routes
+  const served = new Set(routes.flatMap((r) => r.stops.flatMap((s, i) => (r.skip?.includes(i) ? [] : [low(s)]))))
+  return routes.map((r) => {
+    const idle = (i: number) => !!r.skip?.includes(i) && !served.has(low(r.stops[i]))
+    let [a, b] = [0, r.stops.length - 1]
+    while (a < b && idle(a)) a++
+    while (b > a && idle(b)) b--
+    if (b - a < 1 || (a === 0 && b === r.stops.length - 1)) return r
+    const pick = <T,>(xs?: T[]) => xs?.slice(a, b + 1)
+    return { ...r, stops: r.stops.slice(a, b + 1), dirs: pick(r.dirs), kms: pick(r.kms), skip: r.skip?.filter((i) => i >= a && i <= b).map((i) => i - a) }
+  })
+}
+
 export const routeIndex = (l: LineRoutes, number: string) => lineRoutes(l).findIndex((r) => sameText(r.line, number))
 
 /** Whether a trip's line is one of the saved line's numbers. */
@@ -132,7 +151,7 @@ export interface LineLoad {
 
 /** A ride from A to D counts on every segment its number travels: A–B, B–C and C–D, also past stops it skips. */
 export function lineLoad(l: LineRoutes, trips: Trip[]): LineLoad {
-  const routes = lineRoutes(l)
+  const routes = drawnRoutes(l)
   const runs = graphRoutes(routes, routes.length > 1 ? lineLayout(routes) : null).map(served)
   const walks = runs.map(lineWalk)
   const byRoute = routes.map(() => new Map<string, number>())
