@@ -230,3 +230,22 @@ describe('drawnRoutes', () => {
     expect(lineLayout(drawnRoutes(l))).not.toBeNull()
   })
 })
+
+describe('branches without stops', () => {
+  const S = ['A', 'B', 'C', 'D']
+  it('keep a fork where a flagged number ends', () => {
+    const lay = lineLayout([{ line: '4', stops: S }, { line: '6', stops: ['A', 'B'], stubs: ['bottom'] }])!
+    expect(lay.bottom.map((l) => l.routes)).toEqual([[0], [1]])
+    expect(lay.bottom[1].path.stops).toEqual([JUNCTION.bottom])
+    expect(lay.trunk.stops).toEqual(['A', 'B', JUNCTION.bottom])
+  })
+  it('work for the first number too, and are ignored where they mean nothing', () => {
+    const lay = lineLayout([{ line: '4', stops: ['A', 'B'], stubs: ['bottom'] }, { line: '6', stops: S }])!
+    expect(lay.bottom.map((l) => l.routes)).toEqual([[0], [1]])
+    expect(lay.bottom[1].path.stops).toEqual([JUNCTION.bottom, 'C', 'D'])
+    expect(lineLayout([{ line: '4', stops: S }, { line: '6', stops: S, stubs: ['bottom'] }])!.bottom).toEqual([])
+  })
+  it('are drawn as shorter lines', () => {
+    expect(lineLayout(drawnRoutes({ line: '4', stops: S, more: [{ line: '6', stops: ['A', 'B'], stubs: ['bottom'] }] }))!.bottom).toEqual([])
+  })
+})

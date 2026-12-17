@@ -38,17 +38,18 @@ export function sameLine(a: LineIdentity, b: LineIdentity): boolean {
   )
 }
 
-export type LineRoutes = Pick<SavedLine, 'line' | 'stops' | 'dirs' | 'skip' | 'color' | 'kms' | 'more'>
+export type LineRoutes = Pick<SavedLine, 'line' | 'stops' | 'dirs' | 'skip' | 'color' | 'kms' | 'stubs' | 'more'>
 
 /** The line's numbers, the record's own one first. */
-export const lineRoutes = (l: LineRoutes): LineRoute[] => [{ line: l.line, stops: l.stops, dirs: l.dirs, skip: l.skip, color: l.color, kms: l.kms }, ...(l.more ?? [])]
+export const lineRoutes = (l: LineRoutes): LineRoute[] => [{ line: l.line, stops: l.stops, dirs: l.dirs, skip: l.skip, color: l.color, kms: l.kms, stubs: l.stubs }, ...(l.more ?? [])]
 
 /**
  * The numbers as drawn: stops at a number's ends that it skips and that no number serves are left out, so a branch
- * nobody serves is drawn as a shorter line ending at the junction. Single numbers are drawn as saved.
+ * nobody serves is drawn as a shorter line ending at the junction, as is a branch without stops. Single numbers are
+ * drawn as saved.
  */
 export function drawnRoutes(l: LineRoutes): LineRoute[] {
-  const routes = lineRoutes(l)
+  const routes = lineRoutes(l).map((r) => (r.stubs ? { ...r, stubs: undefined } : r))
   if (routes.length < 2) return routes
   // A stop can go only if every number that has it skips it within a run of skipped stops at one of its ends.
   const atEnd = (r: LineRoute) => {
@@ -268,18 +269,22 @@ export interface LineLayout {
 export function lineLayout(routes: LineRoute[]): LineLayout | null {
   const T = routes[0].stops
   const at = new Map(T.map((s, i) => [low(s), i]))
-  type Own = { fork: number; own: string[] }
+  type Own = { fork: number; own: string[]; n: number }
   const tops: Own[] = []
   const bottoms: Own[] = []
-  for (const r of routes.slice(1)) {
+  for (const [n, r] of routes.entries()) {
+    if (!n) continue
     const p = r.stops.map((s) => at.get(low(s)) ?? -1)
     const first = p.findIndex((x) => x >= 0)
     if (first < 0) return null
     let last = first
     while (last + 1 < p.length && p[last + 1] === p[last] + 1) last++
     if (p.slice(last + 1).some((x) => x >= 0)) return null
-    if (first > 0) tops.push({ fork: p[first], own: r.stops.slice(0, first) })
-    if (last < p.length - 1) bottoms.push({ fork: p[last], own: r.stops.slice(last + 1) })
+    // A branch without stops of its own leaves at the number's last stop on the first number.
+    if (first > 0) tops.push({ fork: p[first], own: r.stops.slice(0, first), n })
+    else if (r.stubs?.includes('top') && p[first] > 0) tops.push({ fork: p[first], own: [], n })
+    if (last < p.length - 1) bottoms.push({ fork: p[last], own: r.stops.slice(last + 1), n })
+    else if (r.stubs?.includes('bottom') && p[last] < T.length - 1) bottoms.push({ fork: p[last], own: [], n })
   }
   const same = (a: string[], b: string[]) => a.every((x, i) => low(x) === low(b[i]))
   // Stops of their own that leave at the same place must be one stretch, the shorter one part of the longer.
@@ -290,6 +295,11 @@ export function lineLayout(routes: LineRoute[]): LineLayout | null {
       return same(s, top ? l.slice(l.length - s.length) : l) ? l : null
     }, [])
   const side = (xs: Own[], end: number, top: boolean) => {
+    // The first number on a branch without stops: what the others run on beyond its end is the other branch.
+    if (routes[0].stubs?.includes(top ? 'top' : 'bottom') && xs.length && xs.every((o) => o.fork === end)) {
+      const own = merge(xs, top)
+      return own ? { ext: [], fork: end, own, bare: [0], empty: own.length ? [] : xs.map((o) => o.n) } : null
+    }
     const ext = merge(
       xs.filter((o) => o.fork === end),
       top,
@@ -297,7 +307,7 @@ export function lineLayout(routes: LineRoute[]): LineLayout | null {
     const rest = xs.filter((o) => o.fork !== end)
     if (!ext || rest.some((o) => o.fork !== rest[0].fork)) return null
     const own = rest.length ? merge(rest, top) : []
-    return own ? { ext, fork: rest.length ? rest[0].fork : -1, own } : null
+    return own ? { ext, fork: rest.length ? rest[0].fork : -1, own, bare: [] as number[], empty: own.length ? [] : rest.map((o) => o.n) } : null
   }
   const up = side(tops, 0, true)
   const down = side(bottoms, T.length - 1, false)
@@ -317,14 +327,15 @@ export function lineLayout(routes: LineRoute[]): LineLayout | null {
     const s = withTwins(stops, dirs, tw)
     return { stops: s, dirs: s.map((x) => dirOf(x, dirs)) }
   }
-  const leg = (stops: string[], own: string[]): Leg => {
+  // Numbers on a branch without stops are on it by their flag; the others by the stops they have on it.
+  const leg = (stops: string[], own: string[], flagged: number[]): Leg => {
     const set = new Set(own.map(low))
-    return { path: path(stops), routes: routes.flatMap((r, i) => (r.stops.some((s) => set.has(low(s))) ? [i] : [])) }
+    return { path: path(stops), routes: routes.flatMap((r, i) => (flagged.includes(i) || r.stops.some((s) => set.has(low(s))) ? [i] : [])) }
   }
   return {
     trunk: path(trunk),
-    top: topLegs.map((l) => leg(l, l.slice(0, -1))),
-    bottom: bottomLegs.map((l) => leg(l, l.slice(1))),
+    top: topLegs.map((l, i) => leg(l, l.slice(0, -1), i ? up.empty : up.bare)),
+    bottom: bottomLegs.map((l, i) => leg(l, l.slice(1), i ? down.empty : down.bare)),
   }
 }
 

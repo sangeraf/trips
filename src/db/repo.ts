@@ -638,6 +638,7 @@ function cleanRoute(r: LineRoute): LineRoute {
     skip: skip.length ? skip : undefined,
     color: r.color,
     kms: stops.some((x) => x.km != null) ? stops.map((x) => x.km) : undefined,
+    stubs: r.stubs?.length ? r.stubs : undefined,
   }
 }
 
