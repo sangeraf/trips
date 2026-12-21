@@ -67,8 +67,10 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   // A long-distance line with kilometre posts gives the distance; it is filled in whenever the stops change.
   const lineKm = d.mode === 'long' && savedLine ? lineDistance(savedLine, d.from, d.to) : null
   const [kmSeen, setKmSeen] = useState(lineKm)
+  const [kmTyped, setKmTyped] = useState(false)
   if (kmSeen !== lineKm) {
     setKmSeen(lineKm)
+    setKmTyped(false)
     if (lineKm != null) set('distanceKm', lineKm)
     // An unknown post clears the previous automatic value, but not one typed by hand.
     else if (kmSeen != null && d.distanceKm === kmSeen) set('distanceKm', null)
@@ -313,7 +315,18 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
             inputMode="decimal"
             value={d.distanceKm == null ? '' : String(d.distanceKm)}
             onChange={(v) => set('distanceKm', v === '' ? null : Number(v))}
-            dflt={lineKm != null ? { text: f.km(lineKm), on: d.distanceKm === lineKm, setOn: (on) => on && set('distanceKm', lineKm) } : null}
+            dflt={
+              lineKm == null
+                ? null
+                : {
+                    text: f.km(lineKm),
+                    on: !kmTyped && d.distanceKm === lineKm,
+                    setOn: (on) => {
+                      setKmTyped(!on)
+                      if (on) set('distanceKm', lineKm)
+                    },
+                  }
+            }
           />
         </Field>
       )}
