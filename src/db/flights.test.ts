@@ -69,6 +69,17 @@ describe('saveFlight', () => {
     expect(anna.flights.minutes).toBe(165)
   })
 
+  it('counts car trips apart from other trips, for the driver too', async () => {
+    const car = { ...emptyDraft('car'), date: '2026-07-01', departureTime: '10:00', arrivalTime: '11:00' }
+    await saveTrip({ ...car, carType: 'personal', driver: 'Béla', companions: ['Anna'] }, d)
+    await saveTrip({ ...car, carType: 'taxi', companions: ['Anna'] }, d)
+    await saveTrip({ ...emptyDraft('city'), date: '2026-07-01', transitType: 'bus', departureTime: '10:00', arrivalTime: '10:20', companions: ['Anna'] }, d)
+    const ds = await loadAll(d)
+    const [anna, bela] = ['Anna', 'Béla'].map((n) => peopleStats(ds.trips, ds.people).find((p) => p.person.name === n)!)
+    expect([anna.count, anna.minutes, anna.cars.count, anna.cars.minutes, anna.perMode.car]).toEqual([1, 20, 2, 120, 2])
+    expect([bela.count, bela.cars.count, bela.driven]).toEqual([0, 1, 1])
+  })
+
   it('keeps a typed distance and round-trips through the draft', async () => {
     const f = await saveFlight({ ...draft(), distanceKm: 1500, distanceManual: true, travelClass: 'business', seatType: 'aisle', seat: '3c' }, 1450, d)
     expect(f.distanceKm).toBe(1500)

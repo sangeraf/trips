@@ -17,12 +17,13 @@ type DistRank = (typeof DIST_RANKS)[number]
 const OTHER_RANKS = ['count', 'time'] as const satisfies readonly RankBy[]
 const SUBTYPES: Record<Mode, readonly string[]> = { city: CITY_TYPES, car: CAR_TYPES, long: LONG_TYPES }
 
-export function StatsView({ ds }: { ds: Dataset }) {
+/** Statistics of the trips of `modes`; with several, a picker narrows them to one. */
+export function StatsView({ ds, modes }: { ds: Dataset; modes: Mode[] }) {
   const { t } = useTranslation()
   const f = useFormat()
-  const period = usePeriod(useMemo(() => ds.trips.filter((x) => !x.deleted).map((x) => x.date), [ds.trips]))
+  const period = usePeriod(useMemo(() => ds.trips.filter((x) => !x.deleted && modes.includes(x.mode)).map((x) => x.date), [ds.trips, modes]))
   const { from, to } = period
-  const [mode, setMode] = useState<Mode | ''>('')
+  const [mode, setMode] = useState<Mode | ''>(modes.length === 1 ? modes[0] : '')
   const [sub, setSub] = useState('')
   const [dist, setDist] = useState<DistRank>('count')
   const [rank, setRank] = useState<RankBy>('count')
@@ -39,7 +40,7 @@ export function StatsView({ ds }: { ds: Dataset }) {
   }
 
   const s = useMemo(() => {
-    const trips = filterTrips(ds.trips, { from, to, mode }).filter((x) => !sub || subtypeOf(x) === sub)
+    const trips = filterTrips(ds.trips, { from, to, mode }).filter((x) => modes.includes(x.mode) && (!sub || subtypeOf(x) === sub))
     const city = trips.filter((x) => x.mode === 'city')
     const unitType = new Map(ds.vehicleUnits.map((u) => [u.id, u.vehicleTypeId]))
     const types = new Map(ds.vehicleTypes.map((v) => [v.id, v]))
@@ -87,7 +88,7 @@ export function StatsView({ ds }: { ds: Dataset }) {
         (x) => lineLabel(x, t),
       ),
     }
-  }, [ds.trips, ds.vehicleUnits, ds.vehicleTypes, from, to, mode, sub, t])
+  }, [ds.trips, ds.vehicleUnits, ds.vehicleTypes, modes, from, to, mode, sub, t])
 
   const none = <p className="text-sm text-slate-500">{t('stats.none')}</p>
   const distFormat = (v: number) => (dist === 'count' ? String(v) : dist === 'time' ? f.hours(v) : f.km(v))
@@ -107,16 +108,13 @@ export function StatsView({ ds }: { ds: Dataset }) {
     <div className="space-y-5">
       <div className="space-y-2">
         <PeriodPicker period={period} />
-        <Segmented
-          value={mode}
-          onChange={chooseMode}
-          options={[
-            { value: '' as const, label: t('common.allModes') },
-            { value: 'city' as const, label: t('mode.city') },
-            { value: 'car' as const, label: t('mode.car') },
-            { value: 'long' as const, label: t('mode.long') },
-          ]}
-        />
+        {modes.length > 1 && (
+          <Segmented
+            value={mode}
+            onChange={chooseMode}
+            options={[{ value: '' as const, label: t('common.allModes') }, ...modes.map((m) => ({ value: m, label: t(`mode.${m}`) }))]}
+          />
+        )}
         {mode && (
           <Segmented
             value={sub}

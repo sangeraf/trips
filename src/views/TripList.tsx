@@ -35,10 +35,11 @@ export function TripBadge({ trip }: { trip: Trip }) {
   )
 }
 
-export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => void }) {
+/** Lists the trips of `modes`; with several, a picker narrows it to one. */
+export function TripList({ ds, modes, onOpen }: { ds: Dataset; modes: Mode[]; onOpen: (t: Trip) => void }) {
   const { t } = useTranslation()
   const f = useFormat()
-  const [mode, setMode] = useState<Mode | ''>('')
+  const [mode, setMode] = useState<Mode | ''>(modes.length === 1 ? modes[0] : '')
   const [sub, setSub] = useState('')
   const [q, setQ] = useState('')
   const defaultCity = useSettings((x) => x.defaultCity)
@@ -49,7 +50,7 @@ export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => voi
 
   const list = useMemo(() => {
     const nq = normalize(q)
-    return newestFirst(ds.trips.filter((tr) => !tr.deleted))
+    return newestFirst(ds.trips.filter((tr) => !tr.deleted && modes.includes(tr.mode)))
       .filter((tr) => !tr.deleted && (!mode || tr.mode === mode) && (!sub || subtypeOf(tr) === sub))
       .filter((tr) => {
         if (!nq) return true
@@ -66,7 +67,7 @@ export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => voi
         ].join(' ')
         return normalize(hay).includes(nq)
       })
-  }, [ds.trips, mode, sub, q, units, types, people, t])
+  }, [ds.trips, modes, mode, sub, q, units, types, people, t])
 
   const groups = useMemo(() => {
     const m = new Map<string, Trip[]>()
@@ -78,21 +79,25 @@ export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => voi
   return (
     <div className="space-y-3">
       <div className="flex gap-2">
-        <select
-          className={`${inputCls} w-auto`}
-          value={mode}
-          onChange={(e) => {
-            setMode(e.target.value as Mode | '')
-            setSub('')
-          }}
-        >
-          <option value="">{t('common.allModes')}</option>
-          <option value="city">{t('mode.city')}</option>
-          <option value="car">{t('mode.car')}</option>
-          <option value="long">{t('mode.long')}</option>
-        </select>
+        {modes.length > 1 && (
+          <select
+            className={`${inputCls} !w-auto`}
+            value={mode}
+            onChange={(e) => {
+              setMode(e.target.value as Mode | '')
+              setSub('')
+            }}
+          >
+            <option value="">{t('common.allModes')}</option>
+            {modes.map((m) => (
+              <option key={m} value={m}>
+                {t(`mode.${m}`)}
+              </option>
+            ))}
+          </select>
+        )}
         {subs.length > 0 && (
-          <select className={`${inputCls} w-auto`} value={sub} onChange={(e) => setSub(e.target.value)}>
+          <select className={`${inputCls} !w-auto`} value={sub} onChange={(e) => setSub(e.target.value)}>
             <option value="">{t('common.all')}</option>
             {subs.map((s) => (
               <option key={s} value={s}>
@@ -103,7 +108,7 @@ export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => voi
         )}
         <Input wrapCls="min-w-0 flex-1" placeholder={t('common.search')} value={q} onChange={setQ} />
       </div>
-      {!list.length && <Empty>{t(ds.trips.some((x) => !x.deleted) ? 'list.noMatch' : 'list.empty')}</Empty>}
+      {!list.length && <Empty>{t(ds.trips.some((x) => !x.deleted && modes.includes(x.mode)) ? 'list.noMatch' : 'list.empty')}</Empty>}
       {groups.map(([date, items]) => (
         <div key={date} className="space-y-2">
           <h3 className="text-sm font-semibold text-slate-500">{f.date(date)}</h3>

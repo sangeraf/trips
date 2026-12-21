@@ -186,7 +186,8 @@ export interface PersonStats extends Agg {
   person: Person
   perMode: Record<Mode, number>
   driven: number
-  /** Flights are counted separately and never added to the trip totals. */
+  /** Car trips (as driver or passenger) and flights are counted separately and never added to the trip totals. */
+  cars: Agg
   flights: Agg
 }
 
@@ -199,6 +200,7 @@ export function peopleStats(trips: Trip[], people: Person[], flights: Flight[] =
       person: p,
       perMode: { car: 0, city: 0, long: 0 },
       driven: 0,
+      cars: emptyAgg(p.id, p.name),
       flights: emptyAgg(p.id, p.name),
     })
   }
@@ -211,14 +213,15 @@ export function peopleStats(trips: Trip[], people: Person[], flights: Flight[] =
   }
   for (const t of trips) {
     if (t.deleted) continue
-    for (const id of new Set(t.companionIds)) {
+    const driverId = t.mode === 'car' && t.carType === 'personal' ? t.driverId : null
+    for (const id of new Set([...t.companionIds, ...(driverId ? [driverId] : [])])) {
       const s = byId.get(id)
       if (!s) continue
-      add(s, t)
-      s.perMode[t.mode]++
+      add(t.mode === 'car' ? s.cars : s, t)
+      if (t.companionIds.includes(id)) s.perMode[t.mode]++
     }
-    if (t.mode === 'car' && t.carType === 'personal' && t.driverId) {
-      const s = byId.get(t.driverId)
+    if (driverId) {
+      const s = byId.get(driverId)
       if (s) s.driven++
     }
   }
@@ -317,10 +320,12 @@ export type RankBy = (typeof STATS_RANKS)[number]
 export const SORTS = ['abc', ...RANKS] as const
 export type SortBy = (typeof SORTS)[number]
 /** People can also be sorted by their separate flight totals. */
-export const PEOPLE_SORTS = ['abc', 'count', 'time', 'flightCount', 'flightTime'] as const
+export const PEOPLE_SORTS = ['abc', 'count', 'time', 'carCount', 'carTime', 'flightCount', 'flightTime'] as const
 export type PeopleSortBy = (typeof PEOPLE_SORTS)[number]
 
 export function sortPeople(list: PersonStats[], by: PeopleSortBy): PersonStats[] {
+  if (by === 'carCount') return [...list].sort((a, b) => b.cars.count - a.cars.count || b.cars.minutes - a.cars.minutes)
+  if (by === 'carTime') return [...list].sort((a, b) => b.cars.minutes - a.cars.minutes || b.cars.count - a.cars.count)
   if (by === 'flightCount') return [...list].sort((a, b) => b.flights.count - a.flights.count || b.flights.minutes - a.flights.minutes)
   if (by === 'flightTime') return [...list].sort((a, b) => b.flights.minutes - a.flights.minutes || b.flights.count - a.flights.count)
   return sortAgg(list, by)
