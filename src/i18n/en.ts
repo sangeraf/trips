@@ -175,6 +175,7 @@ const en = {
   },
   route: {
     busy: 'Calculating the route…',
+    calc: 'Calculate the route',
     source: 'Route: © OpenStreetMap',
     failed: "Couldn't calculate the route. Retry",
   },

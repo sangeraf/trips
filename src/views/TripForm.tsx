@@ -106,7 +106,12 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   // The route is recalculated after the ends stop changing, unless a distance was typed; a failure waits for ↻.
   const routeSig = d.mode === 'car' ? JSON.stringify([ends.start, ends.end]) : ''
   const lastSig = useRef(routeSig)
-  const [route, setRoute] = useState<'idle' | 'busy' | 'failed'>('idle')
+  // 'none': a reopened trip whose route was never calculated (e.g. saved offline) offers ↻ without calculating by itself.
+  const [route, setRoute] = useState<'idle' | 'none' | 'busy' | 'failed'>(() => {
+    if (initial.mode !== 'car' || initial.routeKm != null || (initial.distanceKm != null && initial.distanceKm !== initial.routeKm)) return 'idle'
+    const [a, b] = JSON.parse(routeSig) as [Address, Address]
+    return hasAddress(a) && hasAddress(b) ? 'none' : 'idle'
+  })
   const calcRoute = (sig: string) => {
     const [a, b] = JSON.parse(sig) as [Address, Address]
     setRoute('busy')
@@ -416,6 +421,15 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
             <span className="mt-1 block text-xs text-slate-500">{t('route.source')}</span>
           )}
         </Field>
+      )}
+      {d.mode === 'car' && route === 'none' && !typedKm && (
+        <button
+          type="button"
+          className="-mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-left text-sm font-medium text-slate-700 active:bg-slate-100 dark:border-slate-600 dark:text-slate-300"
+          onClick={() => calcRoute(routeSig)}
+        >
+          ↻ {t('route.calc')}
+        </button>
       )}
       {d.mode === 'car' && route === 'failed' && (
         <button

@@ -177,6 +177,7 @@ const hu: Messages = {
   },
   route: {
     busy: 'Útvonal számolása…',
+    calc: 'Útvonal kiszámolása',
     source: 'Útvonal: © OpenStreetMap',
     failed: 'Nem sikerült kiszámolni az útvonalat. Újra',
   },
