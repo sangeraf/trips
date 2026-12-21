@@ -303,7 +303,7 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
       }}
     >
       <Field label={t('field.date')}>
-        <input type="date" required className={inputCls} value={d.date} onChange={(e) => set('date', e.target.value)} />
+        <input type="date" max="9999-12-31" required className={inputCls} value={d.date} onChange={(e) => set('date', e.target.value)} />
       </Field>
 
       <div className="grid grid-cols-2 gap-3">
