@@ -5,10 +5,9 @@ import { CAR_TYPES, CITY_TYPES, LONG_TYPES, type Dataset, type Mode, type Trip }
 import { bodyTypeLabel, carriageLabel, seatColorLabel, subtypeLabel, useFormat } from '../i18n'
 import { calcDelay, formatDuration } from '../lib/duration'
 import { elapsedMin, newestFirst, subtypeOf } from '../lib/stats'
-import { normalize } from '../lib/text'
+import { clip, normalize } from '../lib/text'
 import { useSettings } from '../store/settings'
 
-const NOTE_CHARS = 60
 const sameText = (a: string, b: string) => !!a.trim() && normalize(a) === normalize(b)
 
 const badgeColor: Record<string, string> = {
@@ -139,7 +138,7 @@ export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => voi
               driver && `${t('form.driver')}: ${driver}`,
               companions.length > 0 && `${t('field.companions')}: ${companions.join(', ')}`,
             ]
-            const notes = tr.notes.trim().replace(/\s+/g, ' ')
+            const notes = clip(tr.notes)
             return (
               <Card key={tr.id} onClick={() => onOpen(tr)}>
                 <div className="flex items-start gap-2">
@@ -151,7 +150,7 @@ export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => voi
                     <span key={i}>{x}</span>
                   ))}
                   {notes && (
-                    <span className="min-w-0 break-words italic">{notes.length > NOTE_CHARS ? `${notes.slice(0, NOTE_CHARS).trimEnd()}…` : notes}</span>
+                    <span className="min-w-0 break-words italic">{notes}</span>
                   )}
                 </div>
               </Card>
