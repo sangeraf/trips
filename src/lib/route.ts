@@ -27,8 +27,11 @@ export async function geocode(a: Address): Promise<[number, number]> {
   const key = JSON.stringify(a)
   const hit = coords.get(key)
   if (hit) return hit
-  const base = { format: 'jsonv2', limit: '1', ...(/^[A-Z]{2}$/.test(a.country) ? { countrycodes: a.country.toLowerCase() } : {}) }
+  const country = a.country.trim()
+  const code = /^[a-z]{2}$/i.test(country)
+  const base = { format: 'jsonv2', limit: '1', ...(code ? { countrycodes: country.toLowerCase() } : {}) }
   const structured = new URLSearchParams(base)
+  if (country && !code) structured.set('country', country)
   if (a.street.trim()) structured.set('street', a.street.trim())
   if (a.city.trim()) structured.set('city', a.city.trim())
   if (a.zip.trim()) structured.set('postalcode', a.zip.trim())
