@@ -108,7 +108,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const lastSig = useRef(routeSig)
   // 'none': a reopened trip whose route was never calculated (e.g. saved offline) offers ↻ without calculating by itself.
   const [route, setRoute] = useState<'idle' | 'none' | 'busy' | 'failed'>(() => {
-    if (initial.mode !== 'car' || initial.routeKm != null || (initial.distanceKm != null && initial.distanceKm !== initial.routeKm)) return 'idle'
+    if (initial.mode !== 'car' || initial.routeKm != null) return 'idle'
     const [a, b] = JSON.parse(routeSig) as [Address, Address]
     return hasAddress(a) && hasAddress(b) ? 'none' : 'idle'
   })
