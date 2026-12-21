@@ -4,7 +4,7 @@ import { Card, Empty, inputCls } from '../components/ui'
 import { CAR_TYPES, CITY_TYPES, LONG_TYPES, type Dataset, type Mode, type Trip } from '../db/types'
 import { bodyTypeLabel, carriageLabel, seatColorLabel, subtypeLabel, useFormat } from '../i18n'
 import { formatDuration } from '../lib/duration'
-import { elapsedMin, subtypeOf } from '../lib/stats'
+import { elapsedMin, newestFirst, subtypeOf } from '../lib/stats'
 import { normalize } from '../lib/text'
 import { useSettings } from '../store/settings'
 
@@ -49,7 +49,7 @@ export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => voi
 
   const list = useMemo(() => {
     const nq = normalize(q)
-    return ds.trips
+    return newestFirst(ds.trips)
       .filter((tr) => !tr.deleted && (!mode || tr.mode === mode) && (!sub || subtypeOf(tr) === sub))
       .filter((tr) => {
         if (!nq) return true
@@ -66,7 +66,6 @@ export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => voi
         ].join(' ')
         return normalize(hay).includes(nq)
       })
-      .sort((a, b) => b.date.localeCompare(a.date) || b.departureTime.localeCompare(a.departureTime) || b.createdAt - a.createdAt)
   }, [ds.trips, mode, sub, q, units, types, people, t])
 
   const groups = useMemo(() => {

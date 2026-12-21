@@ -1,6 +1,7 @@
 import type { Dataset, Flight, Mode, Person, Trip, VehicleType, VehicleUnit } from '../db/types'
 import { flightElapsed, routeOf } from './flights'
 import i18n from 'i18next'
+import { parseTime } from './duration'
 import { normalize } from './text'
 
 export interface Filter {
@@ -31,6 +32,28 @@ export const emptyAgg = (key: string, label: string): Agg => ({ key, label, coun
 
 /** Time spent: the actual duration of a long-distance trip when known, otherwise the (scheduled) duration. */
 export const elapsedMin = (t: Trip) => (t.mode === 'long' ? (t.actualDurationMin ?? t.durationMin) : t.durationMin)
+
+/** Minutes after midnight the trip started: departure, else arrival less the duration, else arrival; null without times. */
+export function startMin(t: Trip): number | null {
+  const dep = parseTime(t.departureTime) ?? (t.mode === 'long' ? parseTime(t.actualDeparture) : null)
+  if (dep != null) return dep
+  const arr = parseTime(t.arrivalTime)
+  if (arr != null) return arr - (t.durationMin ?? 0)
+  const actual = t.mode === 'long' ? parseTime(t.actualArrival) : null
+  return actual != null && t.mode === 'long' ? actual - (t.actualDurationMin ?? t.durationMin ?? 0) : null
+}
+
+/** Newest first. A trip without times sorts just after the trip logged before it on the same day. */
+export function newestFirst(trips: Trip[]): Trip[] {
+  const key = new Map<Trip, number>()
+  const last = new Map<string, number>()
+  for (const t of [...trips].sort((a, b) => a.createdAt - b.createdAt)) {
+    const k = startMin(t) ?? last.get(t.date) ?? -1e6
+    key.set(t, k)
+    last.set(t.date, k)
+  }
+  return [...trips].sort((a, b) => b.date.localeCompare(a.date) || key.get(b)! - key.get(a)! || b.createdAt - a.createdAt)
+}
 
 /** Adds one trip or flight given its date, elapsed minutes and distance. */
 export function addRaw(a: Agg, date: string, min: number | null, km: number) {

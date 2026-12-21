@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Trip } from '../db/types'
-import { avgMin, byWeekday, delayStats, elapsedMin, lineKey, sortAgg, type Agg } from './stats'
+import { avgMin, byWeekday, delayStats, elapsedMin, lineKey, newestFirst, sortAgg, startMin, type Agg } from './stats'
 
 const agg = (label: string, count: number, minutes: number, timed = count): Agg => ({ key: label, label, count, minutes, timed, km: 0, first: '', last: '' })
 
@@ -48,5 +48,26 @@ describe('byWeekday', () => {
     const d = (date: string) => ({ date, mode: 'city', durationMin: 10 }) as unknown as Trip
     const w = byWeekday([d('2026-11-23'), d('2026-11-29'), d('2026-11-30'), d('2026-13-01'), d('')])
     expect(w.map((x) => x.count)).toEqual([2, 0, 0, 0, 0, 0, 1])
+  })
+})
+
+describe('trip order', () => {
+  const trip = (id: string, createdAt: number, x: Partial<Record<string, unknown>> = {}) =>
+    ({ id, mode: 'city', date: '2026-12-21', departureTime: '', arrivalTime: '', durationMin: null, createdAt, ...x }) as unknown as Trip
+  it('starts at the departure, else the arrival less the duration, else the arrival', () => {
+    expect(startMin(trip('a', 1, { departureTime: '08:00', arrivalTime: '09:00' }))).toBe(480)
+    expect(startMin(trip('a', 1, { arrivalTime: '09:00', durationMin: 30 }))).toBe(510)
+    expect(startMin(trip('a', 1, { arrivalTime: '09:00' }))).toBe(540)
+    expect(startMin(trip('a', 1))).toBeNull()
+  })
+  it('sorts newest first, a trip without times right after the one logged before it', () => {
+    const list = [
+      trip('morning', 1, { departureTime: '08:00' }),
+      trip('noon', 2, { arrivalTime: '12:30', durationMin: 20 }),
+      trip('untimed', 3),
+      trip('evening', 4, { departureTime: '18:00' }),
+      trip('older', 0, { date: '2026-12-20', departureTime: '23:00' }),
+    ]
+    expect(newestFirst(list).map((t) => t.id)).toEqual(['evening', 'untimed', 'noon', 'morning', 'older'])
   })
 })
