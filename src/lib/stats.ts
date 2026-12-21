@@ -37,10 +37,12 @@ export const elapsedMin = (t: Trip) => (t.mode === 'long' ? (t.actualDurationMin
 export function startMin(t: Trip): number | null {
   const dep = parseTime(t.departureTime) ?? (t.mode === 'long' ? parseTime(t.actualDeparture) : null)
   if (dep != null) return dep
+  // The trip's date is its departure day, so an overnight trip started late the same day.
+  const back = (arr: number, dur: number | null) => (((arr - (dur ?? 0)) % 1440) + 1440) % 1440
   const arr = parseTime(t.arrivalTime)
-  if (arr != null) return arr - (t.durationMin ?? 0)
+  if (arr != null) return back(arr, t.durationMin)
   const actual = t.mode === 'long' ? parseTime(t.actualArrival) : null
-  return actual != null && t.mode === 'long' ? actual - (t.actualDurationMin ?? t.durationMin ?? 0) : null
+  return actual != null && t.mode === 'long' ? back(actual, t.actualDurationMin ?? t.durationMin) : null
 }
 
 /** Newest first. A trip without times sorts just after the trip logged before it on the same day. */

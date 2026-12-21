@@ -58,6 +58,7 @@ describe('trip order', () => {
     expect(startMin(trip('a', 1, { departureTime: '08:00', arrivalTime: '09:00' }))).toBe(480)
     expect(startMin(trip('a', 1, { arrivalTime: '09:00', durationMin: 30 }))).toBe(510)
     expect(startMin(trip('a', 1, { arrivalTime: '09:00' }))).toBe(540)
+    expect(startMin(trip('a', 1, { arrivalTime: '01:00', durationMin: 120 }))).toBe(1380)
     expect(startMin(trip('a', 1))).toBeNull()
   })
   it('sorts newest first, a trip without times right after the one logged before it', () => {
