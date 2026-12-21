@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Card, Empty, inputCls } from '../components/ui'
 import { CAR_TYPES, CITY_TYPES, LONG_TYPES, type Dataset, type Mode, type Trip } from '../db/types'
 import { bodyTypeLabel, carriageLabel, seatColorLabel, subtypeLabel, useFormat } from '../i18n'
-import { formatDuration } from '../lib/duration'
+import { calcDelay, formatDuration } from '../lib/duration'
 import { elapsedMin, newestFirst, subtypeOf } from '../lib/stats'
 import { normalize } from '../lib/text'
 import { useSettings } from '../store/settings'
@@ -120,10 +120,14 @@ export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => voi
             const times = (actual ? [tr.actualDeparture, tr.actualArrival] : [tr.departureTime, tr.arrivalTime]).filter(Boolean).join('–')
             const minutes = halfActual ? tr.durationMin : elapsedMin(tr)
             const city = tr.mode === 'long' || sameText(tr.city, defaultCity) ? '' : tr.city
+            const depDelay = tr.mode === 'long' ? calcDelay(tr.departureTime, tr.actualDeparture) : null
             const details = [
               times,
               minutes != null && formatDuration(minutes),
-              tr.mode === 'long' && tr.delayMin != null && `${t('field.delay')}: ${f.delay(tr.delayMin)}`,
+              tr.mode === 'long' &&
+                (tr.delayMin != null
+                  ? `${t('field.delay')}: ${f.delay(tr.delayMin)}`
+                  : depDelay != null && `${t('flight.depDelay')}: ${f.delay(depDelay)}`),
               tr.mode !== 'city' && tr.distanceKm ? f.km(tr.distanceKm) : '',
               tr.mode === 'long' ? [tr.company, tr.lineName && tr.lineType, tr.number].filter(Boolean).join(' ') : city,
               tr.mode === 'car' && tr.carType === 'taxi' && tr.company,

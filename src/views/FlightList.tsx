@@ -52,7 +52,9 @@ export function FlightList({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =>
             const sched = [x.times.schedDep, x.times.schedArr].filter(Boolean).join('–')
             const extra = [
               x.airline,
-              x.arrDelayMin != null && `${t('flight.arrDelay')}: ${f.delay(x.arrDelayMin)}`,
+              x.arrDelayMin != null
+                ? `${t('field.delay')}: ${f.delay(x.arrDelayMin)}`
+                : x.depDelayMin != null && `${t('flight.depDelay')}: ${f.delay(x.depDelayMin)}`,
               x.distanceKm ? f.km(x.distanceKm) : '',
               [type?.manufacturer, type?.model, unit?.licence && `(${unit.licence})`].filter(Boolean).join(' '),
               [x.travelClass && FLIGHT_CLASS_LABEL[x.travelClass], x.seatType && t(`seatType.${x.seatType}`), x.seat].filter(Boolean).join(' · '),
