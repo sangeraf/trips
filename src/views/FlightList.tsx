@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Card, Empty, inputCls } from '../components/ui'
+import { Input } from '../components/Input'
+import { Card, Empty } from '../components/ui'
 import { FLIGHT_CLASS_LABEL, type Dataset, type Flight } from '../db/types'
 import { useFormat } from '../i18n'
 import { formatDuration } from '../lib/duration'
@@ -40,7 +41,7 @@ export function FlightList({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =>
 
   return (
     <div className="space-y-3">
-      <input className={inputCls} placeholder={t('common.search')} value={q} onChange={(e) => setQ(e.target.value)} />
+      <Input placeholder={t('common.search')} value={q} onChange={setQ} />
       {!list.length && <Empty>{t(ds.flights.some((x) => !x.deleted) ? 'list.noMatch' : 'flight.empty')}</Empty>}
       {groups.map(([date, items]) => (
         <div key={date} className="space-y-2">

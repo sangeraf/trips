@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Input } from '../components/Input'
 import { Card, Empty, inputCls } from '../components/ui'
 import { CAR_TYPES, CITY_TYPES, LONG_TYPES, type Dataset, type Mode, type Trip } from '../db/types'
 import { bodyTypeLabel, carriageLabel, seatColorLabel, subtypeLabel, useFormat } from '../i18n'
@@ -100,7 +101,7 @@ export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => voi
             ))}
           </select>
         )}
-        <input className={inputCls} placeholder={t('common.search')} value={q} onChange={(e) => setQ(e.target.value)} />
+        <Input wrapCls="min-w-0 flex-1" placeholder={t('common.search')} value={q} onChange={setQ} />
       </div>
       {!list.length && <Empty>{t(ds.trips.some((x) => !x.deleted) ? 'list.noMatch' : 'list.empty')}</Empty>}
       {groups.map(([date, items]) => (

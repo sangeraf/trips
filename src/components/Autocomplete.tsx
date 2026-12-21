@@ -1,5 +1,7 @@
 import { useId, useMemo, useState, type KeyboardEvent } from 'react'
 import { filterOptions, type Option } from '../lib/suggest'
+import { useFieldButton, type FieldDefault } from '../lib/useFieldButton'
+import { FieldButton } from './Input'
 import { inputCls } from './ui'
 
 interface Props<T> {
@@ -18,6 +20,8 @@ interface Props<T> {
   search?: (query: string) => Option<T>[]
   /** Most suggestions shown at once. */
   limit?: number
+  /** Shown greyed and used while the field is empty; see FieldDefault. */
+  dflt?: FieldDefault | null
 }
 
 /** Text input that suggests previously used values as you type. */
@@ -34,7 +38,9 @@ export function Autocomplete<T>({
   extra,
   search,
   limit,
+  dflt,
 }: Props<T>) {
+  const field = useFieldButton(value, onChange, dflt, placeholder)
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
   const listId = useId()
@@ -49,7 +55,7 @@ export function Autocomplete<T>({
     const it = items[i]
     if (!it) return
     if (it.o) {
-      onChange(clearOnPick ? '' : it.o.value)
+      field.change(clearOnPick ? '' : it.o.value)
       onPick?.(it.o)
     } else extraItem?.onPick()
     setOpen(false)
@@ -77,9 +83,9 @@ export function Autocomplete<T>({
   return (
     <div className="relative">
       <input
-        className={inputCls}
-        value={value}
-        placeholder={placeholder}
+        className={`${inputCls} ${field.button ? 'pr-9' : ''}`}
+        value={field.value}
+        placeholder={field.placeholder}
         inputMode={inputMode}
         autoCapitalize={autoCapitalize}
         autoComplete="off"
@@ -87,7 +93,7 @@ export function Autocomplete<T>({
         aria-expanded={open}
         aria-controls={listId}
         onChange={(e) => {
-          onChange(e.target.value)
+          field.change(e.target.value)
           setOpen(true)
           setActive(0)
         }}
@@ -95,6 +101,7 @@ export function Autocomplete<T>({
         onBlur={() => setTimeout(() => setOpen(false), 150)}
         onKeyDown={onKey}
       />
+      <FieldButton button={field.button} />
       {open && items.length > 0 && (
         <ul
           id={listId}

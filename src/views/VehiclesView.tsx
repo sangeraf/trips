@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BarList, StatTiles } from '../components/BarList'
 import { SortToggle } from '../components/SortToggle'
+import { Input } from '../components/Input'
 import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, inputCls, Section, Segmented } from '../components/ui'
 import { deleteRecord, findTypeCollision, findUnitCollision, updateVehicleType, updateVehicleUnit } from '../db/repo'
 import { CITY_TYPES, LONG_TYPES, hasBodyType, plateKind, type Dataset, type Flight, type Mode, type Trip, type VehicleMode } from '../db/types'
@@ -161,14 +162,14 @@ function TypeDetail({
           <p className="text-xs text-slate-500">{t('vehicles.editTypeHint')}</p>
           <div className="grid grid-cols-2 gap-2">
             <Field label={t('field.manufacturer')}>
-              <input className={inputCls} autoCapitalize="sentences" value={manufacturer} onChange={(e) => setManufacturer(e.target.value)} />
+              <Input autoCapitalize="sentences" value={manufacturer} onChange={setManufacturer} />
             </Field>
             <Field label={t('field.model')}>
-              <input className={inputCls} autoCapitalize="sentences" value={model} onChange={(e) => setModel(e.target.value)} />
+              <Input autoCapitalize="sentences" value={model} onChange={setModel} />
             </Field>
             {isBus && (
               <Field label={t('field.bodyType')}>
-                <input className={inputCls} autoCapitalize="sentences" list="body-types" value={bodyText} onChange={(e) => setBodyText(e.target.value)} />
+                <Input autoCapitalize="sentences" list="body-types" value={bodyText} onChange={setBodyText} />
                 <datalist id="body-types">
                   {[...new Set(all.filter((o) => o.type.bodyType).map((o) => bodyTypeLabel(o.type.bodyType)).concat([t('bodyType.standard'), t('bodyType.articulated')]))].map((v) => (
                     <option key={v} value={v} />
@@ -339,7 +340,7 @@ function UnitRow({
       {editing && (
         <div className="mt-3 space-y-2">
           <Field label={t(`field.${kind}`)}>
-            <input className={inputCls} value={licence} onChange={(e) => setLicence(e.target.value)} />
+            <Input value={licence} onChange={setLicence} />
           </Field>
           {siblings.length > 0 && (
             <Field label={t('vehicles.moveTo')}>

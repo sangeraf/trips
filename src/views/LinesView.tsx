@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { Autocomplete } from '../components/Autocomplete'
 import { BarList, StatTiles } from '../components/BarList'
 import { PeriodPicker } from '../components/PeriodPicker'
-import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, inputCls, Section, Segmented } from '../components/ui'
+import { Input } from '../components/Input'
+import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, Section, Segmented } from '../components/ui'
 import { deleteLine, emptyLine, saveLine, type LineDraft } from '../db/repo'
 import { CITY_TYPES, LONG_TYPES, plateKind, type Dataset, type LineRoute, type SavedLine, type StopDir, type Trip } from '../db/types'
 import { bodyTypeLabel, subtypeLabel, useFormat } from '../i18n'
@@ -1300,19 +1301,18 @@ function LineEditor({
                   <Autocomplete value={it.v} onChange={(v) => update(k, { v })} options={places} />
                 </div>
                 {d.mode === 'long' && (
-                  <label className={`relative w-20 shrink-0 ${skipped ? 'opacity-50' : ''}`}>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.1"
-                      inputMode="decimal"
-                      className={`${inputCls} pr-8 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                      value={it.km ?? ''}
-                      onChange={(e) => update(k, { km: e.target.value === '' ? null : Number(e.target.value) })}
-                      aria-label={t('lines.km', { stop: it.v || i + 1 })}
-                    />
-                    <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-xs text-slate-400">km</span>
-                  </label>
+                  <Input
+                    wrapCls={`w-20 shrink-0 ${skipped ? 'opacity-50' : ''}`}
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    inputMode="decimal"
+                    placeholder="km"
+                    className="[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                    value={it.km == null ? '' : String(it.km)}
+                    onChange={(v) => update(k, { km: v === '' ? null : Number(v) })}
+                    aria-label={t('lines.km', { stop: it.v || i + 1 })}
+                  />
                 )}
                 <button type="button" className={iconCls} disabled={mu ? !mu.op : i === 0} onClick={() => (mu ? mu.op && runFork(mu.op) : move(i, -1))} aria-label={t('lines.moveUp')}>
                   ↑

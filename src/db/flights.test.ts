@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { exportFlightsCsv, exportJson, parseBackup } from '../lib/backup'
 import { flightStats, longestFlights } from '../lib/flightStats'
+import { flightAirborne } from '../lib/flights'
 import { peopleStats, vehicleStats } from '../lib/stats'
 import { TripsDb } from './db'
 import { dedupe } from './merge'
@@ -34,6 +35,14 @@ describe('saveFlight', () => {
     expect(f.flightTimeMin).toBe(140)
     expect(f.manualDurations).toEqual(['actual'])
     expect(flightToDraft(f, await loadAll(d)).durations).toEqual({ sched: '', actual: '2:50', flight: '' })
+  })
+
+  it('saves no duration for a cleared calculated one, and keeps it cleared in the form', async () => {
+    const f = await saveFlight({ ...draft(), noDefault: ['flight'] }, 1450, d)
+    expect(f.flightTimeMin).toBeNull()
+    expect(f.manualDurations).toEqual(['flight'])
+    expect(flightAirborne(f)).toBe(f.schedDurationMin)
+    expect(flightToDraft(f, await loadAll(d)).noDefault).toEqual(['flight'])
   })
 
   it('stores UTC instants, durations and delays and keeps aircraft in their own pool', async () => {

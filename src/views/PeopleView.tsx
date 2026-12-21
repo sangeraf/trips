@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { BarList, StatTiles, type RankBy } from '../components/BarList'
 import { BusIcon, PlaneIcon } from '../components/Icons'
 import { SortToggle } from '../components/SortToggle'
-import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, inputCls, Section, Segmented } from '../components/ui'
+import { Input } from '../components/Input'
+import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, Section, Segmented } from '../components/ui'
 import { deleteRecord, findPersonCollision, renamePerson } from '../db/repo'
 import type { Dataset } from '../db/types'
 import { useFormat, lineLabel } from '../i18n'
@@ -167,7 +168,7 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
       )}
       <Section title={t('common.edit')}>
         <Field label={t('people.name')}>
-          <input className={inputCls} autoCapitalize="sentences" value={name} onChange={(e) => setName(e.target.value)} />
+          <Input autoCapitalize="sentences" value={name} onChange={setName} />
         </Field>
         <div className="flex gap-2">
           <button className={btnCls} disabled={!name.trim() || name === s.person.name} onClick={save}>
