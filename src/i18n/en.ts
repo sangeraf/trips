@@ -332,6 +332,7 @@ const en = {
     autoSync: 'Sync automatically when online',
     test: 'Test connection',
     syncNow: 'Sync now',
+    newerData: 'This data was saved by a newer version of the app. Update the app to sync or import it.',
     syncing: 'Syncing…',
     repoPublic: 'This repository is public. Use a private repository so nobody else can read your trips.',
     noWrite: 'The token cannot write to this repository.',

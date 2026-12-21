@@ -334,6 +334,7 @@ const hu: Messages = {
     autoSync: 'Automatikus szinkron, ha van internet',
     test: 'Kapcsolat tesztelése',
     syncNow: 'Szinkronizálás most',
+    newerData: 'Ezeket az adatokat az alkalmazás egy újabb verziója mentette. Frissítsd az alkalmazást, utána lehet szinkronizálni vagy importálni.',
     syncing: 'Szinkronizálás…',
     repoPublic: 'Ez a tároló nyilvános. Használj privát tárolót, hogy más ne lássa az utazásaidat.',
     noWrite: 'A token nem tud írni ebbe a tárolóba.',

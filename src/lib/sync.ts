@@ -1,8 +1,15 @@
+import i18n from 'i18next'
 import { mergeIntoLocal } from '../db/repo'
 import type { Dataset, Flight, SyncRecord, Trip } from '../db/types'
 import { ConflictError, getFile, listDir, putFile, repoInfo, type GhConfig } from './github'
 
-const FORMAT = 1
+/** Version of the saved data's structure, written as `format` in every synced file and backup. Raise it when the structure changes. */
+export const FORMAT = 1
+
+/** Refuses data written by an app with a newer structure, so an older app never merges or overwrites it. */
+export function checkFormat(j: { format?: unknown }) {
+  if (typeof j.format === 'number' && j.format > FORMAT) throw new Error(i18n.t('settings.newerData'))
+}
 
 /** JSON with sorted keys so the same data always serializes to the same text. */
 export function stableStringify(v: unknown): string {
@@ -44,7 +51,8 @@ export function serialize(ds: Dataset): Map<string, string> {
 export function parse(files: Map<string, string>): Dataset {
   const ds: Dataset = { trips: [], vehicleTypes: [], vehicleUnits: [], people: [], flights: [], airports: [], lines: [] }
   for (const [path, text] of files) {
-    const j = JSON.parse(text) as Partial<Dataset>
+    const j = JSON.parse(text) as Partial<Dataset> & { format?: unknown }
+    checkFormat(j)
     if (path === 'people.json') ds.people.push(...(j.people ?? []))
     else if (path === 'vehicles.json') {
       ds.vehicleTypes.push(...(j.vehicleTypes ?? []))
