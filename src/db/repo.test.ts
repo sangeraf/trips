@@ -55,6 +55,23 @@ describe('saveTrip', () => {
     expect((await saveTrip({ ...base, durationMin: 45, durationManual: true }, d)).durationMin).toBe(45)
     expect((await saveTrip({ ...base, durationMin: null, durationManual: true }, d)).durationMin).toBeNull()
   })
+
+  it('stores no manual flags; a duration equal to the calculated one follows the times when edited', async () => {
+    const base = { ...emptyDraft('city'), departureTime: '10:00', arrivalTime: '10:30' }
+    const typedSame = await saveTrip({ ...base, durationMin: 30, durationManual: true }, d)
+    expect(typedSame).not.toHaveProperty('durationManual')
+    const ds = await loadAll(d)
+    expect(tripToDraft(typedSame, ds).durationManual).toBe(false)
+    expect(tripToDraft(await saveTrip({ ...base, durationMin: 45, durationManual: true }, d), ds).durationManual).toBe(true)
+    expect(tripToDraft(await saveTrip({ ...base, durationMin: null, durationManual: true }, d), ds).durationManual).toBe(true)
+    expect(tripToDraft(await saveTrip({ ...base, departureTime: '', arrivalTime: '' }, d), ds).durationManual).toBe(false)
+  })
+
+  it('drops the old manual flags of synced records', async () => {
+    const t = { ...(await saveTrip({ ...emptyDraft('city'), departureTime: '10:00', arrivalTime: '10:30' }, d)), durationManual: true, updatedAt: Date.now() + 1000 }
+    await mergeIntoLocal({ trips: [t], vehicleTypes: [], vehicleUnits: [], people: [], flights: [], airports: [], lines: [] }, d)
+    expect((await loadAll(d)).trips[0]).not.toHaveProperty('durationManual')
+  })
 })
 
 describe('bus body types', () => {

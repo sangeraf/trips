@@ -33,14 +33,18 @@ describe('saveFlight', () => {
     const f = await saveFlight({ ...draft(), durations: { sched: '', actual: '2:50', flight: 'x' } }, 1450, d)
     expect(f.actualDurationMin).toBe(170)
     expect(f.flightTimeMin).toBe(140)
-    expect(f.manualDurations).toEqual(['actual'])
+    expect(f).not.toHaveProperty('manualDurations')
     expect(flightToDraft(f, await loadAll(d)).durations).toEqual({ sched: '', actual: '2:50', flight: '' })
+  })
+
+  it('treats a typed duration equal to the calculated one as the calculated one', async () => {
+    const f = await saveFlight({ ...draft(), durations: { sched: '2:50', actual: '', flight: '' } }, 1450, d)
+    expect(flightToDraft(f, await loadAll(d))).toMatchObject({ durations: { sched: '', actual: '', flight: '' }, noDefault: [] })
   })
 
   it('saves no duration for a cleared calculated one, and keeps it cleared in the form', async () => {
     const f = await saveFlight({ ...draft(), noDefault: ['flight'] }, 1450, d)
     expect(f.flightTimeMin).toBeNull()
-    expect(f.manualDurations).toEqual(['flight'])
     expect(flightAirborne(f)).toBe(f.schedDurationMin)
     expect(flightToDraft(f, await loadAll(d)).noDefault).toEqual(['flight'])
   })

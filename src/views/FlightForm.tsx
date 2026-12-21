@@ -171,6 +171,15 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
     const b = index?.get(d.to)
     return a?.lat != null && a.lon != null && b?.lat != null && b.lon != null ? greatCircleKm(a.lat, a.lon, b.lat, b.lon) : null
   }, [index, d.from, d.to])
+  // A saved distance equal to the airports' follows them; that is known once the airport list has loaded.
+  const [kmChecked, setKmChecked] = useState(!initial.id)
+  if (!kmChecked && index) {
+    setKmChecked(true)
+    if (d.distanceKm === initial.distanceKm && initial.distanceKm === computedKm) {
+      setDistText('')
+      set('distanceManual', false)
+    }
+  }
 
   const prefix = /^([A-Z0-9]{2})\s*\d/i.exec(d.flightNumber.trim())?.[1]?.toLowerCase() ?? ''
   const airlines = useMemo(
@@ -254,7 +263,7 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
             aria-label={label}
             placeholder={t('form.durationHint')}
             value={text}
-            onChange={(v) => setD((s) => ({ ...s, durations: { ...s.durations, [k]: v } }))}
+            onChange={(v) => setD((s) => ({ ...s, durations: { ...s.durations, [k]: v }, noDefault: [...s.noDefault.filter((x) => x !== k), k] }))}
             dflt={
               calc == null
                 ? null
@@ -262,6 +271,7 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
                     text: formatDuration(calc),
                     on: text === '' && !d.noDefault.includes(k),
                     setOn: (on) => setD((s) => ({ ...s, noDefault: [...s.noDefault.filter((x) => x !== k), ...(on ? [] : [k])] })),
+                    plain: !!d.id,
                   }
             }
           />
@@ -390,9 +400,18 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
           value={distText}
           onChange={(v) => {
             setDistText(v)
-            setD((s) => ({ ...s, distanceManual: v !== '', distanceKm: v === '' ? null : Number(v) }))
+            setD((s) => ({ ...s, distanceManual: true, distanceKm: v === '' ? null : Number(v) }))
           }}
-          dflt={computedKm == null ? null : { text: f.km(computedKm), on: !d.distanceManual, setOn: (on) => setD((s) => ({ ...s, distanceManual: !on })) }}
+          dflt={
+            computedKm == null
+              ? null
+              : {
+                  text: d.id ? String(computedKm) : f.km(computedKm),
+                  on: !d.distanceManual,
+                  setOn: (on) => setD((s) => ({ ...s, distanceManual: !on })),
+                  plain: !!d.id,
+                }
+          }
         />
       </Field>
 

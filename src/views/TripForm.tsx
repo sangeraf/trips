@@ -66,15 +66,10 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const stops = useMemo(() => (lineStops ? withLineStops(places, lineStops) : places), [places, lineStops])
   // A long-distance line with kilometre posts gives the distance; it is filled in whenever the stops change.
   const lineKm = d.mode === 'long' && savedLine ? lineDistance(savedLine, d.from, d.to) : null
-  const [kmSeen, setKmSeen] = useState(lineKm)
-  const [kmTyped, setKmTyped] = useState(false)
-  if (kmSeen !== lineKm) {
-    setKmSeen(lineKm)
-    setKmTyped(false)
-    if (lineKm != null) set('distanceKm', lineKm)
-    // An unknown post clears the previous automatic value, but not one typed by hand.
-    else if (kmSeen != null && d.distanceKm === kmSeen) set('distanceKm', null)
-  }
+  // A distance equal to the line's follows the stops until something else is typed.
+  const [kmFollow, setKmFollow] = useState(() => initial.distanceKm === lineKm)
+  const followKm = d.mode === 'long' && kmFollow
+  const out = followKm ? { ...dc, distanceKm: lineKm } : dc
   const stopLimit = lineStops ? Math.max(8, lineStops.length + 3) : undefined
   const cities = useMemo(() => cityOptions(trips, d.mode), [trips, d.mode])
   const lines = useMemo(() => lineOptions(trips, dc.city, d.transitType), [trips, dc.city, d.transitType])
@@ -94,19 +89,19 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const onDuration = (text: string) => {
     setDurationText(text)
     const parsed = parseDuration(text)
-    setD((s) => ({ ...s, durationManual: text.trim() !== '', durationMin: text.trim() ? parsed : null }))
+    setD((s) => ({ ...s, durationManual: true, durationMin: text.trim() ? parsed : null }))
   }
 
   const onActualDuration = (text: string) => {
     setActualText(text)
     const parsed = parseDuration(text)
-    setD((s) => ({ ...s, actualDurationManual: text.trim() !== '', actualDurationMin: text.trim() ? parsed : null }))
+    setD((s) => ({ ...s, actualDurationManual: true, actualDurationMin: text.trim() ? parsed : null }))
   }
   const actualInvalid = d.mode === 'long' && d.actualDurationMin === null && actualText.trim() !== ''
   const schedInvalid = d.durationMin === null && durationText.trim() !== ''
   const durationInvalid = schedInvalid || actualInvalid
   const calcDefault = (min: number | null, manual: boolean, key: 'durationManual' | 'actualDurationManual'): FieldDefault | null =>
-    min === null ? null : { text: formatDuration(min), on: !manual, setOn: (on) => setD((s) => ({ ...s, [key]: !on })) }
+    min === null ? null : { text: formatDuration(min), on: !manual, setOn: (on) => setD((s) => ({ ...s, [key]: !on })), plain: !!d.id }
   const timeInvalid = [d.departureTime, d.arrivalTime, ...(d.mode === 'long' ? [d.actualDeparture, d.actualArrival] : [])].some(
     (v) => v !== '' && parseTime(v) === null,
   )
@@ -128,7 +123,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
     if (durationInvalid || timeInvalid) return
     setSaving(true)
     try {
-      await saveTrip(dc)
+      await saveTrip(out)
       onClose()
     } finally {
       setSaving(false)
@@ -194,7 +189,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
               value={cityHint && !cityOff ? '' : d.city}
               onChange={(v) => set('city', v)}
               options={cities}
-              dflt={cityHint ? { text: cityHint, on: !cityOff, setOn: (on) => setCityOff(!on) } : null}
+              dflt={cityHint ? { text: cityHint, on: !cityOff, setOn: (on) => setCityOff(!on), plain: !!d.id } : null}
               autoCapitalize="sentences"
             />
           </Field>
@@ -313,18 +308,19 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
             min="0"
             step="0.1"
             inputMode="decimal"
-            value={d.distanceKm == null ? '' : String(d.distanceKm)}
-            onChange={(v) => set('distanceKm', v === '' ? null : Number(v))}
+            value={followKm || d.distanceKm == null ? '' : String(d.distanceKm)}
+            onChange={(v) => {
+              set('distanceKm', v === '' ? null : Number(v))
+              setKmFollow(false)
+            }}
             dflt={
               lineKm == null
                 ? null
                 : {
-                    text: f.km(lineKm),
-                    on: !kmTyped && d.distanceKm === lineKm,
-                    setOn: (on) => {
-                      setKmTyped(!on)
-                      if (on) set('distanceKm', lineKm)
-                    },
+                    text: d.id ? String(lineKm) : f.km(lineKm),
+                    on: kmFollow,
+                    setOn: setKmFollow,
+                    plain: !!d.id,
                   }
             }
           />
@@ -418,7 +414,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
               <button type="button" className={btnDangerCls} onClick={remove}>
                 {t('common.delete')}
               </button>
-              <button type="button" className={btnGhostCls} onClick={() => onCopy(dc)}>
+              <button type="button" className={btnGhostCls} onClick={() => onCopy(out)}>
                 {t('form.copy')}
               </button>
             </>

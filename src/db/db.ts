@@ -25,7 +25,25 @@ export class TripsDb extends Dexie {
     this.version(3).stores({
       lines: 'id, updatedAt',
     })
+    this.version(4)
+      .stores({})
+      .upgrade(async (tx) => {
+        await tx.table('trips').toCollection().modify(stripLegacyTrip)
+        await tx.table('flights').toCollection().modify(stripLegacyFlight)
+      })
   }
+}
+
+/** Drops the "typed by hand" flags of 0.23 and earlier: a value equal to its default now counts as the default. */
+export function stripLegacyTrip(t: object) {
+  const r = t as Record<string, unknown>
+  delete r.durationManual
+  delete r.actualDurationManual
+}
+export function stripLegacyFlight(f: object) {
+  const r = f as Record<string, unknown>
+  delete r.manualDurations
+  delete r.distanceManual
 }
 
 export const db = new TripsDb()

@@ -1,4 +1,4 @@
-import { DEP_SIDE, DURATION_FIELD, FLIGHT_TIMES, type Flight, type FlightDuration, type FlightTime } from '../db/types'
+import { DEP_SIDE, DURATION_FIELD, FLIGHT_TIMES, type Flight, type FlightTime } from '../db/types'
 import { parseTime } from './duration'
 import { addDays, localToUtc, tzOffsetMin, wallClock } from './tz'
 
@@ -127,7 +127,7 @@ export function deriveFlight(r: Resolved): Derived {
   }
 }
 
-type FlightTimes = Pick<Flight, 'utc' | 'schedDurationMin' | 'actualDurationMin' | 'flightTimeMin' | 'manualDurations'>
+type FlightTimes = Pick<Flight, 'utc' | 'schedDurationMin' | 'actualDurationMin' | 'flightTimeMin'>
 
 const span = (f: FlightTimes, dep: FlightTime[], arr: FlightTime[]) => {
   const first = (keys: FlightTime[]) => keys.map((k) => f.utc?.[k]).find((v) => v != null) ?? null
@@ -135,8 +135,10 @@ const span = (f: FlightTimes, dep: FlightTime[], arr: FlightTime[]) => {
   const b = first(arr)
   return a != null && b != null && b >= a && b - a < 3 * DAY ? Math.round((b - a) / 60000) : null
 }
-const typed = (f: FlightTimes, k: FlightDuration) => !!f.manualDurations?.includes(k)
-const manual = (f: FlightTimes, k: FlightDuration) => (typed(f, k) ? f[DURATION_FIELD[k]] : null)
+/** A duration differing from the one calculated from its own times was typed, or cleared on purpose. */
+const typed = (f: FlightTimes, k: 'actual' | 'flight') =>
+  f[DURATION_FIELD[k]] !== (k === 'actual' ? span(f, ['pushback'], ['blocksOn']) : span(f, ['takeoff'], ['landing']))
+const manual = (f: FlightTimes, k: 'actual' | 'flight') => (typed(f, k) ? f[DURATION_FIELD[k]] : null)
 
 /** Time spent: a typed actual duration, else push-back/take-off → blocks-on/landing, else a typed flight time, else the schedule. */
 export const flightElapsed = (f: FlightTimes) =>
