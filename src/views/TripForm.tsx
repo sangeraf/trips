@@ -13,6 +13,7 @@ import { peopleStats } from '../lib/stats'
 import { cityOptions, companyOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
 import { useNoAutofocus } from '../lib/useNoAutofocus'
 import { mergeOptions, unitUsage, vehicleOptions } from '../lib/vehicleOptions'
+import { useSettings } from '../store/settings'
 
 interface Props {
   initial: TripDraft
@@ -32,6 +33,10 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const [carriageText, setCarriageText] = useState(initial.carriage)
   const [saving, setSaving] = useState(false)
   const set = <K extends keyof TripDraft>(k: K, v: TripDraft[K]) => setD((s) => ({ ...s, [k]: v }))
+  const defaultCity = useSettings((s) => s.defaultCity.trim())
+  // A new trip shows the default city as a hint and takes it unless another city is typed.
+  const cityHint = !d.id && (d.mode === 'city' || (d.mode === 'car' && d.carType === 'taxi')) ? defaultCity : ''
+  const dc = d.city.trim() || !cityHint ? d : { ...d, city: cityHint }
 
   useNoAutofocus()
 
@@ -50,8 +55,8 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
     [trips, d.longType, d.company],
   )
 
-  const places = useMemo(() => placeOptions(trips, d.mode, d.city), [trips, d.mode, d.city])
-  const lineId = tripLineIdentity(d)
+  const places = useMemo(() => placeOptions(trips, dc.mode, dc.city), [trips, dc.mode, dc.city])
+  const lineId = tripLineIdentity(dc)
   const savedLine = findLine(ds.lines, lineId)
   const lineNo = lineId?.line ?? ''
   const lineStops = useMemo(() => (savedLine ? routeStops(lineRoutes(savedLine)[Math.max(0, routeIndex(savedLine, lineNo))]) : undefined), [savedLine, lineNo])
@@ -67,8 +72,8 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   }
   const stopLimit = lineStops ? Math.max(8, lineStops.length + 3) : undefined
   const cities = useMemo(() => cityOptions(trips, d.mode), [trips, d.mode])
-  const lines = useMemo(() => lineOptions(trips, d.city, d.transitType), [trips, d.city, d.transitType])
-  const companies = useMemo(() => companyOptions(trips, d.city), [trips, d.city])
+  const lines = useMemo(() => lineOptions(trips, dc.city, d.transitType), [trips, dc.city, d.transitType])
+  const companies = useMemo(() => companyOptions(trips, dc.city), [trips, dc.city])
   const stats = useMemo(() => peopleStats(trips, ds.people), [trips, ds.people])
   const drivers = useMemo(() => stats.map((p) => ({ value: p.person.name, count: p.driven })).sort((a, b) => b.count - a.count), [stats])
   const companions = useMemo(
@@ -115,7 +120,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
     if (durationInvalid || timeInvalid) return
     setSaving(true)
     try {
-      await saveTrip(d)
+      await saveTrip(dc)
       onClose()
     } finally {
       setSaving(false)
@@ -176,8 +181,8 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
 
       {(d.mode === 'city' || isTaxi) && (
         <div className="grid grid-cols-2 gap-3">
-          <Field label={t('field.city')} className={d.mode === 'city' ? '' : ''}>
-            <Autocomplete value={d.city} onChange={(v) => set('city', v)} options={cities} autoCapitalize="sentences" />
+          <Field label={t('field.city')}>
+            <Autocomplete value={d.city} onChange={(v) => set('city', v)} options={cities} placeholder={cityHint} autoCapitalize="sentences" />
           </Field>
           {d.mode === 'city' ? (
             <Field label={t('field.line')}>
@@ -401,7 +406,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
               <button type="button" className={btnDangerCls} onClick={remove}>
                 {t('common.delete')}
               </button>
-              <button type="button" className={btnGhostCls} onClick={() => onCopy(d)}>
+              <button type="button" className={btnGhostCls} onClick={() => onCopy(dc)}>
                 {t('form.copy')}
               </button>
             </>

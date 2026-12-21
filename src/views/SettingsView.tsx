@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { Autocomplete } from '../components/Autocomplete'
 import { useTranslation } from 'react-i18next'
 import { btnCls, btnGhostCls, Card, Field, inputCls, Section, Segmented } from '../components/ui'
 import { mergeIntoLocal } from '../db/repo'
@@ -7,6 +8,7 @@ import { useFormat } from '../i18n'
 import { syncNow, useSyncState } from '../lib/autosync'
 import { exportCsv, exportFlightsCsv, exportJson, parseBackup, saveFile } from '../lib/backup'
 import { repoInfo } from '../lib/github'
+import { cityOptions } from '../lib/suggest'
 import { todayIso } from '../lib/text'
 import { APK_URL, externalTarget } from '../lib/update'
 import { isConfigured, TEXT_SIZE_PX, useSettings, type BranchView, type Lang, type TextSize, type TrafficSide } from '../store/settings'
@@ -20,6 +22,7 @@ export function SettingsView({ ds }: { ds: Dataset }) {
   const [showToken, setShowToken] = useState(false)
   const [importMsg, setImportMsg] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
+  const cities = useMemo(() => cityOptions(ds.trips, 'city'), [ds.trips])
 
   const test = async () => {
     setCheck(null)
@@ -86,6 +89,11 @@ export function SettingsView({ ds }: { ds: Dataset }) {
           ]}
         />
         <p className="text-xs text-slate-500 dark:text-slate-400">{t('settings.branchViewHint')}</p>
+      </Section>
+
+      <Section title={t('settings.defaultCity')}>
+        <Autocomplete value={s.defaultCity} onChange={(v) => s.setDefaultCity(v.trim() ? v : '')} options={cities} autoCapitalize="sentences" />
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t('settings.defaultCityHint')}</p>
       </Section>
 
       <Section title={t('settings.sync')}>

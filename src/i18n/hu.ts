@@ -313,6 +313,8 @@ const hu: Messages = {
     branchView: 'Elágazások keskeny kijelzőn',
     branchViews: { stack: 'Egymás alatt', swipe: 'Lapozva' },
     branchViewHint: 'Ha elférnek, egy vonal ágai egymás mellett jelennek meg. Lapozva az egyik ág látszik, a másikra oldalra húzással vagy a nyílra koppintva lehet váltani.',
+    defaultCity: 'Alapértelmezett város',
+    defaultCityHint: 'Új városi és taxis utazásnál ez a város, ha nem írsz be mást. Az utazások listáján ez a város nem jelenik meg.',
     textSizes: { sm: 'Kicsi', md: 'Normál', lg: 'Nagy', xl: 'Nagyon nagy' },
     sync: 'GitHub szinkron',
     syncHelp:

@@ -311,6 +311,8 @@ const en = {
     branchView: 'Branches on narrow screens',
     branchViews: { stack: 'Stacked', swipe: 'Swipe' },
     branchViewHint: 'When they fit, a line’s branches show side by side. With Swipe, one branch shows; swipe sideways or tap the arrow for the other.',
+    defaultCity: 'Default city',
+    defaultCityHint: 'New city and taxi trips use this city unless you type another. The trip list leaves this city out.',
     textSizes: { sm: 'Small', md: 'Normal', lg: 'Large', xl: 'Extra large' },
     sync: 'GitHub sync',
     syncHelp:
