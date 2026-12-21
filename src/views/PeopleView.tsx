@@ -89,6 +89,7 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
   const { t } = useTranslation()
   const modeLine = useModeLine()
   const f = useFormat()
+  const [first, last] = [[s.first, s.last, s.cars.first, s.cars.last].filter(Boolean).sort()].map((d) => [d[0], d.at(-1)])[0]
   const [name, setName] = useState(s.person.name)
   const [seen, setSeen] = useState(s.person.updatedAt)
   if (seen !== s.person.updatedAt) {
@@ -165,7 +166,7 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
         <Section title={t('stats.byMode')}>
           <Card className="text-sm">
             {modeLine(s)}
-            {s.first && <div className="mt-1 text-slate-500">{f.date(s.first)} – {f.date(s.last)}</div>}
+            {first && <div className="mt-1 text-slate-500">{f.date(first)} – {f.date(last!)}</div>}
           </Card>
         </Section>
       )}
