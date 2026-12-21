@@ -67,7 +67,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   // A long-distance line with kilometre posts gives the distance; it is filled in whenever the stops change.
   const lineKm = d.mode === 'long' && savedLine ? lineDistance(savedLine, d.from, d.to) : null
   // A distance equal to the line's follows the stops until something else is typed.
-  const [kmFollow, setKmFollow] = useState(() => initial.distanceKm === lineKm || (!initial.id && initial.distanceKm == null))
+  const [kmFollow, setKmFollow] = useState(() => initial.distanceKm === lineKm)
   const followKm = d.mode === 'long' && kmFollow
   const out = followKm ? { ...dc, distanceKm: lineKm } : dc
   const stopLimit = lineStops ? Math.max(8, lineStops.length + 3) : undefined
