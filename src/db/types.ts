@@ -40,7 +40,6 @@ interface TripBase extends SyncRecord {
   /** HH:MM */
   arrivalTime: string
   durationMin: number | null
-  durationManual: boolean
   vehicleUnitId: string | null
   companionIds: string[]
   notes: string
@@ -87,7 +86,6 @@ export interface LongTrip extends TripBase {
   actualDeparture: string
   actualArrival: string
   actualDurationMin: number | null
-  actualDurationManual: boolean
   /** Actual minus scheduled arrival in minutes; negative when early. */
   delayMin: number | null
 }
@@ -154,12 +152,9 @@ export interface Flight extends SyncRecord {
   actualDurationMin: number | null
   /** Take-off to landing. */
   flightTimeMin: number | null
-  /** Durations typed by hand instead of calculated from the times. */
-  manualDurations?: FlightDuration[]
   depDelayMin: number | null
   arrDelayMin: number | null
   distanceKm: number | null
-  distanceManual: boolean
   travelClass: FlightClass | ''
   seatType: SeatType | ''
   seat: string

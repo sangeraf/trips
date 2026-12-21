@@ -113,18 +113,18 @@ describe('fallbacks and data', () => {
     const f = { utc, schedDurationMin: 120, actualDurationMin: null, flightTimeMin: null }
     expect(flightElapsed(f)).toBe(130)
     expect(flightAirborne(f)).toBe(130)
-    expect(flightElapsed({ ...f, utc: { ...utc, pushback: m(10, 5), landing: m(12, 10) } })).toBe(145)
-    expect(flightAirborne({ ...f, utc: { ...utc, pushback: m(10, 5), landing: m(12, 10) } })).toBe(110)
+    expect(flightElapsed({ ...f, actualDurationMin: 145, flightTimeMin: 110, utc: { ...utc, pushback: m(10, 5), landing: m(12, 10) } })).toBe(145)
+    expect(flightAirborne({ ...f, actualDurationMin: 145, flightTimeMin: 110, utc: { ...utc, pushback: m(10, 5), landing: m(12, 10) } })).toBe(110)
     expect(flightElapsed({ ...f, utc: { ...utc, blocksOn: null } })).toBe(120)
     expect(flightAirborne({ ...f, utc: { ...utc, takeoff: null } })).toBe(120)
   })
 
-  it('prefers typed durations, and a typed one stands in for the other before the schedule', () => {
+  it('prefers saved durations, and one stands in for the other before the schedule', () => {
     const utc = { schedDep: null, schedArr: null, pushback: null, takeoff: null, landing: null, blocksOn: null }
-    const f = { utc, schedDurationMin: 120, actualDurationMin: 150, flightTimeMin: null, manualDurations: ['actual' as const] }
+    const f = { utc, schedDurationMin: 120, actualDurationMin: 150, flightTimeMin: null }
     expect(flightElapsed(f)).toBe(150)
     expect(flightAirborne(f)).toBe(150)
-    expect(flightAirborne({ ...f, manualDurations: [] })).toBe(120)
+    expect(flightAirborne({ ...f, actualDurationMin: null })).toBe(120)
   })
 
   it('maps every country to a real continent', () => {

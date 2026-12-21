@@ -2,7 +2,7 @@ import { calcDelay, calcDuration, formatDuration, parseDuration } from '../lib/d
 import { deriveFlight, resolveTimes } from '../lib/flights'
 import { lineRoutes } from '../lib/lines'
 import { clean, newId, normalize, todayIso } from '../lib/text'
-import { db, emitLocalChange, type TripsDb } from './db'
+import { db, emitLocalChange, stripLegacyFlight, stripLegacyTrip, type TripsDb } from './db'
 import { airportKey, dedupe, mergeDatasets, personKey, typeKey, unitKey } from './merge'
 import {
   vehicleSubtype,
@@ -39,6 +39,7 @@ export interface TripDraft {
   departureTime: string
   arrivalTime: string
   durationMin: number | null
+  /** Editing only: the duration doesn't follow the times; it is `durationMin`, which may be empty on purpose. */
   durationManual: boolean
   manufacturer: string
   model: string
@@ -138,7 +139,7 @@ export function tripToDraft(trip: Trip, ds: Pick<Dataset, 'vehicleTypes' | 'vehi
     departureTime: trip.departureTime,
     arrivalTime: trip.arrivalTime,
     durationMin: trip.durationMin,
-    durationManual: trip.durationManual,
+    durationManual: trip.durationMin !== calcDuration(trip.departureTime, trip.arrivalTime),
     manufacturer: type?.manufacturer ?? '',
     model: type?.model ?? '',
     licence: unit?.licence ?? '',
@@ -172,7 +173,7 @@ export function tripToDraft(trip: Trip, ds: Pick<Dataset, 'vehicleTypes' | 'vehi
       actualDeparture: trip.actualDeparture,
       actualArrival: trip.actualArrival,
       actualDurationMin: trip.actualDurationMin,
-      actualDurationManual: trip.actualDurationManual,
+      actualDurationManual: trip.actualDurationMin !== calcDuration(trip.actualDeparture, trip.actualArrival),
     }
   }
   return {
@@ -266,7 +267,6 @@ export async function saveTrip(draft: TripDraft, d: TripsDb = db): Promise<Trip>
       departureTime: draft.departureTime,
       arrivalTime: draft.arrivalTime,
       durationMin: durationManual ? draft.durationMin : computed,
-      durationManual,
       vehicleUnitId,
       companionIds,
       notes: draft.notes.trim(),
@@ -289,7 +289,6 @@ export async function saveTrip(draft: TripDraft, d: TripsDb = db): Promise<Trip>
             actualDeparture: draft.actualDeparture,
             actualArrival: draft.actualArrival,
             actualDurationMin: actualManual ? draft.actualDurationMin : actualComputed,
-            actualDurationManual: actualManual,
             delayMin: calcDelay(draft.arrivalTime, draft.actualArrival),
           }
         : draft.mode === 'car'
@@ -425,6 +424,8 @@ export async function deleteRecord(
 
 /** Merges a remote or imported dataset into the local database. Returns the merged dataset. */
 export async function mergeIntoLocal(remote: Dataset, d: TripsDb = db): Promise<Dataset> {
+  remote.trips.forEach(stripLegacyTrip)
+  remote.flights.forEach(stripLegacyFlight)
   return d.transaction('rw', ALL_TABLES(d), async () => {
     const local = await loadAll(d)
     const { dataset, changed } = dedupe(mergeDatasets(local, remote))
@@ -468,8 +469,9 @@ export interface FlightDraft {
   arrDayOffset: number | null
   laterFold: FlightTime[]
   distanceKm: number | null
+  /** Editing only: the distance doesn't follow the airports; it is `distanceKm`, which may be empty on purpose. */
   distanceManual: boolean
-  /** Durations typed by hand (h:mm); '' = calculated from the times, or none if listed in `noDefault`. */
+  /** Durations differing from the calculated ones (h:mm); '' = calculated from the times, or none if listed in `noDefault`. */
   durations: Record<FlightDuration, string>
   noDefault: FlightDuration[]
   travelClass: FlightClass | ''
@@ -515,7 +517,7 @@ export function flightToDraft(f: Flight, ds: Pick<Dataset, 'vehicleTypes' | 'veh
   const unit = ds.vehicleUnits.find((u) => u.id === f.vehicleUnitId)
   const type = unit && ds.vehicleTypes.find((t) => t.id === unit.vehicleTypeId)
   const name = (id: string) => ds.people.find((p) => p.id === id)?.name ?? ''
-  return {
+  const draft: FlightDraft = {
     ...emptyFlightDraft(),
     id: f.id,
     createdAt: f.createdAt,
@@ -532,11 +534,8 @@ export function flightToDraft(f: Flight, ds: Pick<Dataset, 'vehicleTypes' | 'veh
     arrDayOffset: f.arrDayOffset,
     laterFold: f.laterFold ?? [],
     distanceKm: f.distanceKm,
-    distanceManual: f.distanceManual,
-    durations: Object.fromEntries(
-      FLIGHT_DURATIONS.map((k) => [k, f.manualDurations?.includes(k) ? formatDuration(f[DURATION_FIELD[k]]) : '']),
-    ) as Record<FlightDuration, string>,
-    noDefault: (f.manualDurations ?? []).filter((k) => f[DURATION_FIELD[k]] == null),
+    // The form compares it with the airports' distance once the airport list has loaded.
+    distanceManual: true,
     travelClass: f.travelClass,
     seatType: f.seatType,
     seat: f.seat,
@@ -545,6 +544,17 @@ export function flightToDraft(f: Flight, ds: Pick<Dataset, 'vehicleTypes' | 'veh
     licence: unit?.licence ?? '',
     companions: f.companionIds.map(name).filter(Boolean),
     notes: f.notes,
+  }
+  // A saved duration equal to the calculated one follows the times.
+  const calc = deriveFlight(resolveTimes(draft))
+  const own = FLIGHT_DURATIONS.filter((k) => f[DURATION_FIELD[k]] !== calc[DURATION_FIELD[k]])
+  return {
+    ...draft,
+    durations: Object.fromEntries(FLIGHT_DURATIONS.map((k) => [k, own.includes(k) ? formatDuration(f[DURATION_FIELD[k]]) : ''])) as Record<
+      FlightDuration,
+      string
+    >,
+    noDefault: own.filter((k) => f[DURATION_FIELD[k]] == null),
   }
 }
 
@@ -584,11 +594,9 @@ export async function saveFlight(draft: FlightDraft, computedKm: number | null, 
       schedDurationMin: derived.schedDurationMin,
       actualDurationMin: derived.actualDurationMin,
       flightTimeMin: derived.flightTimeMin,
-      manualDurations,
       depDelayMin: derived.depDelayMin,
       arrDelayMin: derived.arrDelayMin,
       distanceKm: distanceManual ? draft.distanceKm : computedKm,
-      distanceManual,
       travelClass: draft.travelClass,
       seatType: draft.seatType,
       seat: clean(draft.seat).toUpperCase(),
