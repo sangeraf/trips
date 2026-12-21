@@ -44,9 +44,9 @@ export function serialize(ds: Dataset): Map<string, string> {
   if (ds.airports.length) files.set('airports.json', stableStringify({ format: FORMAT, airports: byId(ds.airports) }))
   if (ds.lines.length) files.set('lines.json', stableStringify({ format: FORMAT, lines: byId(ds.lines) }))
   if (ds.places.length) files.set('places.json', stableStringify({ format: FORMAT, places: byId(ds.places) }))
-  const cars = ds.trips.filter((t) => t.mode === 'car')
+  // Car files go first, so an interrupted sync never removes car trips from trips/ before they exist in cars/.
+  for (const [y, list] of byYear(ds.trips.filter((t) => t.mode === 'car'))) files.set(`cars/${y}.json`, stableStringify({ format: FORMAT, cars: byId(list) }))
   for (const [y, trips] of byYear(ds.trips.filter((t) => t.mode !== 'car'))) files.set(`trips/${y}.json`, stableStringify({ format: FORMAT, trips: byId(trips) }))
-  for (const [y, list] of byYear(cars)) files.set(`cars/${y}.json`, stableStringify({ format: FORMAT, cars: byId(list) }))
   for (const [y, flights] of byYear(ds.flights)) files.set(`flights/${y}.json`, stableStringify({ format: FORMAT, flights: byId(flights) }))
   return files
 }
