@@ -49,7 +49,7 @@ export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => voi
 
   const list = useMemo(() => {
     const nq = normalize(q)
-    return newestFirst(ds.trips)
+    return newestFirst(ds.trips.filter((tr) => !tr.deleted))
       .filter((tr) => !tr.deleted && (!mode || tr.mode === mode) && (!sub || subtypeOf(tr) === sub))
       .filter((tr) => {
         if (!nq) return true
