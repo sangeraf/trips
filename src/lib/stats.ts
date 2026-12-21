@@ -1,3 +1,4 @@
+import { addressPlain } from './address'
 import type { Dataset, Flight, Mode, Person, Trip, VehicleType, VehicleUnit } from '../db/types'
 import { flightElapsed, routeOf } from './flights'
 import i18n from 'i18next'
@@ -157,14 +158,16 @@ export function delayStats(trips: Trip[], label: (t: Trip) => string): DelayStat
   }
 }
 
+const tripEnds = (t: Trip) => (t.mode === 'car' ? [addressPlain(t.start), addressPlain(t.end)] : [t.from, t.to])
+
 export function routeKey(t: Trip) {
-  const [a, b] = t.mode === 'car' ? [t.startPlace, t.endPlace] : [t.from, t.to]
+  const [a, b] = tripEnds(t)
   if (!a && !b) return null
   return one(`${t.mode}|${a.toLowerCase()}|${b.toLowerCase()}`, `${a || '?'} → ${b || '?'}`)
 }
 
 export function placeKeys(t: Trip) {
-  const places = t.mode === 'car' ? [t.startPlace, t.endPlace] : [t.from, t.to]
+  const places = tripEnds(t)
   return places.filter(Boolean).map((p) => ({ key: `${t.mode}|${p.toLowerCase()}`, label: p }))
 }
 

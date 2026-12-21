@@ -1,15 +1,18 @@
 import { calcDelay, calcDuration, formatDuration, parseDuration } from '../lib/duration'
 import { deriveFlight, resolveTimes } from '../lib/flights'
+import { addressOf, cleanAddress, emptyAddress } from '../lib/address'
 import { lineRoutes } from '../lib/lines'
 import { clean, newId, normalize, todayIso } from '../lib/text'
-import { db, emitLocalChange, stripLegacyFlight, stripLegacyTrip, type TripsDb } from './db'
+import { db, emitLocalChange, stripLegacyFlight, stripLegacyTrip, upgradeCarTrip, type TripsDb } from './db'
 import { airportKey, dedupe, mergeDatasets, personKey, typeKey, unitKey } from './merge'
 import {
   vehicleSubtype,
   type CarType,
   type CityType,
   type LongType,
+  type Address,
   type CustomAirport,
+  type Place,
   type Dataset,
   type Flight,
   type FlightClass,
@@ -49,8 +52,11 @@ export interface TripDraft {
   notes: string
   carType: CarType
   driver: string
-  startPlace: string
-  endPlace: string
+  start: Address
+  end: Address
+  startPlaceId: string | null
+  endPlaceId: string | null
+  routeKm: number | null
   distanceKm: number | null
   company: string
   transitType: CityType
@@ -86,8 +92,11 @@ export function emptyDraft(mode: Mode): TripDraft {
     notes: '',
     carType: 'personal',
     driver: '',
-    startPlace: '',
-    endPlace: '',
+    start: emptyAddress(),
+    end: emptyAddress(),
+    startPlaceId: null,
+    endPlaceId: null,
+    routeKm: null,
     distanceKm: null,
     company: '',
     transitType: 'bus',
@@ -111,7 +120,7 @@ export function emptyDraft(mode: Mode): TripDraft {
 export const alive = <T extends SyncRecord>(r: T | undefined): T | undefined => (r && !r.deleted ? r : undefined)
 
 export async function loadAll(d: TripsDb = db): Promise<Dataset> {
-  const [trips, vehicleTypes, vehicleUnits, people, flights, airports, lines] = await Promise.all([
+  const [trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places] = await Promise.all([
     d.trips.toArray(),
     d.vehicleTypes.toArray(),
     d.vehicleUnits.toArray(),
@@ -119,11 +128,12 @@ export async function loadAll(d: TripsDb = db): Promise<Dataset> {
     d.flights.toArray(),
     d.airports.toArray(),
     d.lines.toArray(),
+    d.places.toArray(),
   ])
-  return { trips, vehicleTypes, vehicleUnits, people, flights, airports, lines }
+  return { trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places }
 }
 
-const ALL_TABLES = (d: TripsDb) => [d.trips, d.vehicleTypes, d.vehicleUnits, d.people, d.flights, d.airports, d.lines]
+const ALL_TABLES = (d: TripsDb) => [d.trips, d.vehicleTypes, d.vehicleUnits, d.people, d.flights, d.airports, d.lines, d.places]
 
 export function tripToDraft(trip: Trip, ds: Pick<Dataset, 'vehicleTypes' | 'vehicleUnits' | 'people'>): TripDraft {
   const unit = ds.vehicleUnits.find((u) => u.id === trip.vehicleUnitId)
@@ -152,10 +162,12 @@ export function tripToDraft(trip: Trip, ds: Pick<Dataset, 'vehicleTypes' | 'vehi
       ...common,
       carType: trip.carType,
       driver: trip.driverId ? name(trip.driverId) : '',
-      startPlace: trip.startPlace,
-      endPlace: trip.endPlace,
+      start: addressOf(trip.start),
+      end: addressOf(trip.end),
+      startPlaceId: trip.startPlaceId,
+      endPlaceId: trip.endPlaceId,
+      routeKm: trip.routeKm,
       distanceKm: trip.distanceKm,
-      city: trip.city,
       company: trip.company,
     }
   }
@@ -296,11 +308,13 @@ export async function saveTrip(draft: TripDraft, d: TripsDb = db): Promise<Trip>
             ...base,
             mode: 'car',
             carType: draft.carType,
-            city: draft.carType === 'taxi' ? clean(draft.city) : '',
             company: draft.carType === 'taxi' ? clean(draft.company) : '',
             driverId,
-            startPlace: clean(draft.startPlace),
-            endPlace: clean(draft.endPlace),
+            start: cleanAddress(draft.start),
+            end: cleanAddress(draft.end),
+            startPlaceId: draft.startPlaceId,
+            endPlaceId: draft.endPlaceId,
+            routeKm: draft.routeKm,
             distanceKm: draft.distanceKm,
           }
         : {
@@ -338,6 +352,7 @@ export async function runDedupe(d: TripsDb = db): Promise<void> {
       d.flights.bulkPut(changed.flights),
       d.airports.bulkPut(changed.airports),
       d.lines.bulkPut(changed.lines),
+      d.places.bulkPut(changed.places),
     ])
   })
 }
@@ -425,6 +440,8 @@ export async function deleteRecord(
 /** Merges a remote or imported dataset into the local database. Returns the merged dataset. */
 export async function mergeIntoLocal(remote: Dataset, d: TripsDb = db): Promise<Dataset> {
   remote.trips.forEach(stripLegacyTrip)
+  remote.trips.forEach(upgradeCarTrip)
+  remote.places ??= []
   remote.flights.forEach(stripLegacyFlight)
   return d.transaction('rw', ALL_TABLES(d), async () => {
     const local = await loadAll(d)
@@ -447,6 +464,7 @@ export async function mergeIntoLocal(remote: Dataset, d: TripsDb = db): Promise<
       d.flights.bulkPut(toWrite(dataset.flights, local.flights, changed.flights)),
       d.airports.bulkPut(toWrite(dataset.airports, local.airports, changed.airports)),
       d.lines.bulkPut(toWrite(dataset.lines, local.lines, changed.lines)),
+      d.places.bulkPut(toWrite(dataset.places, local.places, changed.places)),
     ])
     return dataset
   })
@@ -633,6 +651,22 @@ export async function saveCustomAirport(a: Omit<CustomAirport, keyof SyncRecord>
   await d.airports.put(rec)
   emitLocalChange()
   return rec
+}
+
+export type PlaceDraft = Omit<Place, keyof SyncRecord> & { id?: string; createdAt?: number }
+
+export async function savePlace(draft: PlaceDraft, d: TripsDb = db): Promise<Place> {
+  const now = Date.now()
+  const rec: Place = { ...cleanAddress(draft), name: clean(draft.name), id: draft.id ?? newId(), createdAt: draft.createdAt ?? now, updatedAt: now }
+  await d.places.put(rec)
+  emitLocalChange()
+  return rec
+}
+
+/** Trips linked to the place keep its address as their own. */
+export async function deletePlace(id: string, d: TripsDb = db): Promise<void> {
+  await d.places.update(id, { deleted: true, updatedAt: Date.now() })
+  emitLocalChange()
 }
 
 export type LineDraft = Omit<SavedLine, keyof SyncRecord> & { id?: string; createdAt?: number }

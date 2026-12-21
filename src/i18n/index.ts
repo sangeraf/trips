@@ -5,6 +5,7 @@ import { useMemo } from 'react'
 import { initReactI18next, useTranslation } from 'react-i18next'
 import { BUS_BODY_TYPES, SEAT_COLORS, type Mode, type Trip } from '../db/types'
 import { clean, normalize } from '../lib/text'
+import { COUNTRY_CODES } from '../data/continents'
 import { useSettings } from '../store/settings'
 import en from './en'
 import hu from './hu'
@@ -136,4 +137,19 @@ export function useFormat() {
     }),
     [locale, inst.language, t],
   )
+}
+
+/** Every country, by name in the current language. */
+export function useCountries() {
+  const f = useFormat()
+  return useMemo(
+    () => COUNTRY_CODES.map((code) => ({ code, name: f.country(code) })).sort((a, b) => a.name.localeCompare(b.name)),
+    [f],
+  )
+}
+
+/** The ISO code of a typed country name, else the text itself. */
+export function countryFromText(text: string, countries: { code: string; name: string }[]): string {
+  const n = normalize(text)
+  return countries.find((c) => normalize(c.name) === n)?.code ?? text
 }

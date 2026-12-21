@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { CustomAirport, Flight, Person, SavedLine, Trip, VehicleType, VehicleUnit } from './types'
+import type { CustomAirport, Flight, Person, Place, SavedLine, Trip, VehicleType, VehicleUnit } from './types'
 
 export class TripsDb extends Dexie {
   trips!: EntityTable<Trip, 'id'>
@@ -9,6 +9,7 @@ export class TripsDb extends Dexie {
   flights!: EntityTable<Flight, 'id'>
   airports!: EntityTable<CustomAirport, 'id'>
   lines!: EntityTable<SavedLine, 'id'>
+  places!: EntityTable<Place, 'id'>
 
   constructor(name = 'trips') {
     super(name)
@@ -31,6 +32,11 @@ export class TripsDb extends Dexie {
         await tx.table('trips').toCollection().modify(stripLegacyTrip)
         await tx.table('flights').toCollection().modify(stripLegacyFlight)
       })
+    this.version(5)
+      .stores({ places: 'id, updatedAt' })
+      .upgrade(async (tx) => {
+        await tx.table('trips').toCollection().modify(upgradeCarTrip)
+      })
   }
 }
 
@@ -44,6 +50,25 @@ export function stripLegacyFlight(f: object) {
   const r = f as Record<string, unknown>
   delete r.manualDurations
   delete r.distanceManual
+}
+
+/** Country given to the addresses of car trips from 0.24 and earlier; also the default of the default country setting. */
+export const MIGRATION_COUNTRY = 'HU'
+
+/** 0.24 and earlier: free-text start and end places and a taxi city become addresses. Deterministic, so every device converts alike. */
+export function upgradeCarTrip(t: object) {
+  const r = t as Record<string, unknown>
+  if (r.mode !== 'car' || r.start) return
+  const text = (v: unknown) => (typeof v === 'string' ? v : '')
+  const city = text(r.city)
+  r.start = { country: MIGRATION_COUNTRY, zip: '', city, street: text(r.startPlace) }
+  r.end = { country: MIGRATION_COUNTRY, zip: '', city, street: text(r.endPlace) }
+  r.startPlaceId = null
+  r.endPlaceId = null
+  r.routeKm = null
+  delete r.city
+  delete r.startPlace
+  delete r.endPlace
 }
 
 export const db = new TripsDb()

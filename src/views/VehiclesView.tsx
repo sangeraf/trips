@@ -9,6 +9,7 @@ import { CITY_TYPES, LONG_TYPES, hasBodyType, plateKind, type Dataset, type Flig
 import { bodyTypeFromText, bodyTypeLabel, carriageLabel, seatColorLabel, useFormat, subtypeLabel } from '../i18n'
 import { useBackStep } from '../lib/back'
 import { TripBadge } from './TripList'
+import { useTripEnds } from '../lib/useTripEnds'
 import { avgMin, sortAgg, vehicleStats, type SortBy, type TypeStats, type UnitStats } from '../lib/stats'
 
 type Openers = { onOpenTrip: (t: Trip) => void; onOpenFlight: (f: Flight) => void }
@@ -237,6 +238,7 @@ function UnitRow({
 }) {
   const { t } = useTranslation()
   const f = useFormat()
+  const tripEnds = useTripEnds(ds)
   const [editing, setEditing] = useState(false)
   const [shown, setShown] = useState(0)
   const [licence, setLicence] = useState(u.unit.licence)
@@ -314,7 +316,7 @@ function UnitRow({
               >
                 <span className="shrink-0 whitespace-nowrap text-slate-500">{f.date(r.trip.date)}</span>
                 <TripBadge trip={r.trip} />
-                <span className="min-w-0 break-words">{tripEnds(r.trip)}</span>
+                <span className="min-w-0 break-words">{joinEnds(tripEnds(r.trip))}</span>
               </button>
             ) : (
               <button
@@ -373,7 +375,6 @@ function UnitRow({
   )
 }
 
-function tripEnds(tr: Trip) {
-  const [a, b] = tr.mode === 'car' ? [tr.startPlace, tr.endPlace] : [tr.from, tr.to]
+function joinEnds([a, b]: [string, string]) {
   return a || b ? `${a || '?'} → ${b || '?'}` : '—'
 }

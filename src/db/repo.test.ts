@@ -69,7 +69,7 @@ describe('saveTrip', () => {
 
   it('drops the old manual flags of synced records', async () => {
     const t = { ...(await saveTrip({ ...emptyDraft('city'), departureTime: '10:00', arrivalTime: '10:30' }, d)), durationManual: true, updatedAt: Date.now() + 1000 }
-    await mergeIntoLocal({ trips: [t], vehicleTypes: [], vehicleUnits: [], people: [], flights: [], airports: [], lines: [] }, d)
+    await mergeIntoLocal({ trips: [t], vehicleTypes: [], vehicleUnits: [], people: [], flights: [], airports: [], lines: [], places: [] }, d)
     expect((await loadAll(d)).trips[0]).not.toHaveProperty('durationManual')
   })
 })
@@ -155,6 +155,7 @@ describe('sync merge', () => {
       flights: [],
       airports: [],
       lines: [],
+      places: [],
     }
     await mergeIntoLocal(remote, d)
     const ds = await loadAll(d)

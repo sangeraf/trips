@@ -2,7 +2,7 @@ import type { Messages } from './en'
 
 const hu: Messages = {
   app: { title: 'Utazások', newCity: 'Városi', newCar: 'Autó', newLong: 'Távolsági', newTrip: 'Új utazás', editTrip: 'Utazás szerkesztése', newFlight: 'Repülés', editFlight: 'Repülés szerkesztése', newFlightTitle: 'Új repülés' },
-  nav: { trips: 'Utazások', cars: 'Autó', flights: 'Repülés', stats: 'Statisztika', lines: 'Vonalaim', vehicles: 'Járművek', people: 'Személyek', settings: 'Beállítások' },
+  nav: { trips: 'Utazások', cars: 'Autó', flights: 'Repülés', stats: 'Statisztika', lines: 'Vonalaim', places: 'Helyeim', vehicles: 'Járművek', people: 'Személyek', settings: 'Beállítások' },
   lines: {
     empty: 'Még nincs vonalad. Adj hozzá egyet a megállóival, sorrendben.',
     new: 'Új vonal',
@@ -175,6 +175,25 @@ const hu: Messages = {
     byAirport: 'Átlagos indulási késés induló repülőterenként',
     byRoute: 'Átlagos érkezési késés útvonalanként',
   },
+  route: {
+    busy: 'Útvonal számolása…',
+    calc: 'Útvonal kiszámolása',
+    source: 'Útvonal: © OpenStreetMap',
+    failed: 'Nem sikerült kiszámolni az útvonalat. Újra',
+  },
+  places: {
+    new: 'Új hely',
+    edit: 'Hely szerkesztése',
+    name: 'Név',
+    address: 'Cím',
+    empty: 'Még nincs mentett helyed. Mentsd el a gyakori helyeidet, pl. Otthon, és autós utazásnál a nevükkel keresd őket a Cím mezőben.',
+    uses_one: '{{count}} út',
+    uses_other: '{{count}} út',
+    editHint_one: 'A módosítás {{count}} autós utazáson is látszik.',
+    editHint_other: 'A módosítás {{count}} autós utazáson is látszik.',
+    confirmDelete_one: 'Törlöd ezt a helyet? {{count}} utazás megtartja a címét.',
+    confirmDelete_other: 'Törlöd ezt a helyet? {{count}} utazás megtartja a címét.',
+  },
   field: {
     date: 'Dátum',
     carType: 'Típus',
@@ -184,6 +203,9 @@ const hu: Messages = {
     company: 'Társaság',
     startPlace: 'Indulás helye',
     endPlace: 'Érkezés helye',
+    country: 'Ország',
+    zip: 'Irsz.',
+    street: 'Cím',
     from: 'Honnan',
     to: 'Hová',
     departure: 'Indulás',
@@ -317,7 +339,9 @@ const hu: Messages = {
     branchViews: { stack: 'Egymás alatt', swipe: 'Lapozva' },
     branchViewHint: 'Ha elférnek, egy vonal ágai egymás mellett jelennek meg. Lapozva az egyik ág látszik, a másikra oldalra húzással vagy a nyílra koppintva lehet váltani.',
     defaultCity: 'Alapértelmezett város',
-    defaultCityHint: 'Új városi és taxis utazásnál ez a város, ha nem írsz be mást. Az utazások listáján ez a város nem jelenik meg.',
+    defaultCityHint: 'Új városi utazásnál ez a város, ha nem írsz be mást. Az utazások listáján ez a város nem jelenik meg.',
+    defaultCountry: 'Alapértelmezett ország',
+    defaultCountryHint: 'Új autós utazás címeinél ez az ország, ha nem írsz be mást. Az utazások listáján ez az ország nem jelenik meg.',
     textSizes: { sm: 'Kicsi', md: 'Normál', lg: 'Nagy', xl: 'Nagyon nagy' },
     sync: 'GitHub szinkron',
     syncHelp:

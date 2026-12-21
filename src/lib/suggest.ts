@@ -56,7 +56,7 @@ export function placeOptions(trips: Trip[], mode: Mode, city = ''): Option[] {
   const c = normalize(city)
   return countValues(
     sameMode(trips, mode).flatMap((t) => {
-      if (t.mode === 'car') return [{ value: t.startPlace }, { value: t.endPlace }]
+      if (t.mode === 'car') return []
       const boost = boostIf(!!c && t.mode === 'city' && normalize(t.city) === c)
       return [
         { value: t.from, boost },
@@ -67,7 +67,7 @@ export function placeOptions(trips: Trip[], mode: Mode, city = ''): Option[] {
 }
 
 export function cityOptions(trips: Trip[], mode: Mode): Option[] {
-  return countValues(sameMode(trips, mode).map((t) => ({ value: t.mode === 'long' ? '' : t.city })))
+  return countValues(sameMode(trips, mode).map((t) => ({ value: t.mode === 'city' ? t.city : '' })))
 }
 
 export function lineOptions(trips: Trip[], city: string, transitType: string): Option[] {
@@ -93,11 +93,10 @@ export function longOptions(trips: Trip[], field: 'company' | 'lineType' | 'line
   )
 }
 
-export function companyOptions(trips: Trip[], city: string): Option[] {
-  const c = normalize(city)
+export function companyOptions(trips: Trip[]): Option[] {
   return countValues(
     sameMode(trips, 'car').flatMap((t) =>
-      t.mode === 'car' && t.carType === 'taxi' ? [{ value: t.company, boost: boostIf(!!c && normalize(t.city) === c) }] : [],
+      t.mode === 'car' && t.carType === 'taxi' ? [{ value: t.company }] : [],
     ),
   )
 }

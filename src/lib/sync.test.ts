@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../db/db'
-import { emptyDraft, emptyFlightDraft, loadAll, saveFlight, saveTrip } from '../db/repo'
+import { emptyDraft, emptyFlightDraft, loadAll, saveFlight, savePlace, saveTrip } from '../db/repo'
 import { parseBackup } from './backup'
 import { fromBase64, toBase64 } from './github'
 import { FORMAT, syncWithGitHub } from './sync'
@@ -44,7 +44,7 @@ describe('syncWithGitHub', () => {
     await saveTrip({ ...emptyDraft('city'), date: '2026-03-01', line: '4', companions: ['Anna'] })
     await saveTrip({ ...emptyDraft('car'), date: '2025-12-31', driver: 'Béla', manufacturer: 'Skoda' })
     expect((await syncWithGitHub(cfg)).pushed).toBe(4)
-    expect([...gh.files.keys()].sort()).toEqual(['people.json', 'trips/2025.json', 'trips/2026.json', 'vehicles.json'])
+    expect([...gh.files.keys()].sort()).toEqual(['cars/2025.json', 'people.json', 'trips/2026.json', 'vehicles.json'])
     expect((await syncWithGitHub(cfg)).pushed).toBe(0)
 
     const other = JSON.parse(gh.files.get('trips/2026.json')!.text)
@@ -54,6 +54,38 @@ describe('syncWithGitHub', () => {
     await syncWithGitHub(cfg)
     const trip = (await loadAll()).trips.find((t) => t.date === '2026-03-01')!
     expect(trip.mode === 'city' && trip.line).toBe('6')
+  })
+
+  it('moves 0.24 car trips into cars/ as addresses and empties their old file', async () => {
+    const gh = fakeGitHub()
+    vi.stubGlobal('fetch', gh.fetchMock)
+    const old = (id: string, carType: string) => ({
+      id, mode: 'car', carType, city: carType === 'taxi' ? 'Szeged' : '', company: '', driverId: null, startPlace: 'Otthon', endPlace: 'Dóm tér',
+      distanceKm: 5, date: '2025-04-01', departureTime: '', arrivalTime: '', durationMin: null, vehicleUnitId: null, companionIds: [], notes: '', createdAt: 1, updatedAt: 1,
+    })
+    gh.files.set('trips/2025.json', { sha: 'old', text: JSON.stringify({ format: 2, trips: [old('a', 'taxi'), old('b', 'personal')] }) })
+    await saveTrip({ ...emptyDraft('car'), date: '2025-05-01' })
+    await syncWithGitHub(cfg)
+    expect(JSON.parse(gh.files.get('trips/2025.json')!.text).trips).toEqual([])
+    const cars = JSON.parse(gh.files.get('cars/2025.json')!.text).cars
+    expect(cars).toHaveLength(3)
+    const taxi = cars.find((c: { id: string }) => c.id === 'a')
+    expect(taxi.start).toEqual({ country: 'HU', zip: '', city: 'Szeged', street: 'Otthon' })
+    expect(taxi.end).toEqual({ country: 'HU', zip: '', city: 'Szeged', street: 'Dóm tér' })
+    expect(taxi).not.toHaveProperty('city')
+    expect(taxi).not.toHaveProperty('startPlace')
+    expect(cars.find((c: { id: string }) => c.id === 'b').start.city).toBe('')
+    expect((await syncWithGitHub(cfg)).pushed).toBe(0)
+  })
+
+  it('syncs saved places in places.json', async () => {
+    const gh = fakeGitHub()
+    vi.stubGlobal('fetch', gh.fetchMock)
+    const home = await savePlace({ name: ' Otthon ', country: 'hu', zip: '1117', city: 'Budapest', street: 'Bartók Béla út 12' })
+    expect(home.country).toBe('HU')
+    expect(home.name).toBe('Otthon')
+    await syncWithGitHub(cfg)
+    expect(JSON.parse(gh.files.get('places.json')!.text).places[0].name).toBe('Otthon')
   })
 
   it('syncs flights in their own yearly files', async () => {
