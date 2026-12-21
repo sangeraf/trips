@@ -3,13 +3,15 @@ import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
 import { FLIGHT_CLASS_LABEL, type CustomAirport, type Dataset, type SavedLine, type LineRoute, type Flight, type Trip } from '../db/types'
 import { formatDuration } from './duration'
+import { checkFormat, FORMAT } from './sync'
 
 export function exportJson(ds: Dataset): string {
-  return JSON.stringify({ app: 'trips', format: 1, exportedAt: new Date().toISOString(), ...ds }, null, 1)
+  return JSON.stringify({ app: 'trips', format: FORMAT, exportedAt: new Date().toISOString(), ...ds }, null, 1)
 }
 
 export function parseBackup(text: string): Dataset {
-  const j = JSON.parse(text) as Partial<Dataset>
+  const j = JSON.parse(text) as Partial<Dataset> & { format?: unknown }
+  checkFormat(j)
   if (!Array.isArray(j.trips)) throw new Error('Not a trips backup file')
   const valid = (t: Partial<Trip>) =>
     typeof t.id === 'string' &&
