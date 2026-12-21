@@ -12,6 +12,12 @@ export function clean(s: string): string {
   return s.replace(/\s+/g, ' ').trim()
 }
 
+/** One line, cut after `max` characters with "…". */
+export function clip(s: string, max = 60): string {
+  const one = clean(s)
+  return one.length > max ? `${one.slice(0, max).trimEnd()}…` : one
+}
+
 export function newId(): string {
   return crypto.randomUUID()
 }

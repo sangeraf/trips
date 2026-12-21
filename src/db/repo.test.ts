@@ -53,6 +53,7 @@ describe('saveTrip', () => {
     const base = { ...emptyDraft('city'), departureTime: '23:50', arrivalTime: '00:20' }
     expect((await saveTrip(base, d)).durationMin).toBe(30)
     expect((await saveTrip({ ...base, durationMin: 45, durationManual: true }, d)).durationMin).toBe(45)
+    expect((await saveTrip({ ...base, durationMin: null, durationManual: true }, d)).durationMin).toBeNull()
   })
 })
 

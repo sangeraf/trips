@@ -1,12 +1,15 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { Autocomplete } from '../components/Autocomplete'
 import { useTranslation } from 'react-i18next'
-import { btnCls, btnGhostCls, Card, Field, inputCls, Section, Segmented } from '../components/ui'
+import { Input } from '../components/Input'
+import { btnCls, btnGhostCls, Card, Field, Section, Segmented } from '../components/ui'
 import { mergeIntoLocal } from '../db/repo'
 import type { Dataset } from '../db/types'
 import { useFormat } from '../i18n'
 import { syncNow, useSyncState } from '../lib/autosync'
 import { exportCsv, exportFlightsCsv, exportJson, parseBackup, saveFile } from '../lib/backup'
 import { repoInfo } from '../lib/github'
+import { cityOptions } from '../lib/suggest'
 import { todayIso } from '../lib/text'
 import { APK_URL, externalTarget } from '../lib/update'
 import { isConfigured, TEXT_SIZE_PX, useSettings, type BranchView, type Lang, type TextSize, type TrafficSide } from '../store/settings'
@@ -20,6 +23,7 @@ export function SettingsView({ ds }: { ds: Dataset }) {
   const [showToken, setShowToken] = useState(false)
   const [importMsg, setImportMsg] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
+  const cities = useMemo(() => cityOptions(ds.trips, 'city'), [ds.trips])
 
   const test = async () => {
     setCheck(null)
@@ -88,27 +92,32 @@ export function SettingsView({ ds }: { ds: Dataset }) {
         <p className="text-xs text-slate-500 dark:text-slate-400">{t('settings.branchViewHint')}</p>
       </Section>
 
+      <Section title={t('settings.defaultCity')}>
+        <Autocomplete value={s.defaultCity} onChange={(v) => s.setDefaultCity(v.trim() ? v : '')} options={cities} autoCapitalize="sentences" />
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t('settings.defaultCityHint')}</p>
+      </Section>
+
       <Section title={t('settings.sync')}>
         <Card className="space-y-3">
           <p className="text-sm text-slate-600 dark:text-slate-300">{t('settings.syncHelp')}</p>
           <div className="grid grid-cols-2 gap-2">
             <Field label={t('settings.owner')}>
-              <input className={inputCls} autoCapitalize="none" value={s.github.owner} onChange={(e) => s.setGithub({ owner: e.target.value.trim() })} />
+              <Input autoCapitalize="none" value={s.github.owner} onChange={(v) => s.setGithub({ owner: v.trim() })} />
             </Field>
             <Field label={t('settings.repo')}>
-              <input className={inputCls} autoCapitalize="none" placeholder="trips-data" value={s.github.repo} onChange={(e) => s.setGithub({ repo: e.target.value.trim() })} />
+              <Input autoCapitalize="none" placeholder="trips-data" value={s.github.repo} onChange={(v) => s.setGithub({ repo: v.trim() })} />
             </Field>
           </div>
           <Field label={t('settings.token')}>
             <div className="flex gap-2">
-              <input
-                className={inputCls}
+              <Input
+                wrapCls="min-w-0 flex-1"
                 type={showToken ? 'text' : 'password'}
                 autoCapitalize="none"
                 autoComplete="off"
                 placeholder="github_pat_…"
                 value={s.github.token}
-                onChange={(e) => s.setGithub({ token: e.target.value.trim() })}
+                onChange={(v) => s.setGithub({ token: v.trim() })}
               />
               <button type="button" className={btnGhostCls} onClick={() => setShowToken(!showToken)}>
                 {t(showToken ? 'settings.hide' : 'settings.show')}
@@ -117,10 +126,10 @@ export function SettingsView({ ds }: { ds: Dataset }) {
           </Field>
           <div className="grid grid-cols-2 gap-2">
             <Field label={t('settings.branch')}>
-              <input className={inputCls} autoCapitalize="none" placeholder={t('settings.defaultBranch')} value={s.github.branch} onChange={(e) => s.setGithub({ branch: e.target.value.trim() })} />
+              <Input autoCapitalize="none" placeholder={t('settings.defaultBranch')} value={s.github.branch} onChange={(v) => s.setGithub({ branch: v.trim() })} />
             </Field>
             <Field label={t('settings.deviceName')}>
-              <input className={inputCls} value={s.deviceName} placeholder={t('settings.deviceNameHint')} onChange={(e) => s.setDeviceName(e.target.value)} />
+              <Input value={s.deviceName} placeholder={t('settings.deviceNameHint')} onChange={s.setDeviceName} />
             </Field>
           </div>
           <label className="flex items-center gap-2 text-sm">

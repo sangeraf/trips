@@ -18,10 +18,10 @@ export function PeriodPicker({ period: p }: { period: Period }) {
       {p.value === 'custom' && (
         <div className="grid grid-cols-2 gap-2">
           <Field label={t('stats.from')}>
-            <input type="date" className={inputCls} value={p.custom.from} onChange={(e) => p.setCustom({ ...p.custom, from: e.target.value })} />
+            <input type="date" max="9999-12-31" className={inputCls} value={p.custom.from} onChange={(e) => p.setCustom({ ...p.custom, from: e.target.value })} />
           </Field>
           <Field label={t('stats.to')}>
-            <input type="date" className={inputCls} value={p.custom.to} onChange={(e) => p.setCustom({ ...p.custom, to: e.target.value })} />
+            <input type="date" max="9999-12-31" className={inputCls} value={p.custom.to} onChange={(e) => p.setCustom({ ...p.custom, to: e.target.value })} />
           </Field>
         </div>
       )}

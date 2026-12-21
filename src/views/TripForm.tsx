@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Autocomplete } from '../components/Autocomplete'
+import { Input, Textarea } from '../components/Input'
 import { PeopleSelect } from '../components/PeopleSelect'
 import { TimeInput } from '../components/TimeInput'
 import { btnCls, btnDangerCls, btnGhostCls, Field, inputCls, Segmented } from '../components/ui'
@@ -8,11 +9,13 @@ import { alive, deleteTrip, saveTrip, type TripDraft } from '../db/repo'
 import { CAR_TYPES, HEV_CARRIAGES, LONG_TYPES, SEAT_COLORS, hasBodyType, CITY_TYPES, plateKind, vehicleSubtype, type Dataset } from '../db/types'
 import { bodyTypeFromText, bodyTypeLabel, carriageFromText, seatColorFromText, seatColorLabel, useFormat } from '../i18n'
 import { calcDelay, calcDuration, formatDuration, parseDuration, parseTime } from '../lib/duration'
+import type { FieldDefault } from '../lib/useFieldButton'
 import { findLine, lineDistance, lineRoutes, routeIndex, routeStops, tripLineIdentity, withLineStops } from '../lib/lines'
 import { peopleStats } from '../lib/stats'
 import { cityOptions, companyOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
 import { useNoAutofocus } from '../lib/useNoAutofocus'
 import { mergeOptions, unitUsage, vehicleOptions } from '../lib/vehicleOptions'
+import { useSettings } from '../store/settings'
 
 interface Props {
   initial: TripDraft
@@ -32,6 +35,11 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const [carriageText, setCarriageText] = useState(initial.carriage)
   const [saving, setSaving] = useState(false)
   const set = <K extends keyof TripDraft>(k: K, v: TripDraft[K]) => setD((s) => ({ ...s, [k]: v }))
+  const defaultCity = useSettings((s) => s.defaultCity.trim())
+  // A new trip shows the default city as a hint and takes it unless another city is typed.
+  const cityHint = !d.id && (d.mode === 'city' || (d.mode === 'car' && d.carType === 'taxi')) ? defaultCity : ''
+  const [cityOff, setCityOff] = useState(!!initial.city.trim())
+  const dc = cityHint && !cityOff ? { ...d, city: cityHint } : d
 
   useNoAutofocus()
 
@@ -50,8 +58,8 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
     [trips, d.longType, d.company],
   )
 
-  const places = useMemo(() => placeOptions(trips, d.mode, d.city), [trips, d.mode, d.city])
-  const lineId = tripLineIdentity(d)
+  const places = useMemo(() => placeOptions(trips, dc.mode, dc.city), [trips, dc.mode, dc.city])
+  const lineId = tripLineIdentity(dc)
   const savedLine = findLine(ds.lines, lineId)
   const lineNo = lineId?.line ?? ''
   const lineStops = useMemo(() => (savedLine ? routeStops(lineRoutes(savedLine)[Math.max(0, routeIndex(savedLine, lineNo))]) : undefined), [savedLine, lineNo])
@@ -59,16 +67,18 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   // A long-distance line with kilometre posts gives the distance; it is filled in whenever the stops change.
   const lineKm = d.mode === 'long' && savedLine ? lineDistance(savedLine, d.from, d.to) : null
   const [kmSeen, setKmSeen] = useState(lineKm)
+  const [kmTyped, setKmTyped] = useState(false)
   if (kmSeen !== lineKm) {
     setKmSeen(lineKm)
+    setKmTyped(false)
     if (lineKm != null) set('distanceKm', lineKm)
     // An unknown post clears the previous automatic value, but not one typed by hand.
     else if (kmSeen != null && d.distanceKm === kmSeen) set('distanceKm', null)
   }
   const stopLimit = lineStops ? Math.max(8, lineStops.length + 3) : undefined
   const cities = useMemo(() => cityOptions(trips, d.mode), [trips, d.mode])
-  const lines = useMemo(() => lineOptions(trips, d.city, d.transitType), [trips, d.city, d.transitType])
-  const companies = useMemo(() => companyOptions(trips, d.city), [trips, d.city])
+  const lines = useMemo(() => lineOptions(trips, dc.city, d.transitType), [trips, dc.city, d.transitType])
+  const companies = useMemo(() => companyOptions(trips, dc.city), [trips, dc.city])
   const stats = useMemo(() => peopleStats(trips, ds.people), [trips, ds.people])
   const drivers = useMemo(() => stats.map((p) => ({ value: p.person.name, count: p.driven })).sort((a, b) => b.count - a.count), [stats])
   const companions = useMemo(
@@ -92,8 +102,11 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
     const parsed = parseDuration(text)
     setD((s) => ({ ...s, actualDurationManual: text.trim() !== '', actualDurationMin: text.trim() ? parsed : null }))
   }
-  const actualInvalid = d.mode === 'long' && d.actualDurationManual && d.actualDurationMin === null
-  const durationInvalid = (d.durationManual && d.durationMin === null) || actualInvalid
+  const actualInvalid = d.mode === 'long' && d.actualDurationMin === null && actualText.trim() !== ''
+  const schedInvalid = d.durationMin === null && durationText.trim() !== ''
+  const durationInvalid = schedInvalid || actualInvalid
+  const calcDefault = (min: number | null, manual: boolean, key: 'durationManual' | 'actualDurationManual'): FieldDefault | null =>
+    min === null ? null : { text: formatDuration(min), on: !manual, setOn: (on) => setD((s) => ({ ...s, [key]: !on })) }
   const timeInvalid = [d.departureTime, d.arrivalTime, ...(d.mode === 'long' ? [d.actualDeparture, d.actualArrival] : [])].some(
     (v) => v !== '' && parseTime(v) === null,
   )
@@ -115,7 +128,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
     if (durationInvalid || timeInvalid) return
     setSaving(true)
     try {
-      await saveTrip(d)
+      await saveTrip(dc)
       onClose()
     } finally {
       setSaving(false)
@@ -145,7 +158,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
       </h1>
 
       <Field label={t('field.date')}>
-        <input type="date" required className={inputCls} value={d.date} onChange={(e) => set('date', e.target.value)} />
+        <input type="date" max="9999-12-31" required className={inputCls} value={d.date} onChange={(e) => set('date', e.target.value)} />
       </Field>
 
       {d.mode === 'long' ? (
@@ -176,8 +189,14 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
 
       {(d.mode === 'city' || isTaxi) && (
         <div className="grid grid-cols-2 gap-3">
-          <Field label={t('field.city')} className={d.mode === 'city' ? '' : ''}>
-            <Autocomplete value={d.city} onChange={(v) => set('city', v)} options={cities} autoCapitalize="sentences" />
+          <Field label={t('field.city')}>
+            <Autocomplete
+              value={d.city}
+              onChange={(v) => set('city', v)}
+              options={cities}
+              dflt={cityHint ? { text: cityHint, on: !cityOff, setOn: (on) => setCityOff(!on) } : null}
+              autoCapitalize="sentences"
+            />
           </Field>
           {d.mode === 'city' ? (
             <Field label={t('field.line')}>
@@ -248,20 +267,16 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
           <TimeInput value={d.arrivalTime} onChange={(v) => set('arrivalTime', v)} />
         </Field>
         <Field label={t('field.duration')}>
-          <input
-            className={`${inputCls} ${durationInvalid ? '!border-red-500' : ''}`}
+          <Input
+            className={schedInvalid ? '!border-red-500' : ''}
             inputMode="numeric"
-            placeholder={computed !== null ? formatDuration(computed) : t('form.durationHint')}
-            value={d.durationManual ? durationText : formatDuration(computed)}
-            onChange={(e) => onDuration(e.target.value)}
+            placeholder={t('form.durationHint')}
+            value={durationText}
+            onChange={onDuration}
+            dflt={calcDefault(computed, d.durationManual, 'durationManual')}
           />
         </Field>
       </div>
-      {d.durationManual && computed !== null && (
-        <button type="button" className="text-sm text-teal-700 dark:text-teal-400" onClick={() => onDuration('')}>
-          ↺ {t('form.useCalculated', { value: formatDuration(computed) })}
-        </button>
-      )}
 
       {d.mode === 'long' && (
         <>
@@ -274,20 +289,16 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
               <TimeInput value={d.actualArrival} onChange={(v) => set('actualArrival', v)} />
             </Field>
             <Field label={t('field.duration')}>
-              <input
-                className={`${inputCls} ${actualInvalid ? '!border-red-500' : ''}`}
+              <Input
+                className={actualInvalid ? '!border-red-500' : ''}
                 inputMode="numeric"
-                placeholder={computedActual !== null ? formatDuration(computedActual) : t('form.durationHint')}
-                value={d.actualDurationManual ? actualText : formatDuration(computedActual)}
-                onChange={(e) => onActualDuration(e.target.value)}
+                placeholder={t('form.durationHint')}
+                value={actualText}
+                onChange={onActualDuration}
+                dflt={d.mode === 'long' ? calcDefault(computedActual, d.actualDurationManual, 'actualDurationManual') : null}
               />
             </Field>
           </div>
-          {d.actualDurationManual && computedActual !== null && (
-            <button type="button" className="text-sm text-teal-700 dark:text-teal-400" onClick={() => onActualDuration('')}>
-              ↺ {t('form.useCalculated', { value: formatDuration(computedActual) })}
-            </button>
-          )}
           <p className="text-sm text-slate-600 dark:text-slate-300">
             {t('field.delay')}:{' '}
             <strong className={delay != null && delay > 0 ? 'text-red-600' : ''}>{delay == null ? '—' : f.delay(delay)}</strong>
@@ -297,20 +308,26 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
 
       {d.mode !== 'city' && (
         <Field label={t('field.distance')}>
-          <input
+          <Input
             type="number"
             min="0"
             step="0.1"
             inputMode="decimal"
-            className={inputCls}
-            value={d.distanceKm ?? ''}
-            onChange={(e) => set('distanceKm', e.target.value === '' ? null : Number(e.target.value))}
+            value={d.distanceKm == null ? '' : String(d.distanceKm)}
+            onChange={(v) => set('distanceKm', v === '' ? null : Number(v))}
+            dflt={
+              lineKm == null
+                ? null
+                : {
+                    text: f.km(lineKm),
+                    on: !kmTyped && d.distanceKm === lineKm,
+                    setOn: (on) => {
+                      setKmTyped(!on)
+                      if (on) set('distanceKm', lineKm)
+                    },
+                  }
+            }
           />
-          {lineKm != null && d.distanceKm !== lineKm && (
-            <button type="button" className="mt-1 text-sm text-teal-700 dark:text-teal-400" onClick={() => set('distanceKm', lineKm)}>
-              ↺ {t('form.useLineKm', { value: f.km(lineKm) })}
-            </button>
-          )}
         </Field>
       )}
 
@@ -388,7 +405,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
       </Field>
 
       <Field label={t('field.notes')}>
-        <textarea className={inputCls} autoCapitalize="sentences" rows={3} value={d.notes} onChange={(e) => set('notes', e.target.value)} />
+        <Textarea autoCapitalize="sentences" rows={3} value={d.notes} onChange={(v) => set('notes', v)} />
       </Field>
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur dark:border-slate-700 dark:bg-slate-900/95">
@@ -401,7 +418,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
               <button type="button" className={btnDangerCls} onClick={remove}>
                 {t('common.delete')}
               </button>
-              <button type="button" className={btnGhostCls} onClick={() => onCopy(d)}>
+              <button type="button" className={btnGhostCls} onClick={() => onCopy(dc)}>
                 {t('form.copy')}
               </button>
             </>

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AirportInput } from '../components/AirportInput'
 import { Autocomplete } from '../components/Autocomplete'
+import { Input, Textarea } from '../components/Input'
 import { PeopleSelect } from '../components/PeopleSelect'
 import { TimeInput } from '../components/TimeInput'
 import { btnCls, btnDangerCls, btnGhostCls, Field, inputCls, Segmented } from '../components/ui'
@@ -68,19 +69,14 @@ function NewAirport({
       <h3 className="text-sm font-semibold">{t('flight.newAirport')}</h3>
       <div className="grid grid-cols-2 gap-2">
         <Field label={t('flight.code')}>
-          <input
-            className={`${inputCls} ${taken ? '!border-red-500' : ''}`}
-            autoCapitalize="characters"
-            value={a.code}
-            onChange={(e) => setA({ ...a, code: e.target.value.toUpperCase() })}
-          />
+          <Input className={taken ? '!border-red-500' : ''} autoCapitalize="characters" value={a.code} onChange={(v) => setA({ ...a, code: v.toUpperCase() })} />
         </Field>
         <Field label={t('flight.city')}>
-          <input className={inputCls} autoCapitalize="sentences" value={a.city} onChange={(e) => setA({ ...a, city: e.target.value })} />
+          <Input autoCapitalize="sentences" value={a.city} onChange={(v) => setA({ ...a, city: v })} />
         </Field>
       </div>
       <Field label={t('flight.airportName')}>
-        <input className={inputCls} autoCapitalize="sentences" value={a.name} onChange={(e) => setA({ ...a, name: e.target.value })} />
+        <Input autoCapitalize="sentences" value={a.name} onChange={(v) => setA({ ...a, name: v })} />
       </Field>
       <div className="grid grid-cols-2 gap-2">
         <Field label={t('flight.country')}>
@@ -94,13 +90,13 @@ function NewAirport({
           </select>
         </Field>
         <Field label={t('flight.tz')}>
-          <input
-            className={`${inputCls} ${a.tz && !isValidTz(a.tz) ? '!border-red-500' : ''}`}
+          <Input
+            className={a.tz && !isValidTz(a.tz) ? '!border-red-500' : ''}
             list="time-zones"
             autoCapitalize="off"
             placeholder="Europe/Budapest"
             value={a.tz}
-            onChange={(e) => setA({ ...a, tz: e.target.value.trim() })}
+            onChange={(v) => setA({ ...a, tz: v.trim() })}
           />
           <datalist id="time-zones">
             {TIME_ZONES.map((z) => (
@@ -109,10 +105,10 @@ function NewAirport({
           </datalist>
         </Field>
         <Field label={t('flight.lat')}>
-          <input className={inputCls} inputMode="decimal" value={a.lat} onChange={(e) => setA({ ...a, lat: e.target.value })} />
+          <Input inputMode="decimal" value={a.lat} onChange={(v) => setA({ ...a, lat: v })} />
         </Field>
         <Field label={t('flight.lon')}>
-          <input className={inputCls} inputMode="decimal" value={a.lon} onChange={(e) => setA({ ...a, lon: e.target.value })} />
+          <Input inputMode="decimal" value={a.lon} onChange={(v) => setA({ ...a, lon: v })} />
         </Field>
       </div>
       <div className="flex gap-2">
@@ -196,7 +192,7 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
 
   const timeInvalid = Object.values(d.times).some((v) => v !== '' && parseTime(v) === null)
   const anyTime = Object.values(d.times).some(Boolean)
-  const distInvalid = d.distanceManual && d.distanceKm === null
+  const distInvalid = d.distanceManual && d.distanceKm === null && distText !== ''
   const durInvalid = Object.values(d.durations).some((v) => v.trim() !== '' && parseDuration(v) === null)
   const invalid = timeInvalid || distInvalid || durInvalid
 
@@ -252,23 +248,22 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
       <div className="flex items-center justify-between gap-2 text-sm">
         <span className="text-slate-500">{label}</span>
         <span className="flex items-center gap-1">
-          {text !== '' && calc != null && (
-            <button
-              type="button"
-              className="text-teal-700 dark:text-teal-400"
-              title={t('form.useCalculated', { value: formatDuration(calc) })}
-              aria-label={t('form.useCalculated', { value: formatDuration(calc) })}
-              onClick={() => set('durations', { ...d.durations, [k]: '' })}
-            >
-              ↺
-            </button>
-          )}
-          <input
-            className={`${inputCls} !w-20 !py-1 text-right font-semibold ${bad ? '!border-red-500' : ''}`}
+          <Input
+            wrapCls="w-28"
+            className={`!py-1 text-right font-semibold ${bad ? '!border-red-500' : ''}`}
             aria-label={label}
-            placeholder={calc != null ? formatDuration(calc) : t('form.durationHint')}
+            placeholder={t('form.durationHint')}
             value={text}
-            onChange={(e) => set('durations', { ...d.durations, [k]: e.target.value })}
+            onChange={(v) => setD((s) => ({ ...s, durations: { ...s.durations, [k]: v } }))}
+            dflt={
+              calc == null
+                ? null
+                : {
+                    text: formatDuration(calc),
+                    on: text === '' && !d.noDefault.includes(k),
+                    setOn: (on) => setD((s) => ({ ...s, noDefault: [...s.noDefault.filter((x) => x !== k), ...(on ? [] : [k])] })),
+                  }
+            }
           />
         </span>
       </div>
@@ -303,7 +298,7 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
       }}
     >
       <Field label={t('field.date')}>
-        <input type="date" required className={inputCls} value={d.date} onChange={(e) => set('date', e.target.value)} />
+        <input type="date" max="9999-12-31" required className={inputCls} value={d.date} onChange={(e) => set('date', e.target.value)} />
       </Field>
 
       <div className="grid grid-cols-2 gap-3">
@@ -386,33 +381,20 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
       </div>
 
       <Field label={t('field.distance')}>
-        <input
+        <Input
           type="number"
           min="0"
           step="1"
           inputMode="decimal"
-          className={`${inputCls} ${distInvalid ? '!border-red-500' : ''}`}
-          placeholder={computedKm != null ? String(computedKm) : ''}
-          value={d.distanceManual ? distText : (computedKm ?? '')}
-          onChange={(e) => {
-            const v = e.target.value
+          className={distInvalid ? '!border-red-500' : ''}
+          value={distText}
+          onChange={(v) => {
             setDistText(v)
             setD((s) => ({ ...s, distanceManual: v !== '', distanceKm: v === '' ? null : Number(v) }))
           }}
+          dflt={computedKm == null ? null : { text: f.km(computedKm), on: !d.distanceManual, setOn: (on) => setD((s) => ({ ...s, distanceManual: !on })) }}
         />
       </Field>
-      {d.distanceManual && computedKm != null && (
-        <button
-          type="button"
-          className="text-sm text-teal-700 dark:text-teal-400"
-          onClick={() => {
-            setDistText('')
-            setD((s) => ({ ...s, distanceManual: false, distanceKm: null }))
-          }}
-        >
-          ↺ {t('form.useCalculated', { value: f.km(computedKm) })}
-        </button>
-      )}
 
       <fieldset className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
         <legend className="px-1 text-sm font-semibold text-slate-600 dark:text-slate-300">{t('flight.aircraft')}</legend>
@@ -451,7 +433,7 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
           />
         </Field>
         <Field label={t('flight.seat')}>
-          <input className={inputCls} autoCapitalize="characters" placeholder="11B" value={d.seat} onChange={(e) => set('seat', e.target.value)} />
+          <Input autoCapitalize="characters" placeholder="11B" value={d.seat} onChange={(v) => set('seat', v)} />
         </Field>
       </div>
 
@@ -460,7 +442,7 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
       </Field>
 
       <Field label={t('field.notes')}>
-        <textarea className={inputCls} autoCapitalize="sentences" rows={3} value={d.notes} onChange={(e) => set('notes', e.target.value)} />
+        <Textarea autoCapitalize="sentences" rows={3} value={d.notes} onChange={(v) => set('notes', v)} />
       </Field>
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur dark:border-slate-700 dark:bg-slate-900/95">

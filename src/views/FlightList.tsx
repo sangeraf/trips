@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Card, Empty, inputCls } from '../components/ui'
+import { Input } from '../components/Input'
+import { Card, Empty } from '../components/ui'
 import { FLIGHT_CLASS_LABEL, type Dataset, type Flight } from '../db/types'
 import { useFormat } from '../i18n'
 import { formatDuration } from '../lib/duration'
 import { flightElapsed } from '../lib/flights'
-import { normalize } from '../lib/text'
+import { clip, normalize } from '../lib/text'
 
 export function FlightList({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) => void }) {
   const { t } = useTranslation()
@@ -40,7 +41,7 @@ export function FlightList({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =>
 
   return (
     <div className="space-y-3">
-      <input className={inputCls} placeholder={t('common.search')} value={q} onChange={(e) => setQ(e.target.value)} />
+      <Input placeholder={t('common.search')} value={q} onChange={setQ} />
       {!list.length && <Empty>{t(ds.flights.some((x) => !x.deleted) ? 'list.noMatch' : 'flight.empty')}</Empty>}
       {groups.map(([date, items]) => (
         <div key={date} className="space-y-2">
@@ -49,15 +50,20 @@ export function FlightList({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =>
             const unit = x.vehicleUnitId ? units.get(x.vehicleUnitId) : undefined
             const type = unit ? types.get(unit.vehicleTypeId) : undefined
             const companions = x.companionIds.map((id) => people.get(id)).filter(Boolean)
-            const sched = [x.times.schedDep, x.times.schedArr].filter(Boolean).join('–')
-            const extra = [
-              x.airline,
-              x.arrDelayMin != null && `${t('flight.arrDelay')}: ${f.delay(x.arrDelayMin)}`,
+            const elapsed = flightElapsed(x)
+            const details = [
+              [x.times.schedDep, x.times.schedArr].filter(Boolean).join('–'),
+              elapsed != null && formatDuration(elapsed),
+              x.arrDelayMin != null
+                ? `${t('field.delay')}: ${f.delay(x.arrDelayMin)}`
+                : x.depDelayMin != null && `${t('flight.depDelay')}: ${f.delay(x.depDelayMin)}`,
               x.distanceKm ? f.km(x.distanceKm) : '',
+              x.airline,
               [type?.manufacturer, type?.model, unit?.licence && `(${unit.licence})`].filter(Boolean).join(' '),
               [x.travelClass && FLIGHT_CLASS_LABEL[x.travelClass], x.seatType && t(`seatType.${x.seatType}`), x.seat].filter(Boolean).join(' · '),
               companions.length > 0 && `${t('field.companions')}: ${companions.join(', ')}`,
             ]
+            const notes = clip(x.notes)
             return (
               <Card key={x.id} onClick={() => onOpen(x)}>
                 <div className="flex items-start gap-2">
@@ -69,11 +75,10 @@ export function FlightList({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =>
                   </span>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-slate-500">
-                  {sched && <span>{sched}</span>}
-                  {flightElapsed(x) != null && <span>{formatDuration(flightElapsed(x))}</span>}
-                  {extra.filter(Boolean).map((e) => (
-                    <span key={String(e)}>{e}</span>
+                  {details.filter(Boolean).map((e, i) => (
+                    <span key={i}>{e}</span>
                   ))}
+                  {notes && <span className="min-w-0 break-words italic">{notes}</span>}
                 </div>
               </Card>
             )

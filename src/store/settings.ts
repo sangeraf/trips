@@ -21,6 +21,8 @@ interface SettingsState {
   trafficSide: TrafficSide
   /** How a line's branches show when they don't fit side by side. */
   branchView: BranchView
+  /** Prefilled as the city of new city and taxi trips; the trip list leaves it out. */
+  defaultCity: string
   github: GhConfig
   autoSync: boolean
   deviceName: string
@@ -29,6 +31,7 @@ interface SettingsState {
   setTextSize: (v: TextSize) => void
   setTrafficSide: (v: TrafficSide) => void
   setBranchView: (v: BranchView) => void
+  setDefaultCity: (v: string) => void
   setGithub: (g: Partial<GhConfig>) => void
   setAutoSync: (v: boolean) => void
   setDeviceName: (v: string) => void
@@ -42,6 +45,7 @@ export const useSettings = create<SettingsState>()(
       textSize: 'md',
       trafficSide: 'right',
       branchView: 'stack',
+      defaultCity: '',
       github: { owner: '', repo: '', branch: '', token: '' },
       autoSync: true,
       deviceName: '',
@@ -50,6 +54,7 @@ export const useSettings = create<SettingsState>()(
       setTextSize: (textSize) => set({ textSize }),
       setTrafficSide: (trafficSide) => set({ trafficSide }),
       setBranchView: (branchView) => set({ branchView }),
+      setDefaultCity: (defaultCity) => set({ defaultCity }),
       setGithub: (g) => set((s) => ({ github: { ...s.github, ...g } })),
       setAutoSync: (autoSync) => set({ autoSync }),
       setDeviceName: (deviceName) => set({ deviceName }),

@@ -1,11 +1,15 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Input } from '../components/Input'
 import { Card, Empty, inputCls } from '../components/ui'
 import { CAR_TYPES, CITY_TYPES, LONG_TYPES, type Dataset, type Mode, type Trip } from '../db/types'
 import { bodyTypeLabel, carriageLabel, seatColorLabel, subtypeLabel, useFormat } from '../i18n'
-import { formatDuration } from '../lib/duration'
-import { elapsedMin, subtypeOf } from '../lib/stats'
-import { normalize } from '../lib/text'
+import { calcDelay, formatDuration } from '../lib/duration'
+import { elapsedMin, newestFirst, subtypeOf } from '../lib/stats'
+import { clip, normalize } from '../lib/text'
+import { useSettings } from '../store/settings'
+
+const sameText = (a: string, b: string) => !!a.trim() && normalize(a) === normalize(b)
 
 const badgeColor: Record<string, string> = {
   metro: 'bg-blue-600',
@@ -37,6 +41,7 @@ export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => voi
   const [mode, setMode] = useState<Mode | ''>('')
   const [sub, setSub] = useState('')
   const [q, setQ] = useState('')
+  const defaultCity = useSettings((x) => x.defaultCity)
 
   const people = useMemo(() => new Map(ds.people.map((p) => [p.id, p.name])), [ds.people])
   const units = useMemo(() => new Map(ds.vehicleUnits.map((u) => [u.id, u])), [ds.vehicleUnits])
@@ -44,7 +49,7 @@ export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => voi
 
   const list = useMemo(() => {
     const nq = normalize(q)
-    return ds.trips
+    return newestFirst(ds.trips.filter((tr) => !tr.deleted))
       .filter((tr) => !tr.deleted && (!mode || tr.mode === mode) && (!sub || subtypeOf(tr) === sub))
       .filter((tr) => {
         if (!nq) return true
@@ -61,7 +66,6 @@ export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => voi
         ].join(' ')
         return normalize(hay).includes(nq)
       })
-      .sort((a, b) => b.date.localeCompare(a.date) || b.departureTime.localeCompare(a.departureTime) || b.createdAt - a.createdAt)
   }, [ds.trips, mode, sub, q, units, types, people, t])
 
   const groups = useMemo(() => {
@@ -97,7 +101,7 @@ export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => voi
             ))}
           </select>
         )}
-        <input className={inputCls} placeholder={t('common.search')} value={q} onChange={(e) => setQ(e.target.value)} />
+        <Input wrapCls="min-w-0 flex-1" placeholder={t('common.search')} value={q} onChange={setQ} />
       </div>
       {!list.length && <Empty>{t(ds.trips.some((x) => !x.deleted) ? 'list.noMatch' : 'list.empty')}</Empty>}
       {groups.map(([date, items]) => (
@@ -108,24 +112,34 @@ export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => voi
             const unit = tr.vehicleUnitId ? units.get(tr.vehicleUnitId) : undefined
             const type = unit ? types.get(unit.vehicleTypeId) : undefined
             const driverId = tr.mode === 'car' && tr.carType === 'personal' ? tr.driverId : null
+            const driver = driverId ? people.get(driverId) : undefined
             const companions = tr.companionIds.filter((id) => id !== driverId).map((id) => people.get(id)).filter(Boolean)
-            const times = [tr.departureTime, tr.arrivalTime].filter(Boolean).join('–')
-            const actualTimes = tr.mode === 'long' ? [tr.actualDeparture, tr.actualArrival].filter(Boolean).join('–') : ''
-            const extra =
-              tr.mode === 'long'
-                ? [
-                    [tr.company, tr.lineName && tr.lineType, tr.number].filter(Boolean).join(' '),
-                    actualTimes && `${t('field.actual')}: ${actualTimes}`,
-                    tr.delayMin != null && `${t('field.delay')}: ${f.delay(tr.delayMin)}`,
-                    tr.distanceKm ? f.km(tr.distanceKm) : '',
-                  ]
-                : tr.mode === 'car'
-                ? [tr.carType === 'taxi' ? tr.company : tr.driverId && people.get(tr.driverId), tr.distanceKm ? f.km(tr.distanceKm) : '']
-                : [
-                    tr.city,
-                    tr.carriage && carriageLabel(tr.carriage),
-                    tr.seatColor && seatColorLabel(tr.seatColor),
-                  ]
+            // Trains and coaches show their actual times and duration when both times are known; with only one, the scheduled ones.
+            const actual = tr.mode === 'long' && !!tr.actualDeparture && !!tr.actualArrival
+            const halfActual = tr.mode === 'long' && !actual && !!(tr.actualDeparture || tr.actualArrival)
+            const times = (actual ? [tr.actualDeparture, tr.actualArrival] : [tr.departureTime, tr.arrivalTime]).filter(Boolean).join('–')
+            const minutes = halfActual ? tr.durationMin : elapsedMin(tr)
+            const city = tr.mode === 'long' || sameText(tr.city, defaultCity) ? '' : tr.city
+            const depDelay = tr.mode === 'long' ? calcDelay(tr.departureTime, tr.actualDeparture) : null
+            const details = [
+              times,
+              minutes != null && formatDuration(minutes),
+              tr.mode === 'long' &&
+                (tr.delayMin != null
+                  ? `${t('field.delay')}: ${f.delay(tr.delayMin)}`
+                  : depDelay != null && `${t('flight.depDelay')}: ${f.delay(depDelay)}`),
+              tr.mode !== 'city' && tr.distanceKm ? f.km(tr.distanceKm) : '',
+              tr.mode === 'long' ? [tr.company, tr.lineName && tr.lineType, tr.number].filter(Boolean).join(' ') : city,
+              tr.mode === 'car' && tr.carType === 'taxi' && tr.company,
+              [type?.manufacturer, type?.model, type?.bodyType && bodyTypeLabel(type.bodyType), unit?.licence && `(${unit.licence})`]
+                .filter(Boolean)
+                .join(' '),
+              tr.mode === 'city' && tr.carriage && carriageLabel(tr.carriage),
+              tr.mode === 'city' && tr.seatColor && seatColorLabel(tr.seatColor),
+              driver && `${t('form.driver')}: ${driver}`,
+              companions.length > 0 && `${t('field.companions')}: ${companions.join(', ')}`,
+            ]
+            const notes = clip(tr.notes)
             return (
               <Card key={tr.id} onClick={() => onOpen(tr)}>
                 <div className="flex items-start gap-2">
@@ -133,22 +147,11 @@ export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => voi
                   <span className="min-w-0 break-words font-medium">{a || b ? `${a || '?'} → ${b || '?'}` : '—'}</span>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-slate-500">
-                  {times && <span>{times}</span>}
-                  {elapsedMin(tr) != null && <span>{formatDuration(elapsedMin(tr))}</span>}
-                  {extra.filter(Boolean).map((x) => (
-                    <span key={String(x)}>{x}</span>
+                  {details.filter(Boolean).map((x, i) => (
+                    <span key={i}>{x}</span>
                   ))}
-                  {(type || unit?.licence) && (
-                    <span>
-                      {[type?.manufacturer, type?.model, type?.bodyType && bodyTypeLabel(type.bodyType), unit?.licence && `(${unit.licence})`]
-                        .filter(Boolean)
-                        .join(' ')}
-                    </span>
-                  )}
-                  {companions.length > 0 && (
-                    <span>
-                      {t('field.companions')}: {companions.join(', ')}
-                    </span>
+                  {notes && (
+                    <span className="min-w-0 break-words italic">{notes}</span>
                   )}
                 </div>
               </Card>

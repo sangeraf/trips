@@ -256,7 +256,8 @@ export async function saveTrip(draft: TripDraft, d: TripsDb = db): Promise<Trip>
       if (id && !companionIds.includes(id)) companionIds.push(id)
     }
     const computed = calcDuration(draft.departureTime, draft.arrivalTime)
-    const durationManual = draft.durationManual && draft.durationMin !== null
+    // A manual duration may be null: the calculated one was cleared.
+    const durationManual = draft.durationManual
     const base = {
       id: draft.id ?? newId(),
       createdAt: draft.createdAt ?? now,
@@ -271,7 +272,7 @@ export async function saveTrip(draft: TripDraft, d: TripsDb = db): Promise<Trip>
       notes: draft.notes.trim(),
     }
     const actualComputed = calcDuration(draft.actualDeparture, draft.actualArrival)
-    const actualManual = draft.actualDurationManual && draft.actualDurationMin !== null
+    const actualManual = draft.actualDurationManual
     const t: Trip =
       draft.mode === 'long'
         ? {
@@ -468,8 +469,9 @@ export interface FlightDraft {
   laterFold: FlightTime[]
   distanceKm: number | null
   distanceManual: boolean
-  /** Durations typed by hand (h:mm); '' = calculated from the times. */
+  /** Durations typed by hand (h:mm); '' = calculated from the times, or none if listed in `noDefault`. */
   durations: Record<FlightDuration, string>
+  noDefault: FlightDuration[]
   travelClass: FlightClass | ''
   seatType: SeatType | ''
   seat: string
@@ -497,6 +499,7 @@ export function emptyFlightDraft(): FlightDraft {
     distanceKm: null,
     distanceManual: false,
     durations: { sched: '', actual: '', flight: '' },
+    noDefault: [],
     travelClass: '',
     seatType: '',
     seat: '',
@@ -533,6 +536,7 @@ export function flightToDraft(f: Flight, ds: Pick<Dataset, 'vehicleTypes' | 'veh
     durations: Object.fromEntries(
       FLIGHT_DURATIONS.map((k) => [k, f.manualDurations?.includes(k) ? formatDuration(f[DURATION_FIELD[k]]) : '']),
     ) as Record<FlightDuration, string>,
+    noDefault: (f.manualDurations ?? []).filter((k) => f[DURATION_FIELD[k]] == null),
     travelClass: f.travelClass,
     seatType: f.seatType,
     seat: f.seat,
@@ -555,8 +559,10 @@ export async function saveFlight(draft: FlightDraft, computedKm: number | null, 
       if (id && !companionIds.includes(id)) companionIds.push(id)
     }
     const derived = deriveFlight(resolveTimes(draft))
-    const distanceManual = draft.distanceManual && draft.distanceKm !== null
-    const manualDurations = FLIGHT_DURATIONS.filter((k) => parseDuration(draft.durations[k]) !== null)
+    const distanceManual = draft.distanceManual
+    const manualDurations = FLIGHT_DURATIONS.filter(
+      (k) => parseDuration(draft.durations[k]) !== null || (draft.noDefault.includes(k) && !draft.durations[k].trim()),
+    )
     for (const k of manualDurations) derived[DURATION_FIELD[k]] = parseDuration(draft.durations[k])
     const f: Flight = {
       id: draft.id ?? newId(),
