@@ -191,7 +191,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('field.city')}>
             <Autocomplete
-              value={d.city}
+              value={cityHint && !cityOff ? '' : d.city}
               onChange={(v) => set('city', v)}
               options={cities}
               dflt={cityHint ? { text: cityHint, on: !cityOff, setOn: (on) => setCityOff(!on) } : null}
