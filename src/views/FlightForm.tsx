@@ -260,7 +260,7 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
                 ? null
                 : {
                     text: formatDuration(calc),
-                    on: !d.noDefault.includes(k),
+                    on: text === '' && !d.noDefault.includes(k),
                     setOn: (on) => setD((s) => ({ ...s, noDefault: [...s.noDefault.filter((x) => x !== k), ...(on ? [] : [k])] })),
                   }
             }
