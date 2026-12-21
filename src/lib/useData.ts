@@ -5,7 +5,7 @@ import type { Dataset } from '../db/types'
 /** Live view of the whole database, including tombstones. */
 export function useDataset(): Dataset | undefined {
   return useLiveQuery(async () => {
-    const [trips, vehicleTypes, vehicleUnits, people, flights, airports, lines] = await Promise.all([
+    const [trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places] = await Promise.all([
       db.trips.toArray(),
       db.vehicleTypes.toArray(),
       db.vehicleUnits.toArray(),
@@ -13,7 +13,8 @@ export function useDataset(): Dataset | undefined {
       db.flights.toArray(),
       db.airports.toArray(),
       db.lines.toArray(),
+      db.places.toArray(),
     ])
-    return { trips, vehicleTypes, vehicleUnits, people, flights, airports, lines }
+    return { trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places }
   })
 }

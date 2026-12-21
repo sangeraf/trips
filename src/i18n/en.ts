@@ -1,6 +1,6 @@
 const en = {
   app: { title: 'Trips', newCity: 'City', newCar: 'Car', newLong: 'Long distance', newTrip: 'New trip', editTrip: 'Edit trip', newFlight: 'Flight', editFlight: 'Edit flight', newFlightTitle: 'New flight' },
-  nav: { trips: 'Trips', cars: 'Car', flights: 'Flights', stats: 'Statistics', lines: 'My lines', vehicles: 'Vehicles', people: 'People', settings: 'Settings' },
+  nav: { trips: 'Trips', cars: 'Car', flights: 'Flights', stats: 'Statistics', lines: 'My lines', places: 'My places', vehicles: 'Vehicles', people: 'People', settings: 'Settings' },
   lines: {
     empty: 'No lines yet. Add one with its stops in order.',
     new: 'New line',
@@ -173,6 +173,24 @@ const en = {
     byAirport: 'Average departure delay by departure airport',
     byRoute: 'Average arrival delay by route',
   },
+  route: {
+    busy: 'Calculating the route…',
+    source: 'Route: © OpenStreetMap',
+    failed: "Couldn't calculate the route. Retry",
+  },
+  places: {
+    new: 'New place',
+    edit: 'Edit place',
+    name: 'Name',
+    address: 'Address',
+    empty: 'No saved places yet. Save your frequent places, e.g. Home, and find them by name in the Address field of a car trip.',
+    uses_one: '{{count}} trip',
+    uses_other: '{{count}} trips',
+    editHint_one: 'Changes also show on {{count}} car trip.',
+    editHint_other: 'Changes also show on {{count}} car trips.',
+    confirmDelete_one: 'Delete this place? {{count}} trip keeps its address.',
+    confirmDelete_other: 'Delete this place? {{count}} trips keep its address.',
+  },
   field: {
     date: 'Date',
     carType: 'Type',
@@ -182,6 +200,9 @@ const en = {
     company: 'Company',
     startPlace: 'Start',
     endPlace: 'End',
+    country: 'Country',
+    zip: 'ZIP',
+    street: 'Address',
     from: 'From',
     to: 'To',
     departure: 'Departure',
@@ -315,7 +336,9 @@ const en = {
     branchViews: { stack: 'Stacked', swipe: 'Swipe' },
     branchViewHint: 'When they fit, a line’s branches show side by side. With Swipe, one branch shows; swipe sideways or tap the arrow for the other.',
     defaultCity: 'Default city',
-    defaultCityHint: 'New city and taxi trips use this city unless you type another. The trip list leaves this city out.',
+    defaultCityHint: 'New city trips use this city unless you type another. The trip list leaves this city out.',
+    defaultCountry: 'Default country',
+    defaultCountryHint: 'Addresses of new car trips use this country unless you type another. The trip list leaves this country out.',
     textSizes: { sm: 'Small', md: 'Normal', lg: 'Large', xl: 'Extra large' },
     sync: 'GitHub sync',
     syncHelp:

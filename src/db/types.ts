@@ -45,14 +45,32 @@ interface TripBase extends SyncRecord {
   notes: string
 }
 
+/** A postal address; `country` is an ISO code (raw text if typed and not matched to a country). */
+export interface Address {
+  country: string
+  zip: string
+  city: string
+  street: string
+}
+
+/** A saved place (Helyeim), e.g. "Home". */
+export interface Place extends SyncRecord, Address {
+  name: string
+}
+
 export interface CarTrip extends TripBase {
   mode: 'car'
   carType: CarType
-  city: string
+  /** Taxi only */
   company: string
   driverId: string | null
-  startPlace: string
-  endPlace: string
+  /** The address at save time; a linked place's current address is shown while the place exists. */
+  start: Address
+  end: Address
+  startPlaceId: string | null
+  endPlaceId: string | null
+  /** Driving distance calculated with OSM routing; the default of `distanceKm`. */
+  routeKm: number | null
   distanceKm: number | null
 }
 
@@ -216,6 +234,7 @@ export interface Dataset {
   flights: Flight[]
   airports: CustomAirport[]
   lines: SavedLine[]
+  places: Place[]
 }
 
 export function vehicleSubtype(trip: Pick<Trip, 'mode'> & { transitType?: CityType; longType?: LongType }): string {

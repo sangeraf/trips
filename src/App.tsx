@@ -17,18 +17,19 @@ import { FlightList } from './views/FlightList'
 import { FlightStats } from './views/FlightStats'
 import { LinesView } from './views/LinesView'
 import { PeopleView } from './views/PeopleView'
+import { PlacesView } from './views/PlacesView'
 import { SettingsView } from './views/SettingsView'
 import { StatsView } from './views/StatsView'
 import { TripForm } from './views/TripForm'
 import { TripList } from './views/TripList'
 import { VehiclesView } from './views/VehiclesView'
 
-type Tab = 'trips' | 'cars' | 'flights' | 'vehicles' | 'people' | 'settings'
-/** Settings opens from the gear in the top bar. */
+type Tab = 'trips' | 'cars' | 'flights' | 'vehicles' | 'people' | 'places' | 'settings'
+/** My places and settings open from the top bar. */
 const TABS: Tab[] = ['trips', 'cars', 'flights', 'vehicles', 'people']
 type Page = 'list' | 'stats'
 type TripsPage = 'list' | 'lines' | 'stats'
-type View = `trips:${TripsPage}` | `cars:${Page}` | `flights:${Page}` | 'vehicles' | 'people' | 'settings'
+type View = `trips:${TripsPage}` | `cars:${Page}` | `flights:${Page}` | 'vehicles' | 'people' | 'places' | 'settings'
 /** Car trips have their own tab and statistics, like flights. */
 const TRIP_MODES: Mode[] = ['city', 'long']
 const CAR_MODES: Mode[] = ['car']
@@ -193,6 +194,22 @@ export default function App() {
           <SyncDot />
           {!editing && (
             <button
+              aria-label={t('nav.places')}
+              title={t('nav.places')}
+              className={`-m-2 rounded-full p-2 ${tab === 'places' ? 'bg-white/20' : 'active:bg-white/20'}`}
+              onClick={() => {
+                go({ tab: 'places' })
+                setChooser(false)
+              }}
+            >
+              <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                <circle cx="12" cy="10" r="3" />
+              </svg>
+            </button>
+          )}
+          {!editing && (
+            <button
               aria-label={t('nav.settings')}
               title={t('nav.settings')}
               className={`-m-2 rounded-full p-2 ${tab === 'settings' ? 'bg-white/20' : 'active:bg-white/20'}`}
@@ -242,6 +259,7 @@ export default function App() {
         {pane('flights:stats', () => <FlightStats ds={ds!} onOpen={(f) => openFlight(flightToDraft(f, ds!))} />)}
         {pane('vehicles', () => <VehiclesView ds={ds!} onOpenTrip={openTrip} onOpenFlight={(f) => openFlight(flightToDraft(f, ds!))} />)}
         {pane('people', () => <PeopleView ds={ds!} />)}
+        {pane('places', () => <PlacesView ds={ds!} />)}
         {pane('settings', () => <SettingsView ds={ds!} />)}
       </main>
 

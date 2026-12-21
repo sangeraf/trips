@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { MIGRATION_COUNTRY } from '../db/db'
 import type { GhConfig } from '../lib/github'
 
 export type Lang = 'hu' | 'en'
@@ -23,6 +24,8 @@ interface SettingsState {
   branchView: BranchView
   /** Prefilled as the city of new city and taxi trips; the trip list leaves it out. */
   defaultCity: string
+  /** ISO code; prefilled as the country of new car trip addresses. */
+  defaultCountry: string
   github: GhConfig
   autoSync: boolean
   deviceName: string
@@ -32,6 +35,7 @@ interface SettingsState {
   setTrafficSide: (v: TrafficSide) => void
   setBranchView: (v: BranchView) => void
   setDefaultCity: (v: string) => void
+  setDefaultCountry: (v: string) => void
   setGithub: (g: Partial<GhConfig>) => void
   setAutoSync: (v: boolean) => void
   setDeviceName: (v: string) => void
@@ -46,6 +50,7 @@ export const useSettings = create<SettingsState>()(
       trafficSide: 'right',
       branchView: 'stack',
       defaultCity: '',
+      defaultCountry: MIGRATION_COUNTRY,
       github: { owner: '', repo: '', branch: '', token: '' },
       autoSync: true,
       deviceName: '',
@@ -55,6 +60,7 @@ export const useSettings = create<SettingsState>()(
       setTrafficSide: (trafficSide) => set({ trafficSide }),
       setBranchView: (branchView) => set({ branchView }),
       setDefaultCity: (defaultCity) => set({ defaultCity }),
+      setDefaultCountry: (defaultCountry) => set({ defaultCountry }),
       setGithub: (g) => set((s) => ({ github: { ...s.github, ...g } })),
       setAutoSync: (autoSync) => set({ autoSync }),
       setDeviceName: (deviceName) => set({ deviceName }),

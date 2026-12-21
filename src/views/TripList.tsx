@@ -8,6 +8,8 @@ import { calcDelay, formatDuration } from '../lib/duration'
 import { elapsedMin, newestFirst, subtypeOf } from '../lib/stats'
 import { clip, normalize } from '../lib/text'
 import { useSettings } from '../store/settings'
+import { useTripEnds } from '../lib/useTripEnds'
+import { addressText } from '../lib/address'
 
 const sameText = (a: string, b: string) => !!a.trim() && normalize(a) === normalize(b)
 
@@ -45,6 +47,7 @@ export function TripList({ ds, modes, onOpen }: { ds: Dataset; modes: Mode[]; on
   const defaultCity = useSettings((x) => x.defaultCity)
 
   const people = useMemo(() => new Map(ds.people.map((p) => [p.id, p.name])), [ds.people])
+  const tripEnds = useTripEnds(ds)
   const units = useMemo(() => new Map(ds.vehicleUnits.map((u) => [u.id, u])), [ds.vehicleUnits])
   const types = useMemo(() => new Map(ds.vehicleTypes.map((v) => [v.id, v])), [ds.vehicleTypes])
 
@@ -58,6 +61,7 @@ export function TripList({ ds, modes, onOpen }: { ds: Dataset; modes: Mode[]; on
         const type = unit ? types.get(unit.vehicleTypeId) : undefined
         const hay = [
           ...Object.values(tr).filter((v) => typeof v === 'string'),
+          ...(tr.mode === 'car' ? [...tripEnds(tr), addressText(tr.start), addressText(tr.end)] : []),
           unit?.licence,
           type?.manufacturer,
           type?.model,
@@ -67,7 +71,7 @@ export function TripList({ ds, modes, onOpen }: { ds: Dataset; modes: Mode[]; on
         ].join(' ')
         return normalize(hay).includes(nq)
       })
-  }, [ds.trips, modes, mode, sub, q, units, types, people, t])
+  }, [ds.trips, modes, mode, sub, q, units, types, people, t, tripEnds])
 
   const groups = useMemo(() => {
     const m = new Map<string, Trip[]>()
@@ -113,7 +117,7 @@ export function TripList({ ds, modes, onOpen }: { ds: Dataset; modes: Mode[]; on
         <div key={date} className="space-y-2">
           <h3 className="text-sm font-semibold text-slate-500">{f.date(date)}</h3>
           {items.map((tr) => {
-            const [a, b] = tr.mode === 'car' ? [tr.startPlace, tr.endPlace] : [tr.from, tr.to]
+            const [a, b] = tripEnds(tr)
             const unit = tr.vehicleUnitId ? units.get(tr.vehicleUnitId) : undefined
             const type = unit ? types.get(unit.vehicleTypeId) : undefined
             const driverId = tr.mode === 'car' && tr.carType === 'personal' ? tr.driverId : null
@@ -124,7 +128,7 @@ export function TripList({ ds, modes, onOpen }: { ds: Dataset; modes: Mode[]; on
             const halfActual = tr.mode === 'long' && !actual && !!(tr.actualDeparture || tr.actualArrival)
             const times = (actual ? [tr.actualDeparture, tr.actualArrival] : [tr.departureTime, tr.arrivalTime]).filter(Boolean).join('–')
             const minutes = halfActual ? tr.durationMin : elapsedMin(tr)
-            const city = tr.mode === 'long' || sameText(tr.city, defaultCity) ? '' : tr.city
+            const city = tr.mode !== 'city' || sameText(tr.city, defaultCity) ? '' : tr.city
             const depDelay = tr.mode === 'long' ? calcDelay(tr.departureTime, tr.actualDeparture) : null
             const details = [
               times,

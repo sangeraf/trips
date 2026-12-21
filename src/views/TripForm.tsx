@@ -1,18 +1,21 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AddressInput } from '../components/AddressInput'
 import { Autocomplete } from '../components/Autocomplete'
 import { Input, Textarea } from '../components/Input'
 import { PeopleSelect } from '../components/PeopleSelect'
 import { TimeInput } from '../components/TimeInput'
 import { btnCls, btnDangerCls, btnGhostCls, Field, inputCls, Segmented } from '../components/ui'
 import { alive, deleteTrip, saveTrip, type TripDraft } from '../db/repo'
-import { CAR_TYPES, HEV_CARRIAGES, LONG_TYPES, SEAT_COLORS, hasBodyType, CITY_TYPES, plateKind, vehicleSubtype, type Dataset } from '../db/types'
+import { CAR_TYPES, HEV_CARRIAGES, LONG_TYPES, SEAT_COLORS, hasBodyType, CITY_TYPES, plateKind, vehicleSubtype, type Address, type Dataset, type Place } from '../db/types'
 import { bodyTypeFromText, bodyTypeLabel, carriageFromText, seatColorFromText, seatColorLabel, useFormat } from '../i18n'
 import { calcDelay, calcDuration, formatDuration, parseDuration, parseTime } from '../lib/duration'
 import type { FieldDefault } from '../lib/useFieldButton'
 import { findLine, lineDistance, lineRoutes, routeIndex, routeStops, sameText, tripLineIdentity, withLineStops } from '../lib/lines'
 import { peopleStats } from '../lib/stats'
 import { cityOptions, companyOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
+import { addressOf, hasAddress, usedAddresses } from '../lib/address'
+import { drivingKm } from '../lib/route'
 import { useNoAutofocus } from '../lib/useNoAutofocus'
 import { mergeOptions, unitUsage, vehicleOptions } from '../lib/vehicleOptions'
 import { useSettings } from '../store/settings'
@@ -37,9 +40,36 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const set = <K extends keyof TripDraft>(k: K, v: TripDraft[K]) => setD((s) => ({ ...s, [k]: v }))
   const defaultCity = useSettings((s) => s.defaultCity.trim())
   // The default city shows greyed and is used unless another city is typed. A saved trip shows it only if its city is the default.
-  const cityHint = d.mode === 'city' || (d.mode === 'car' && d.carType === 'taxi') ? defaultCity : ''
+  const cityHint = d.mode === 'city' ? defaultCity : ''
   const [cityOff, setCityOff] = useState(() => (initial.id ? !sameText(initial.city.trim(), defaultCity) : !!initial.city.trim()))
-  const dc = cityHint && !cityOff ? { ...d, city: cityHint } : d
+  const cityDc = cityHint && !cityOff ? { ...d, city: cityHint } : d
+
+  // Car trip ends: a linked saved place, else the own address whose country may be the default one.
+  const defaultCountry = useSettings((s) => s.defaultCountry)
+  const placeMap = useMemo(() => new Map(ds.places.map((p) => [p.id, p])), [ds.places])
+  const livePlaces = useMemo(() => ds.places.filter((p) => !p.deleted).sort((a, b) => a.name.localeCompare(b.name)), [ds.places])
+  const used = useMemo(
+    () => usedAddresses([...ds.trips.flatMap((x) => (alive(x) && x.mode === 'car' ? [x.start, x.end] : [])), ...livePlaces]),
+    [ds.trips, livePlaces],
+  )
+  const firstCountryOn = (a: Address) => a.country === defaultCountry || (!initial.id && !a.country)
+  const [countryOn, setCountryOn] = useState(() => ({ start: firstCountryOn(initial.start), end: firstCountryOn(initial.end) }))
+  const linked = (side: 'start' | 'end') => {
+    const p = placeMap.get((side === 'start' ? d.startPlaceId : d.endPlaceId) ?? '')
+    return p && !p.deleted ? p : undefined
+  }
+  const endAddress = (side: 'start' | 'end'): Address => {
+    const p = linked(side)
+    if (p) return addressOf(p)
+    return countryOn[side] ? { ...d[side], country: defaultCountry } : d[side]
+  }
+  const setEnd = (side: 'start' | 'end') => (a: Address, place: Place | null) => {
+    setD((s) => ({ ...s, [side]: a, [side === 'start' ? 'startPlaceId' : 'endPlaceId']: place?.id ?? null }))
+    if (place || (a.country && a.country !== defaultCountry)) setCountryOn((c) => ({ ...c, [side]: false }))
+  }
+  const ends = { start: endAddress('start'), end: endAddress('end') }
+  const dc: TripDraft =
+    d.mode === 'car' ? { ...cityDc, ...ends, startPlaceId: linked('start')?.id ?? null, endPlaceId: linked('end')?.id ?? null } : cityDc
 
   useNoAutofocus()
 
@@ -58,7 +88,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
     [trips, d.longType, d.company],
   )
 
-  const places = useMemo(() => placeOptions(trips, dc.mode, dc.city), [trips, dc.mode, dc.city])
+  const places = useMemo(() => placeOptions(trips, cityDc.mode, cityDc.city), [trips, cityDc.mode, cityDc.city])
   const lineId = tripLineIdentity(dc)
   const savedLine = findLine(ds.lines, lineId)
   const lineNo = lineId?.line ?? ''
@@ -66,14 +96,47 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const stops = useMemo(() => (lineStops ? withLineStops(places, lineStops) : places), [places, lineStops])
   // A long-distance line with kilometre posts gives the distance; it is filled in whenever the stops change.
   const lineKm = d.mode === 'long' && savedLine ? lineDistance(savedLine, d.from, d.to) : null
-  // A distance equal to the line's follows the stops until something else is typed.
-  const [kmFollow, setKmFollow] = useState(() => initial.distanceKm === lineKm)
-  const followKm = d.mode === 'long' && kmFollow
-  const out = followKm ? { ...dc, distanceKm: lineKm } : dc
+  // A car trip's distance defaults to the OSM driving route between its ends.
+  const defaultKm = d.mode === 'car' ? d.routeKm : lineKm
+  // A distance equal to the default follows it until something else is typed.
+  const [kmFollow, setKmFollow] = useState(() => initial.distanceKm === (initial.mode === 'car' ? initial.routeKm : lineKm))
+  const followKm = d.mode !== 'city' && kmFollow
+  const out = followKm ? { ...dc, distanceKm: defaultKm } : dc
+
+  // The route is recalculated after the ends stop changing, unless a distance was typed; a failure waits for ↻.
+  const routeSig = d.mode === 'car' ? JSON.stringify([ends.start, ends.end]) : ''
+  const lastSig = useRef(routeSig)
+  const [route, setRoute] = useState<'idle' | 'busy' | 'failed'>('idle')
+  const calcRoute = (sig: string) => {
+    const [a, b] = JSON.parse(sig) as [Address, Address]
+    setRoute('busy')
+    drivingKm(a, b).then(
+      (km) => {
+        if (lastSig.current !== sig) return
+        setD((s) => ({ ...s, routeKm: km }))
+        setRoute('idle')
+      },
+      () => {
+        if (lastSig.current === sig) setRoute('failed')
+      },
+    )
+  }
+  const typedKm = !kmFollow && d.distanceKm != null
+  useEffect(() => {
+    if (routeSig === lastSig.current) return
+    lastSig.current = routeSig
+    setRoute('idle')
+    setD((s) => (s.routeKm == null ? s : { ...s, routeKm: null }))
+    const [a, b] = JSON.parse(routeSig) as [Address, Address]
+    if (typedKm || !hasAddress(a) || !hasAddress(b)) return
+    const timer = setTimeout(() => calcRoute(routeSig), 1000)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeSig])
   const stopLimit = lineStops ? Math.max(8, lineStops.length + 3) : undefined
   const cities = useMemo(() => cityOptions(trips, d.mode), [trips, d.mode])
-  const lines = useMemo(() => lineOptions(trips, dc.city, d.transitType), [trips, dc.city, d.transitType])
-  const companies = useMemo(() => companyOptions(trips, dc.city), [trips, dc.city])
+  const lines = useMemo(() => lineOptions(trips, cityDc.city, d.transitType), [trips, cityDc.city, d.transitType])
+  const companies = useMemo(() => companyOptions(trips), [trips])
   const stats = useMemo(() => peopleStats(trips, ds.people), [trips, ds.people])
   const drivers = useMemo(() => stats.map((p) => ({ value: p.person.name, count: p.driven })).sort((a, b) => b.count - a.count), [stats])
   const companions = useMemo(
@@ -182,7 +245,13 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
         </Field>
       )}
 
-      {(d.mode === 'city' || isTaxi) && (
+      {isTaxi && (
+        <Field label={t('field.company')}>
+          <Autocomplete value={d.company} onChange={(v) => set('company', v)} options={companies} />
+        </Field>
+      )}
+
+      {d.mode === 'city' && (
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('field.city')}>
             <Autocomplete
@@ -193,15 +262,9 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
               autoCapitalize="sentences"
             />
           </Field>
-          {d.mode === 'city' ? (
-            <Field label={t('field.line')}>
-              <Autocomplete value={d.line} onChange={(v) => set('line', v)} options={lines} />
-            </Field>
-          ) : (
-            <Field label={t('field.company')}>
-              <Autocomplete value={d.company} onChange={(v) => set('company', v)} options={companies} />
-            </Field>
-          )}
+          <Field label={t('field.line')}>
+            <Autocomplete value={d.line} onChange={(v) => set('line', v)} options={lines} />
+          </Field>
         </div>
       )}
 
@@ -232,26 +295,50 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
         </Field>
       )}
 
+      {d.mode === 'car' ? (
+        (['start', 'end'] as const).map((side) => (
+          <AddressInput
+            key={side}
+            label={t(side === 'start' ? 'field.startPlace' : 'field.endPlace')}
+            value={linked(side) ? ends[side] : d[side]}
+            place={linked(side)}
+            onChange={setEnd(side)}
+            used={used}
+            places={livePlaces}
+            country={
+              linked(side)
+                ? null
+                : {
+                    text: f.country(defaultCountry),
+                    on: countryOn[side],
+                    setOn: (on) => setCountryOn((c) => ({ ...c, [side]: on })),
+                    plain: !!d.id,
+                  }
+            }
+          />
+        ))
+      ) : (
       <div className="grid grid-cols-2 gap-3">
-        <Field label={t(d.mode === 'car' ? 'field.startPlace' : 'field.from')}>
+        <Field label={t('field.from')}>
           <Autocomplete
-            value={d.mode === 'car' ? d.startPlace : d.from}
-            onChange={(v) => set(d.mode === 'car' ? 'startPlace' : 'from', v)}
+            value={d.from}
+            onChange={(v) => set('from', v)}
             options={stops}
             limit={stopLimit}
             autoCapitalize="sentences"
           />
         </Field>
-        <Field label={t(d.mode === 'car' ? 'field.endPlace' : 'field.to')}>
+        <Field label={t('field.to')}>
           <Autocomplete
-            value={d.mode === 'car' ? d.endPlace : d.to}
-            onChange={(v) => set(d.mode === 'car' ? 'endPlace' : 'to', v)}
+            value={d.to}
+            onChange={(v) => set('to', v)}
             options={stops}
             limit={stopLimit}
             autoCapitalize="sentences"
           />
         </Field>
       </div>
+      )}
 
       {d.mode === 'long' && <h3 className="text-sm font-semibold text-slate-600 dark:text-slate-300">{t('field.scheduled')}</h3>}
       <div className="grid grid-cols-3 gap-3">
@@ -314,17 +401,30 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
               setKmFollow(false)
             }}
             dflt={
-              lineKm == null
+              defaultKm == null
                 ? null
                 : {
-                    text: d.id ? String(lineKm) : f.km(lineKm),
+                    text: d.id ? String(defaultKm) : f.km(defaultKm),
                     on: kmFollow,
                     setOn: setKmFollow,
                     plain: !!d.id,
                   }
             }
           />
+          {d.mode === 'car' && route === 'busy' && <span className="mt-1 block text-xs text-slate-500">{t('route.busy')}</span>}
+          {d.mode === 'car' && route === 'idle' && d.routeKm != null && (
+            <span className="mt-1 block text-xs text-slate-500">{t('route.source')}</span>
+          )}
         </Field>
+      )}
+      {d.mode === 'car' && route === 'failed' && (
+        <button
+          type="button"
+          className="-mt-2 w-full rounded-lg border border-red-300 px-3 py-2 text-left text-sm font-medium text-red-700 active:bg-red-50 dark:border-red-700 dark:text-red-400"
+          onClick={() => calcRoute(routeSig)}
+        >
+          ↻ {t('route.failed')}
+        </button>
       )}
 
       <fieldset className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">

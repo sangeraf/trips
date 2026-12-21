@@ -2,10 +2,10 @@ import { useMemo, useRef, useState } from 'react'
 import { Autocomplete } from '../components/Autocomplete'
 import { useTranslation } from 'react-i18next'
 import { Input } from '../components/Input'
-import { btnCls, btnGhostCls, Card, Field, Section, Segmented } from '../components/ui'
+import { btnCls, btnGhostCls, Card, Field, inputCls, Section, Segmented } from '../components/ui'
 import { mergeIntoLocal } from '../db/repo'
 import type { Dataset } from '../db/types'
-import { useFormat } from '../i18n'
+import { useCountries, useFormat } from '../i18n'
 import { syncNow, useSyncState } from '../lib/autosync'
 import { exportCsv, exportFlightsCsv, exportJson, parseBackup, saveFile } from '../lib/backup'
 import { repoInfo } from '../lib/github'
@@ -24,6 +24,7 @@ export function SettingsView({ ds }: { ds: Dataset }) {
   const [importMsg, setImportMsg] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const cities = useMemo(() => cityOptions(ds.trips, 'city'), [ds.trips])
+  const countries = useCountries()
 
   const test = async () => {
     setCheck(null)
@@ -95,6 +96,17 @@ export function SettingsView({ ds }: { ds: Dataset }) {
       <Section title={t('settings.defaultCity')}>
         <Autocomplete value={s.defaultCity} onChange={(v) => s.setDefaultCity(v.trim() ? v : '')} options={cities} autoCapitalize="sentences" />
         <p className="text-xs text-slate-500 dark:text-slate-400">{t('settings.defaultCityHint')}</p>
+      </Section>
+
+      <Section title={t('settings.defaultCountry')}>
+        <select className={inputCls} value={s.defaultCountry} onChange={(e) => s.setDefaultCountry(e.target.value)}>
+          {countries.map((c) => (
+            <option key={c.code} value={c.code}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t('settings.defaultCountryHint')}</p>
       </Section>
 
       <Section title={t('settings.sync')}>

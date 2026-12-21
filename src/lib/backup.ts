@@ -1,8 +1,9 @@
 import { Capacitor } from '@capacitor/core'
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
-import { FLIGHT_CLASS_LABEL, type CustomAirport, type Dataset, type SavedLine, type LineRoute, type Flight, type Trip } from '../db/types'
+import { FLIGHT_CLASS_LABEL, type CustomAirport, type Dataset, type SavedLine, type LineRoute, type Flight, type Place, type Trip } from '../db/types'
 import { formatDuration } from './duration'
+import { addressText } from './address'
 import { checkFormat, FORMAT } from './sync'
 
 export function exportJson(ds: Dataset): string {
@@ -36,6 +37,7 @@ export function parseBackup(text: string): Dataset {
     (l.dirs === undefined || (Array.isArray(l.dirs) && l.dirs.every((d) => d === 'both' || d === 'down' || d === 'up'))) &&
     (l.skip === undefined || (Array.isArray(l.skip) && l.skip.every((i) => Number.isInteger(i)))) &&
     (l.color === undefined || Number.isInteger(l.color))
+  const validPlace = (p: Partial<Place>) => typeof p.id === 'string' && typeof p.name === 'string' && typeof p.updatedAt === 'number'
   const validLine = (l: Partial<SavedLine>) =>
     typeof l.id === 'string' &&
     (l.mode === 'city' || l.mode === 'long') &&
@@ -50,6 +52,7 @@ export function parseBackup(text: string): Dataset {
     flights: (Array.isArray(j.flights) ? j.flights : []).filter(validFlight),
     airports: (Array.isArray(j.airports) ? j.airports : []).filter(validAirport),
     lines: (Array.isArray(j.lines) ? j.lines : []).filter(validLine),
+    places: (Array.isArray(j.places) ? j.places : []).filter(validPlace),
   }
 }
 
@@ -83,12 +86,12 @@ export function exportCsv(ds: Dataset): string {
         t.date,
         t.mode,
         car ? t.carType : city ? t.transitType : t.longType,
-        long ? '' : t.city,
+        car ? t.start.city : long ? '' : t.city,
         city ? t.line : long ? t.lineName : '',
         city ? '' : t.company,
         car && t.driverId ? people.get(t.driverId) : '',
-        car ? t.startPlace : t.from,
-        car ? t.endPlace : t.to,
+        car ? addressText(t.start) : t.from,
+        car ? addressText(t.end) : t.to,
         t.departureTime,
         t.arrivalTime,
         formatDuration(t.durationMin),
