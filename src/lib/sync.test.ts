@@ -3,7 +3,7 @@ import { db } from '../db/db'
 import { emptyDraft, emptyFlightDraft, loadAll, saveFlight, saveTrip } from '../db/repo'
 import { parseBackup } from './backup'
 import { fromBase64, toBase64 } from './github'
-import { syncWithGitHub } from './sync'
+import { FORMAT, syncWithGitHub } from './sync'
 
 /** Minimal in-memory GitHub Contents API. */
 function fakeGitHub() {
@@ -98,22 +98,22 @@ describe('syncWithGitHub', () => {
   it('refuses data from a newer app without pulling or pushing anything', async () => {
     const gh = fakeGitHub()
     vi.stubGlobal('fetch', gh.fetchMock)
-    const newer = JSON.stringify({ format: 2, people: [{ id: 'p1', name: 'Anna', createdAt: 1, updatedAt: 1 }] })
+    const newer = JSON.stringify({ format: FORMAT + 1, people: [{ id: 'p1', name: 'Anna', createdAt: 1, updatedAt: 1 }] })
     gh.files.set('people.json', { sha: 'old', text: newer })
     await saveTrip(emptyDraft('city'))
     await expect(syncWithGitHub(cfg)).rejects.toThrow()
     expect([...gh.files.keys()]).toEqual(['people.json'])
     expect(gh.files.get('people.json')?.text).toBe(newer)
     expect((await loadAll()).people).toHaveLength(0)
-    expect(() => parseBackup(JSON.stringify({ app: 'trips', format: 2, trips: [] }))).toThrow()
-    expect(parseBackup(JSON.stringify({ app: 'trips', format: 1, trips: [] })).trips).toEqual([])
+    expect(() => parseBackup(JSON.stringify({ app: 'trips', format: FORMAT + 1, trips: [] }))).toThrow()
+    expect(parseBackup(JSON.stringify({ app: 'trips', format: FORMAT, trips: [] })).trips).toEqual([])
   })
 
   it('rewrites files of an older format', async () => {
     const gh = fakeGitHub()
     vi.stubGlobal('fetch', gh.fetchMock)
-    gh.files.set('people.json', { sha: 'old', text: JSON.stringify({ format: 0, people: [] }) })
+    gh.files.set('people.json', { sha: 'old', text: JSON.stringify({ format: FORMAT - 1, people: [] }) })
     await syncWithGitHub(cfg)
-    expect(JSON.parse(gh.files.get('people.json')!.text).format).toBe(1)
+    expect(JSON.parse(gh.files.get('people.json')!.text).format).toBe(FORMAT)
   })
 })
