@@ -115,9 +115,10 @@ export function TripList({ ds, onOpen }: { ds: Dataset; onOpen: (t: Trip) => voi
             const driverId = tr.mode === 'car' && tr.carType === 'personal' ? tr.driverId : null
             const driver = driverId ? people.get(driverId) : undefined
             const companions = tr.companionIds.filter((id) => id !== driverId).map((id) => people.get(id)).filter(Boolean)
-            // Trains and coaches show their actual times when known; the delay tells the schedule.
-            const actual = tr.mode === 'long' && (tr.actualDeparture || tr.actualArrival)
-            const times = (actual ? [tr.actualDeparture, tr.actualArrival] : [tr.departureTime, tr.arrivalTime]).filter(Boolean).join('–')
+            // Trains and coaches show each actual time when known; the delay tells the schedule.
+            const times = (tr.mode === 'long' ? [tr.actualDeparture || tr.departureTime, tr.actualArrival || tr.arrivalTime] : [tr.departureTime, tr.arrivalTime])
+              .filter(Boolean)
+              .join('–')
             const city = tr.mode === 'long' || sameText(tr.city, defaultCity) ? '' : tr.city
             const details = [
               times,
