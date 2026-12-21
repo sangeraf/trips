@@ -1,6 +1,6 @@
 const en = {
   app: { title: 'Trips', newCity: 'City', newCar: 'Car', newLong: 'Long distance', newTrip: 'New trip', editTrip: 'Edit trip', newFlight: 'Flight', editFlight: 'Edit flight', newFlightTitle: 'New flight' },
-  nav: { trips: 'Trips', flights: 'Flights', stats: 'Statistics', lines: 'My lines', vehicles: 'Vehicles', people: 'People', settings: 'Settings' },
+  nav: { trips: 'Trips', cars: 'Car', flights: 'Flights', stats: 'Statistics', lines: 'My lines', vehicles: 'Vehicles', people: 'People', settings: 'Settings' },
   lines: {
     empty: 'No lines yet. Add one with its stops in order.',
     new: 'New line',
@@ -81,6 +81,7 @@ const en = {
   carriageN: 'Carriage {{n}}',
   seatType: { window: 'Window', middle: 'Middle', aisle: 'Aisle' },
   continent: { EU: 'Europe', AS: 'Asia', AF: 'Africa', NA: 'North America', SA: 'South America', OC: 'Oceania', AN: 'Antarctica' },
+  car: { list: 'Car trips' },
   flight: {
     list: 'Flights',
     stats: 'Statistics',
@@ -264,6 +265,8 @@ const en = {
     tripTime: 'Trip time',
     flightTime: 'Flight time',
     flights: 'Flights',
+    cars: 'Car trips',
+    carTime: 'Car time',
     name: 'Name',
     confirmMerge: '“{{name}}” already exists. Merge these two people?',
   },
@@ -271,7 +274,7 @@ const en = {
   vehicles: {
     empty: 'No vehicles yet. They appear here once you enter one in a trip.',
     unknownType: 'Unknown type',
-    sort: { abc: 'A–Z', count: 'Count', time: 'Time', avgAsc: 'Avg ↑', avgDesc: 'Avg ↓', flightCount: 'Flights', flightTime: 'Flight time' },
+    sort: { abc: 'A–Z', count: 'Count', time: 'Time', avgAsc: 'Avg ↑', avgDesc: 'Avg ↓', carCount: 'Cars', carTime: 'Car time', flightCount: 'Flights', flightTime: 'Flight time' },
     licenceCount_one: '{{count}} licence plate',
     licenceCount_other: '{{count}} licence plates',
     regCount_one: '{{count}} reg. number',

@@ -23,12 +23,15 @@ import { TripForm } from './views/TripForm'
 import { TripList } from './views/TripList'
 import { VehiclesView } from './views/VehiclesView'
 
-type Tab = 'trips' | 'flights' | 'vehicles' | 'people' | 'settings'
+type Tab = 'trips' | 'cars' | 'flights' | 'vehicles' | 'people' | 'settings'
 /** Settings opens from the gear in the top bar. */
-const TABS: Tab[] = ['trips', 'flights', 'vehicles', 'people']
+const TABS: Tab[] = ['trips', 'cars', 'flights', 'vehicles', 'people']
 type Page = 'list' | 'stats'
 type TripsPage = 'list' | 'lines' | 'stats'
-type View = `trips:${TripsPage}` | `flights:${Page}` | 'vehicles' | 'people' | 'settings'
+type View = `trips:${TripsPage}` | `cars:${Page}` | `flights:${Page}` | 'vehicles' | 'people' | 'settings'
+/** Car trips have their own tab and statistics, like flights. */
+const TRIP_MODES: Mode[] = ['city', 'long']
+const CAR_MODES: Mode[] = ['car']
 
 /** Compact page switch that lives in the sticky top bar. */
 function HeaderSwitch<P extends string>({ value, onChange, options }: { value: P; onChange: (p: P) => void; options: [P, string][] }) {
@@ -66,24 +69,26 @@ export default function App() {
   const [flightDraft, setFlightDraft] = useState<FlightDraft | null>(null)
   const [flightsPage, setFlightsPage] = useState<Page>('list')
   const [tripsPage, setTripsPage] = useState<TripsPage>('list')
+  const [carsPage, setCarsPage] = useState<Page>('list')
   const [chooser, setChooser] = useState(false)
   const [formKey, setFormKey] = useState(0)
   const textSize = useSettings((s) => s.textSize)
   useEffect(() => {
     document.documentElement.style.fontSize = `${TEXT_SIZE_PX[textSize]}px`
   }, [textSize])
-  const place = useRef({ tab, tripsPage, flightsPage })
+  const place = useRef({ tab, tripsPage, carsPage, flightsPage })
   useEffect(() => {
-    place.current = { tab, tripsPage, flightsPage }
-  }, [tab, tripsPage, flightsPage])
+    place.current = { tab, tripsPage, carsPage, flightsPage }
+  }, [tab, tripsPage, carsPage, flightsPage])
   /** Switches page and remembers the previous one for the back button. */
   const go = (to: Partial<typeof place.current>) => {
     const from = place.current
     const next = { ...from, ...to }
-    if (next.tab === from.tab && next.tripsPage === from.tripsPage && next.flightsPage === from.flightsPage) return
+    if (next.tab === from.tab && next.tripsPage === from.tripsPage && next.carsPage === from.carsPage && next.flightsPage === from.flightsPage) return
     const apply = (p: typeof from) => {
       setTab(p.tab)
       setTripsPage(p.tripsPage)
+      setCarsPage(p.carsPage)
       setFlightsPage(p.flightsPage)
     }
     apply(next)
@@ -128,7 +133,15 @@ export default function App() {
     : flightDraft
       ? t(flightDraft.id ? 'app.editFlight' : 'app.newFlightTitle')
       : t(`nav.${tab}`)
-  const view: View | null = editing ? null : tab === 'trips' ? `trips:${tripsPage}` : tab === 'flights' ? `flights:${flightsPage}` : tab
+  const view: View | null = editing
+    ? null
+    : tab === 'trips'
+      ? `trips:${tripsPage}`
+      : tab === 'cars'
+        ? `cars:${carsPage}`
+        : tab === 'flights'
+          ? `flights:${flightsPage}`
+          : tab
   const views = useViewMemory(view)
   const pane = (v: View, node: () => ReactNode) =>
     ds &&
@@ -152,6 +165,15 @@ export default function App() {
             value={tripsPage} onChange={(p) => go({ tripsPage: p })} options={[
               ['list', t('nav.trips')],
               ['lines', t('nav.lines')],
+              ['stats', t('nav.stats')],
+            ]}
+          />
+        ) : !editing && tab === 'cars' ? (
+          <HeaderSwitch
+            value={carsPage}
+            onChange={(p) => go({ carsPage: p })}
+            options={[
+              ['list', t('car.list')],
               ['stats', t('nav.stats')],
             ]}
           />
@@ -211,15 +233,29 @@ export default function App() {
             onCopy={(d) => openFlight({ ...d, id: undefined, createdAt: undefined, date: todayIso() })}
           />
         )}
-        {pane('trips:list', () => <TripList ds={ds!} onOpen={openTrip} />)}
+        {pane('trips:list', () => <TripList ds={ds!} modes={TRIP_MODES} onOpen={openTrip} />)}
         {pane('trips:lines', () => <LinesView ds={ds!} onOpenTrip={openTrip} />)}
-        {pane('trips:stats', () => <StatsView ds={ds!} />)}
+        {pane('trips:stats', () => <StatsView ds={ds!} modes={TRIP_MODES} />)}
+        {pane('cars:list', () => <TripList ds={ds!} modes={CAR_MODES} onOpen={openTrip} />)}
+        {pane('cars:stats', () => <StatsView ds={ds!} modes={CAR_MODES} />)}
         {pane('flights:list', () => <FlightList ds={ds!} onOpen={(f) => openFlight(flightToDraft(f, ds!))} />)}
         {pane('flights:stats', () => <FlightStats ds={ds!} onOpen={(f) => openFlight(flightToDraft(f, ds!))} />)}
         {pane('vehicles', () => <VehiclesView ds={ds!} onOpenTrip={openTrip} onOpenFlight={(f) => openFlight(flightToDraft(f, ds!))} />)}
         {pane('people', () => <PeopleView ds={ds!} />)}
         {pane('settings', () => <SettingsView ds={ds!} />)}
       </main>
+
+      {view === 'cars:list' && (
+        <div className="fixed bottom-20 right-4 z-30 pb-[env(safe-area-inset-bottom)] sm:right-[max(1rem,calc(50%-20rem))]">
+          <button
+            aria-label={t('app.newTrip')}
+            className="h-14 w-14 rounded-full bg-teal-700 text-3xl text-white shadow-lg active:bg-teal-800"
+            onClick={() => openNew('car')}
+          >
+            +
+          </button>
+        </div>
+      )}
 
       {view === 'flights:list' && (
         <div className="fixed bottom-20 right-4 z-30 pb-[env(safe-area-inset-bottom)] sm:right-[max(1rem,calc(50%-20rem))]">
@@ -239,9 +275,6 @@ export default function App() {
             <>
               <button className="rounded-full bg-white px-4 py-2 font-medium text-teal-800 shadow-lg dark:bg-slate-700 dark:text-white" onClick={() => openNew('city')}>
                 {t('app.newCity')}
-              </button>
-              <button className="rounded-full bg-white px-4 py-2 font-medium text-teal-800 shadow-lg dark:bg-slate-700 dark:text-white" onClick={() => openNew('car')}>
-                {t('app.newCar')}
               </button>
               <button className="rounded-full bg-white px-4 py-2 font-medium text-teal-800 shadow-lg dark:bg-slate-700 dark:text-white" onClick={() => openNew('long')}>
                 {t('app.newLong')}

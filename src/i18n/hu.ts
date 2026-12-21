@@ -2,7 +2,7 @@ import type { Messages } from './en'
 
 const hu: Messages = {
   app: { title: 'Utazások', newCity: 'Városi', newCar: 'Autó', newLong: 'Távolsági', newTrip: 'Új utazás', editTrip: 'Utazás szerkesztése', newFlight: 'Repülés', editFlight: 'Repülés szerkesztése', newFlightTitle: 'Új repülés' },
-  nav: { trips: 'Utazások', flights: 'Repülés', stats: 'Statisztika', lines: 'Vonalaim', vehicles: 'Járművek', people: 'Személyek', settings: 'Beállítások' },
+  nav: { trips: 'Utazások', cars: 'Autó', flights: 'Repülés', stats: 'Statisztika', lines: 'Vonalaim', vehicles: 'Járművek', people: 'Személyek', settings: 'Beállítások' },
   lines: {
     empty: 'Még nincs vonalad. Adj hozzá egyet a megállóival, sorrendben.',
     new: 'Új vonal',
@@ -83,6 +83,7 @@ const hu: Messages = {
   carriageN: '{{n}}. kocsi',
   seatType: { window: 'Ablak', middle: 'Közép', aisle: 'Folyosó' },
   continent: { EU: 'Európa', AS: 'Ázsia', AF: 'Afrika', NA: 'Észak-Amerika', SA: 'Dél-Amerika', OC: 'Óceánia', AN: 'Antarktisz' },
+  car: { list: 'Autózások' },
   flight: {
     list: 'Repülések',
     stats: 'Statisztika',
@@ -266,6 +267,8 @@ const hu: Messages = {
     tripTime: 'Utazási idő',
     flightTime: 'Repülési idő',
     flights: 'Repülések',
+    cars: 'Autózások',
+    carTime: 'Autózási idő',
     name: 'Név',
     confirmMerge: '„{{name}}” már létezik. Összevonod a két személyt?',
   },
@@ -273,7 +276,7 @@ const hu: Messages = {
   vehicles: {
     empty: 'Még nincs jármű. Itt jelennek meg, amint megadsz egyet egy utazásnál.',
     unknownType: 'Ismeretlen típus',
-    sort: { abc: 'ABC', count: 'Darabszám', time: 'Idő', avgAsc: 'Átlag ↑', avgDesc: 'Átlag ↓', flightCount: 'Repülés db', flightTime: 'Repülés idő' },
+    sort: { abc: 'ABC', count: 'Darabszám', time: 'Idő', avgAsc: 'Átlag ↑', avgDesc: 'Átlag ↓', carCount: 'Autó db', carTime: 'Autó idő', flightCount: 'Repülés db', flightTime: 'Repülés idő' },
     licenceCount_one: '{{count}} rendszám',
     licenceCount_other: '{{count}} rendszám',
     regCount_one: '{{count}} pályaszám',

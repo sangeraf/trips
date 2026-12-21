@@ -10,7 +10,7 @@ import { CAR_TYPES, HEV_CARRIAGES, LONG_TYPES, SEAT_COLORS, hasBodyType, CITY_TY
 import { bodyTypeFromText, bodyTypeLabel, carriageFromText, seatColorFromText, seatColorLabel, useFormat } from '../i18n'
 import { calcDelay, calcDuration, formatDuration, parseDuration, parseTime } from '../lib/duration'
 import type { FieldDefault } from '../lib/useFieldButton'
-import { findLine, lineDistance, lineRoutes, routeIndex, routeStops, tripLineIdentity, withLineStops } from '../lib/lines'
+import { findLine, lineDistance, lineRoutes, routeIndex, routeStops, sameText, tripLineIdentity, withLineStops } from '../lib/lines'
 import { peopleStats } from '../lib/stats'
 import { cityOptions, companyOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
 import { useNoAutofocus } from '../lib/useNoAutofocus'
@@ -36,9 +36,9 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const [saving, setSaving] = useState(false)
   const set = <K extends keyof TripDraft>(k: K, v: TripDraft[K]) => setD((s) => ({ ...s, [k]: v }))
   const defaultCity = useSettings((s) => s.defaultCity.trim())
-  // A new trip shows the default city as a hint and takes it unless another city is typed.
-  const cityHint = !d.id && (d.mode === 'city' || (d.mode === 'car' && d.carType === 'taxi')) ? defaultCity : ''
-  const [cityOff, setCityOff] = useState(!!initial.city.trim())
+  // The default city shows greyed and is used unless another city is typed. A saved trip shows it only if its city is the default.
+  const cityHint = d.mode === 'city' || (d.mode === 'car' && d.carType === 'taxi') ? defaultCity : ''
+  const [cityOff, setCityOff] = useState(() => (initial.id ? !sameText(initial.city.trim(), defaultCity) : !!initial.city.trim()))
   const dc = cityHint && !cityOff ? { ...d, city: cityHint } : d
 
   useNoAutofocus()
@@ -191,7 +191,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('field.city')}>
             <Autocomplete
-              value={d.city}
+              value={cityHint && !cityOff ? '' : d.city}
               onChange={(v) => set('city', v)}
               options={cities}
               dflt={cityHint ? { text: cityHint, on: !cityOff, setOn: (on) => setCityOff(!on) } : null}

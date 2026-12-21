@@ -109,7 +109,7 @@ export function useFormat() {
       },
       /** Only the value a list is ranked by; A–Z lists show the count. */
       rank(a: Agg, by: string) {
-        if (by === 'time' || by === 'flightTime') return this.hours(a.minutes)
+        if (by === 'time' || by === 'carTime' || by === 'flightTime') return this.hours(a.minutes)
         if (by === 'distance') return this.km(a.km)
         const avg = avgMin(a)
         if (by === 'avgAsc' || by === 'avgDesc') return avg == null ? '—' : this.avg(avg)

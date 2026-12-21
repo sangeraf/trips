@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BarList, StatTiles, type RankBy } from '../components/BarList'
-import { BusIcon, PlaneIcon } from '../components/Icons'
+import { BusIcon, CarIcon, PlaneIcon } from '../components/Icons'
 import { SortToggle } from '../components/SortToggle'
 import { Input } from '../components/Input'
 import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, Section, Segmented } from '../components/ui'
@@ -19,7 +19,6 @@ function useModeLine() {
       [
         [t('mode.long'), s.perMode.long],
         [t('mode.city'), s.perMode.city],
-        [t('mode.car'), s.perMode.car],
         [t('people.driven'), s.driven],
       ] as const
     )
@@ -48,7 +47,7 @@ export function PeopleView({ ds }: { ds: Dataset }) {
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="break-words text-lg font-semibold">{s.person.name}</div>
-              {s.count > 0 && <div className="mt-0.5 text-xs text-slate-500">{modeLine(s)}</div>}
+              {(s.count > 0 || s.driven > 0) && <div className="mt-0.5 text-xs text-slate-500">{modeLine(s)}</div>}
             </div>
             <div className="grid shrink-0 grid-cols-[auto_auto] items-center gap-x-2 gap-y-1 text-sm tabular-nums text-slate-600 dark:text-slate-300">
               {s.count > 0 && (
@@ -58,6 +57,15 @@ export function PeopleView({ ds }: { ds: Dataset }) {
                     <span className="sr-only">{t('people.trips')}</span>
                   </span>
                   <span className="text-right">{f.rank(s, sort)}</span>
+                </>
+              )}
+              {s.cars.count > 0 && (
+                <>
+                  <span className="text-amber-600 dark:text-amber-400" title={t('people.cars')}>
+                    <CarIcon />
+                    <span className="sr-only">{t('people.cars')}</span>
+                  </span>
+                  <span className="text-right">{f.rank(s.cars, sort)}</span>
                 </>
               )}
               {s.flights.count > 0 && (
@@ -81,6 +89,7 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
   const { t } = useTranslation()
   const modeLine = useModeLine()
   const f = useFormat()
+  const [first, last] = [[s.first, s.last, s.cars.first, s.cars.last].filter(Boolean).sort()].map((d) => [d[0], d.at(-1)])[0]
   const [name, setName] = useState(s.person.name)
   const [seen, setSeen] = useState(s.person.updatedAt)
   if (seen !== s.person.updatedAt) {
@@ -89,7 +98,7 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
   }
   const [rank, setRank] = useState<RankBy>('count')
   const top = useMemo(() => {
-    const trips = ds.trips.filter((x) => !x.deleted && x.companionIds.includes(s.person.id))
+    const trips = ds.trips.filter((x) => !x.deleted && x.mode !== 'car' && x.companionIds.includes(s.person.id))
     return {
       lines: groupBy(trips, (x) => {
         const k = lineKey(x)
@@ -98,6 +107,22 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
       routes: groupBy(trips, routeKey),
     }
   }, [ds.trips, s.person.id, t])
+  const cars = useMemo(() => {
+    const list = ds.trips.filter(
+      (x) => !x.deleted && x.mode === 'car' && (x.companionIds.includes(s.person.id) || (x.carType === 'personal' && x.driverId === s.person.id)),
+    )
+    const units = new Map(ds.vehicleUnits.map((u) => [u.id, u]))
+    const types = new Map(ds.vehicleTypes.map((v) => [v.id, v]))
+    return {
+      routes: groupBy(list, routeKey),
+      vehicles: groupBy(list, (x) => {
+        const unit = x.vehicleUnitId ? units.get(x.vehicleUnitId) : undefined
+        const type = unit ? types.get(unit.vehicleTypeId) : undefined
+        const label = [type?.manufacturer, type?.model, unit?.licence && `(${unit.licence})`].filter(Boolean).join(' ')
+        return unit && label ? one(unit.id, label) : null
+      }),
+    }
+  }, [ds.trips, ds.vehicleUnits, ds.vehicleTypes, s.person.id])
   const flights = useMemo(() => {
     const list = ds.flights.filter((x) => !x.deleted && x.companionIds.includes(s.person.id))
     return { routes: groupFlights(list, flightRouteKey), airlines: groupFlights(list, airlineKey) }
@@ -117,10 +142,16 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
       <StatTiles
         paired
         tiles={[
-          ...(s.count > 0 || !s.flights.count
+          ...(s.count > 0 || (!s.cars.count && !s.flights.count)
             ? [
                 { label: t('stats.trips'), value: String(s.count) },
                 { label: t('people.tripTime'), value: f.hours(s.minutes) },
+              ]
+            : []),
+          ...(s.cars.count > 0
+            ? [
+                { label: t('people.cars'), value: String(s.cars.count) },
+                { label: t('people.carTime'), value: f.hours(s.cars.minutes) },
               ]
             : []),
           ...(s.flights.count > 0
@@ -131,15 +162,15 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
             : []),
         ]}
       />
-      {s.count > 0 && (
+      {(s.count > 0 || s.driven > 0) && (
         <Section title={t('stats.byMode')}>
           <Card className="text-sm">
             {modeLine(s)}
-            {s.first && <div className="mt-1 text-slate-500">{f.date(s.first)} – {f.date(s.last)}</div>}
+            {first && <div className="mt-1 text-slate-500">{f.date(first)} – {f.date(last!)}</div>}
           </Card>
         </Section>
       )}
-      {(top.lines.length > 0 || top.routes.length > 0 || s.flights.count > 0) && (
+      {(top.lines.length > 0 || top.routes.length > 0 || s.cars.count > 0 || s.flights.count > 0) && (
         <Segmented
           value={rank}
           onChange={setRank}
@@ -155,6 +186,18 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
         <Section title={t('stats.topRoutes')}>
           <BarList by={rank} items={top.routes} showKm />
         </Section>
+      )}
+      {s.cars.count > 0 && (
+        <>
+          <Section title={`${t('vehicles.routes')} · ${t('people.cars')}`}>
+            <BarList by={rank} items={cars.routes} showKm />
+          </Section>
+          {cars.vehicles.length > 0 && (
+            <Section title={`${t('nav.vehicles')} · ${t('people.cars')}`}>
+              <BarList by={rank} items={cars.vehicles} showKm />
+            </Section>
+          )}
+        </>
       )}
       {s.flights.count > 0 && (
         <>
@@ -177,7 +220,7 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
           <button className={btnGhostCls} onClick={onBack}>
             {t('common.cancel')}
           </button>
-          {s.count === 0 && s.flights.count === 0 && (
+          {s.count === 0 && s.cars.count === 0 && s.driven === 0 && s.flights.count === 0 && (
             <button
               className={`${btnDangerCls} ml-auto`}
               onClick={async () => {
