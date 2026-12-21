@@ -50,8 +50,8 @@ export function TripList({ ds, modes, onOpen }: { ds: Dataset; modes: Mode[]; on
 
   const list = useMemo(() => {
     const nq = normalize(q)
-    return newestFirst(ds.trips.filter((tr) => !tr.deleted && modes.includes(tr.mode)))
-      .filter((tr) => !tr.deleted && (!mode || tr.mode === mode) && (!sub || subtypeOf(tr) === sub))
+    return newestFirst(ds.trips.filter((tr) => !tr.deleted))
+      .filter((tr) => modes.includes(tr.mode) && (!mode || tr.mode === mode) && (!sub || subtypeOf(tr) === sub))
       .filter((tr) => {
         if (!nq) return true
         const unit = tr.vehicleUnitId ? units.get(tr.vehicleUnitId) : undefined
