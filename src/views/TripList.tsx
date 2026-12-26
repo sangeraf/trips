@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Input } from '../components/Input'
-import { Card, Empty, inputCls } from '../components/ui'
+import { Card, Empty, inputCls, MissingBadge } from '../components/ui'
 import { CAR_TYPES, CITY_TYPES, LONG_TYPES, type Dataset, type Mode, type Trip } from '../db/types'
 import { bodyTypeLabel, carriageLabel, seatColorLabel, subtypeLabel, useFormat } from '../i18n'
 import { calcDelay, formatDuration } from '../lib/duration'
@@ -10,6 +10,7 @@ import { clip, normalize } from '../lib/text'
 import { useSettings } from '../store/settings'
 import { useTripEnds } from '../lib/useTripEnds'
 import { addressText } from '../lib/address'
+import { tripMissing } from '../lib/missing'
 
 const sameText = (a: string, b: string) => !!a.trim() && normalize(a) === normalize(b)
 
@@ -48,6 +49,7 @@ export function TripList({ ds, modes, onOpen }: { ds: Dataset; modes: Mode[]; on
 
   const people = useMemo(() => new Map(ds.people.map((p) => [p.id, p.name])), [ds.people])
   const tripEnds = useTripEnds(ds)
+  const placeMap = useMemo(() => new Map(ds.places.map((p) => [p.id, p])), [ds.places])
   const units = useMemo(() => new Map(ds.vehicleUnits.map((u) => [u.id, u])), [ds.vehicleUnits])
   const types = useMemo(() => new Map(ds.vehicleTypes.map((v) => [v.id, v])), [ds.vehicleTypes])
 
@@ -149,9 +151,11 @@ export function TripList({ ds, modes, onOpen }: { ds: Dataset; modes: Mode[]; on
               companions.length > 0 && `${t('field.companions')}: ${companions.join(', ')}`,
             ]
             const notes = clip(tr.notes)
+            const missing = tripMissing(tr, placeMap)
             return (
-              <Card key={tr.id} onClick={() => onOpen(tr)}>
-                <div className="flex items-start gap-2">
+              <Card key={tr.id} className="relative" onClick={() => onOpen(tr)}>
+                {missing && <MissingBadge label={t('list.missing')} />}
+                <div className={`flex items-start gap-2 ${missing ? 'pr-6' : ''}`}>
                   <TripBadge trip={tr} />
                   <span className="min-w-0 break-words font-medium">{a || b ? `${a || '?'} → ${b || '?'}` : '—'}</span>
                 </div>

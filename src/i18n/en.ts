@@ -173,12 +173,6 @@ const en = {
     byAirport: 'Average departure delay by departure airport',
     byRoute: 'Average arrival delay by route',
   },
-  route: {
-    busy: 'Calculating the route…',
-    calc: 'Calculate the route',
-    source: 'Route: © OpenStreetMap',
-    failed: "Couldn't calculate the route. Retry",
-  },
   places: {
     new: 'New place',
     edit: 'Edit place',
@@ -241,7 +235,7 @@ const en = {
     confirmDelete: 'Delete this trip?',
     copy: 'Copy',
   },
-  list: { empty: 'No trips yet. Tap + to add one.', noMatch: 'No trips match the filter.' },
+  list: { empty: 'No trips yet. Tap + to add one.', noMatch: 'No trips match the filter.', missing: 'Missing details' },
   stats: {
     places: 'Places',
     placeCount: 'Places',

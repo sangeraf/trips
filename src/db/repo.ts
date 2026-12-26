@@ -56,7 +56,6 @@ export interface TripDraft {
   end: Address
   startPlaceId: string | null
   endPlaceId: string | null
-  routeKm: number | null
   distanceKm: number | null
   company: string
   transitType: CityType
@@ -96,7 +95,6 @@ export function emptyDraft(mode: Mode): TripDraft {
     end: emptyAddress(),
     startPlaceId: null,
     endPlaceId: null,
-    routeKm: null,
     distanceKm: null,
     company: '',
     transitType: 'bus',
@@ -166,7 +164,6 @@ export function tripToDraft(trip: Trip, ds: Pick<Dataset, 'vehicleTypes' | 'vehi
       end: addressOf(trip.end),
       startPlaceId: trip.startPlaceId,
       endPlaceId: trip.endPlaceId,
-      routeKm: trip.routeKm,
       distanceKm: trip.distanceKm,
       company: trip.company,
     }
@@ -314,7 +311,6 @@ export async function saveTrip(draft: TripDraft, d: TripsDb = db): Promise<Trip>
             end: cleanAddress(draft.end),
             startPlaceId: draft.startPlaceId,
             endPlaceId: draft.endPlaceId,
-            routeKm: draft.routeKm,
             distanceKm: draft.distanceKm,
           }
         : {

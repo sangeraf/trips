@@ -175,12 +175,6 @@ const hu: Messages = {
     byAirport: 'Átlagos indulási késés induló repülőterenként',
     byRoute: 'Átlagos érkezési késés útvonalanként',
   },
-  route: {
-    busy: 'Útvonal számolása…',
-    calc: 'Útvonal kiszámolása',
-    source: 'Útvonal: © OpenStreetMap',
-    failed: 'Nem sikerült kiszámolni az útvonalat. Újra',
-  },
   places: {
     new: 'Új hely',
     edit: 'Hely szerkesztése',
@@ -243,7 +237,7 @@ const hu: Messages = {
     confirmDelete: 'Törlöd ezt az utazást?',
     copy: 'Másolás',
   },
-  list: { empty: 'Még nincs utazás. Koppints a + gombra.', noMatch: 'Nincs a szűrésnek megfelelő utazás.' },
+  list: { empty: 'Még nincs utazás. Koppints a + gombra.', noMatch: 'Nincs a szűrésnek megfelelő utazás.', missing: 'Hiányzó adatok' },
   stats: {
     places: 'Helyek',
     placeCount: 'Hely',

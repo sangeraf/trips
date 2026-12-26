@@ -37,14 +37,20 @@ export class TripsDb extends Dexie {
       .upgrade(async (tx) => {
         await tx.table('trips').toCollection().modify(upgradeCarTrip)
       })
+    this.version(6)
+      .stores({})
+      .upgrade(async (tx) => {
+        await tx.table('trips').toCollection().modify(stripLegacyTrip)
+      })
   }
 }
 
-/** Drops the "typed by hand" flags of 0.23 and earlier: a value equal to its default now counts as the default. */
+/** Drops the "typed by hand" flags of 0.23 and earlier (a value equal to its default now counts as the default) and the OSM route km of 0.25. */
 export function stripLegacyTrip(t: object) {
   const r = t as Record<string, unknown>
   delete r.durationManual
   delete r.actualDurationManual
+  delete r.routeKm
 }
 export function stripLegacyFlight(f: object) {
   const r = f as Record<string, unknown>
@@ -65,7 +71,6 @@ export function upgradeCarTrip(t: object) {
   r.end = { country: MIGRATION_COUNTRY, zip: '', city, street: text(r.endPlace) }
   r.startPlaceId = null
   r.endPlaceId = null
-  r.routeKm = null
   delete r.city
   delete r.startPlace
   delete r.endPlace

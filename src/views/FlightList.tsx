@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Input } from '../components/Input'
-import { Card, Empty } from '../components/ui'
+import { Card, Empty, MissingBadge } from '../components/ui'
 import { FLIGHT_CLASS_LABEL, type Dataset, type Flight } from '../db/types'
 import { useFormat } from '../i18n'
 import { formatDuration } from '../lib/duration'
 import { flightElapsed } from '../lib/flights'
+import { flightMissing } from '../lib/missing'
 import { clip, normalize } from '../lib/text'
 
 export function FlightList({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) => void }) {
@@ -64,9 +65,11 @@ export function FlightList({ ds, onOpen }: { ds: Dataset; onOpen: (f: Flight) =>
               companions.length > 0 && `${t('field.companions')}: ${companions.join(', ')}`,
             ]
             const notes = clip(x.notes)
+            const missing = flightMissing(x)
             return (
-              <Card key={x.id} onClick={() => onOpen(x)}>
-                <div className="flex items-start gap-2">
+              <Card key={x.id} className="relative" onClick={() => onOpen(x)}>
+                {missing && <MissingBadge label={t('list.missing')} />}
+                <div className={`flex items-start gap-2 ${missing ? 'pr-6' : ''}`}>
                   <span className="inline-flex shrink-0 items-center gap-1 rounded bg-sky-700 px-2 py-0.5 text-xs font-bold text-white">
                     ✈{x.flightNumber && <span className="rounded bg-white/25 px-1">{x.flightNumber}</span>}
                   </span>

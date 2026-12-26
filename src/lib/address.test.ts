@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Place } from '../db/types'
-import { addressShort, addressText, carEnd, matchAddresses, matchPlaces, usedAddresses } from './address'
+import { addressShort, addressText, carEnd, fieldValues, matchAddresses, matchPlaces, usedAddresses } from './address'
 
 const a = (zip: string, city: string, street: string, country = 'HU') => ({ country, zip, city, street })
 
@@ -16,6 +16,16 @@ describe('address suggestions', () => {
     expect(matchAddresses(used, a('1117', '', 'B')).map((u) => u.address.street)).toEqual(['Bartók Béla út 12'])
     expect(matchAddresses(used, a('', '', 'bart')).map((u) => u.address.city)).toEqual(['Budapest', 'Szeged'])
     expect(matchAddresses(used, a('', '', 'jozsef'))).toHaveLength(1)
+  })
+
+  it('suggests only what fits the fields before: country, city, ZIP, address', () => {
+    const more = usedAddresses([...used.map((u) => u.address), a('1011', 'Budapest', 'Fő utca 1'), a('8000', 'Graz', 'Hauptplatz 1', 'AT')])
+    expect(fieldValues(more, a('', '', ''), 'city').map((v) => v.value)).toEqual(['Budapest', 'Szeged'])
+    expect(fieldValues(more, a('', '', '', 'AT'), 'city').map((v) => v.value)).toEqual(['Graz'])
+    // A later field doesn't narrow an earlier one.
+    expect(fieldValues(more, a('', 'Budapest', 'Fő'), 'zip').map((v) => v.value)).toEqual(['1117', '1011'])
+    expect(fieldValues(more, a('', 'szeg', ''), 'zip').map((v) => v.value)).toEqual(['6720'])
+    expect(matchAddresses(more, a('1011', 'Budapest', ''), 'street').map((u) => u.address.street)).toEqual(['Fő utca 1'])
   })
 
   it('finds saved places by name', () => {
