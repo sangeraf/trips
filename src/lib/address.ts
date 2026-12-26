@@ -66,9 +66,28 @@ const fits = (value: string, typed: string) => {
   return v.startsWith(q) || v.split(' ').some((w) => w.startsWith(q))
 }
 
-/** Used addresses matching everything typed so far in the ZIP, city and street fields. */
-export function matchAddresses(list: UsedAddress[], typed: Address, limit = 8): UsedAddress[] {
-  return list.filter((u) => fits(u.address.zip, typed.zip) && fits(u.address.city, typed.city) && fits(u.address.street, typed.street)).slice(0, limit)
+/** The order the fields are filled in; each one suggests only what fits every field before it. */
+export const FILL_ORDER: AddressField[] = ['country', 'city', 'zip', 'street']
+
+/** Used addresses fitting `typed` in `field` and in every field before it. */
+export function matchAddresses(list: UsedAddress[], typed: Address, field: AddressField = 'street'): UsedAddress[] {
+  const keys = FILL_ORDER.slice(0, FILL_ORDER.indexOf(field) + 1)
+  return list.filter((u) =>
+    keys.every((k) => (k === 'country' ? !typed.country.trim() || normalize(u.address.country) === normalize(typed.country) : fits(u.address[k], typed[k]))),
+  )
+}
+
+/** The distinct values of one field among the matching addresses, most used first. */
+export function fieldValues(list: UsedAddress[], typed: Address, field: AddressField, limit = 8): { value: string; count: number }[] {
+  const m = new Map<string, { value: string; count: number }>()
+  for (const u of matchAddresses(list, typed, field)) {
+    const v = u.address[field].trim()
+    if (!v) continue
+    const cur = m.get(normalize(v))
+    if (cur) cur.count += u.count
+    else m.set(normalize(v), { value: v, count: u.count })
+  }
+  return [...m.values()].sort((a, b) => b.count - a.count).slice(0, limit)
 }
 
 /** Saved places whose name matches. */

@@ -108,3 +108,17 @@ export function Section({ title, children, right }: { title: string; children: R
 export function Empty({ children }: { children: ReactNode }) {
   return <p className="py-8 text-center text-slate-500 dark:text-slate-400">{children}</p>
 }
+
+/** White ! in a red circle at the top right of a list card, for a record lacking details. */
+export function MissingBadge({ label }: { label: string }) {
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-xs font-bold leading-none text-white"
+    >
+      !
+    </span>
+  )
+}

@@ -24,12 +24,13 @@ import { TripForm } from './views/TripForm'
 import { TripList } from './views/TripList'
 import { VehiclesView } from './views/VehiclesView'
 
-type Tab = 'trips' | 'cars' | 'flights' | 'vehicles' | 'people' | 'places' | 'settings'
-/** My places and settings open from the top bar. */
+type Tab = 'trips' | 'cars' | 'flights' | 'vehicles' | 'people' | 'settings'
+/** Settings opens from the gear in the top bar. */
 const TABS: Tab[] = ['trips', 'cars', 'flights', 'vehicles', 'people']
 type Page = 'list' | 'stats'
 type TripsPage = 'list' | 'lines' | 'stats'
-type View = `trips:${TripsPage}` | `cars:${Page}` | `flights:${Page}` | 'vehicles' | 'people' | 'places' | 'settings'
+type CarsPage = 'list' | 'places' | 'stats'
+type View = `trips:${TripsPage}` | `cars:${CarsPage}` | `flights:${Page}` | 'vehicles' | 'people' | 'settings'
 /** Car trips have their own tab and statistics, like flights. */
 const TRIP_MODES: Mode[] = ['city', 'long']
 const CAR_MODES: Mode[] = ['car']
@@ -70,7 +71,7 @@ export default function App() {
   const [flightDraft, setFlightDraft] = useState<FlightDraft | null>(null)
   const [flightsPage, setFlightsPage] = useState<Page>('list')
   const [tripsPage, setTripsPage] = useState<TripsPage>('list')
-  const [carsPage, setCarsPage] = useState<Page>('list')
+  const [carsPage, setCarsPage] = useState<CarsPage>('list')
   const [chooser, setChooser] = useState(false)
   const [formKey, setFormKey] = useState(0)
   const textSize = useSettings((s) => s.textSize)
@@ -175,6 +176,7 @@ export default function App() {
             onChange={(p) => go({ carsPage: p })}
             options={[
               ['list', t('car.list')],
+              ['places', t('nav.places')],
               ['stats', t('nav.stats')],
             ]}
           />
@@ -192,22 +194,6 @@ export default function App() {
         )}
         <div className="flex items-center gap-3">
           <SyncDot />
-          {!editing && (
-            <button
-              aria-label={t('nav.places')}
-              title={t('nav.places')}
-              className={`-m-2 rounded-full p-2 ${tab === 'places' ? 'bg-white/20' : 'active:bg-white/20'}`}
-              onClick={() => {
-                go({ tab: 'places' })
-                setChooser(false)
-              }}
-            >
-              <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                <circle cx="12" cy="10" r="3" />
-              </svg>
-            </button>
-          )}
           {!editing && (
             <button
               aria-label={t('nav.settings')}
@@ -254,12 +240,12 @@ export default function App() {
         {pane('trips:lines', () => <LinesView ds={ds!} onOpenTrip={openTrip} />)}
         {pane('trips:stats', () => <StatsView ds={ds!} modes={TRIP_MODES} />)}
         {pane('cars:list', () => <TripList ds={ds!} modes={CAR_MODES} onOpen={openTrip} />)}
+        {pane('cars:places', () => <PlacesView ds={ds!} />)}
         {pane('cars:stats', () => <StatsView ds={ds!} modes={CAR_MODES} />)}
         {pane('flights:list', () => <FlightList ds={ds!} onOpen={(f) => openFlight(flightToDraft(f, ds!))} />)}
         {pane('flights:stats', () => <FlightStats ds={ds!} onOpen={(f) => openFlight(flightToDraft(f, ds!))} />)}
         {pane('vehicles', () => <VehiclesView ds={ds!} onOpenTrip={openTrip} onOpenFlight={(f) => openFlight(flightToDraft(f, ds!))} />)}
         {pane('people', () => <PeopleView ds={ds!} />)}
-        {pane('places', () => <PlacesView ds={ds!} />)}
         {pane('settings', () => <SettingsView ds={ds!} />)}
       </main>
 

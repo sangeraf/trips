@@ -69,8 +69,6 @@ export interface CarTrip extends TripBase {
   end: Address
   startPlaceId: string | null
   endPlaceId: string | null
-  /** Driving distance calculated with OSM routing; the default of `distanceKm`. */
-  routeKm: number | null
   distanceKm: number | null
 }
 

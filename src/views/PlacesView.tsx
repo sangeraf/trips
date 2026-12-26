@@ -55,9 +55,11 @@ const toDraft = (p: Place): PlaceDraft => ({ id: p.id, createdAt: p.createdAt, n
 function PlaceForm({ ds, initial, uses, onClose }: { ds: Dataset; initial: PlaceDraft; uses: number; onClose: () => void }) {
   const { t } = useTranslation()
   const [d, setD] = useState(initial)
+  const carEnds = useMemo(() => ds.trips.flatMap((x) => (alive(x) && x.mode === 'car' ? [x.start, x.end] : [])), [ds.trips])
+  const cities = useMemo(() => usedAddresses(carEnds), [carEnds])
   const used = useMemo(
-    () => usedAddresses([...ds.trips.flatMap((x) => (alive(x) && x.mode === 'car' ? [x.start, x.end] : [])), ...ds.places.filter((p) => !p.deleted)]),
-    [ds.trips, ds.places],
+    () => usedAddresses([...carEnds, ...ds.places.filter((p) => !p.deleted)]),
+    [carEnds, ds.places],
   )
   const save = async () => {
     await savePlace(d)
@@ -81,7 +83,7 @@ function PlaceForm({ ds, initial, uses, onClose }: { ds: Dataset; initial: Place
       <Field label={t('places.name')}>
         <Input value={d.name} onChange={(v) => setD((s) => ({ ...s, name: v }))} autoCapitalize="sentences" />
       </Field>
-      <AddressInput label={t('places.address')} value={addressOf(d)} onChange={(a) => setD((s) => ({ ...s, ...a }))} used={used} />
+      <AddressInput label={t('places.address')} value={addressOf(d)} onChange={(a) => setD((s) => ({ ...s, ...a }))} used={used} cities={cities} />
       {!!uses && <p className="text-xs text-slate-500 dark:text-slate-400">{t('places.editHint', { count: uses })}</p>}
       <div className="flex flex-wrap gap-2">
         <button type="submit" className={btnCls} disabled={!d.name.trim()}>
