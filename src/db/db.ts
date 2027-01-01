@@ -1,5 +1,6 @@
-import Dexie, { type EntityTable } from 'dexie'
+import Dexie, { type DBCoreMutateRequest, type EntityTable } from 'dexie'
 import { BUILTIN_CATEGORIES, missingCategories, upgradeTransit } from '../lib/categories'
+import { storedTrip, stripStopText } from '../lib/stops'
 import { poolOf, type Category, type CustomAirport, type Flight, type Person, type Place, type SavedLine, type StopGroup, type Trip, type VehicleType, type VehicleUnit } from './types'
 
 export class TripsDb extends Dexie {
@@ -62,6 +63,26 @@ export class TripsDb extends Dexie {
         await tx.table('lines').bulkPut(lines)
         await tx.table('categories').bulkPut(missingCategories([], made))
       })
+    this.version(10)
+      .stores({})
+      .upgrade(async (tx) => {
+        await tx.table('trips').toCollection().modify(stripStopText)
+      })
+    // Stop names of trips are never written where the trip has the stop.
+    this.use({
+      stack: 'dbcore',
+      name: 'storedTrip',
+      create: (down) => ({
+        ...down,
+        table: (name) => {
+          const table = down.table(name)
+          if (name !== 'trips') return table
+          const strip = (req: DBCoreMutateRequest): DBCoreMutateRequest =>
+            req.type === 'add' || req.type === 'put' ? { ...req, values: req.values.map((v) => storedTrip(v as object)) } : req
+          return { ...table, mutate: (req) => table.mutate(strip(req)) }
+        },
+      }),
+    })
     this.on('populate', (tx) => void tx.table('categories').bulkAdd(BUILTIN_CATEGORIES))
   }
 }

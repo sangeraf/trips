@@ -6,10 +6,11 @@ import { FLIGHT_CLASS_LABEL, type CustomAirport, type Dataset, type SavedLine, t
 import { formatDuration } from './duration'
 import { addressText } from './address'
 import { categoryLabel } from '../i18n'
+import { storedTrip } from './stops'
 import { checkFormat, FORMAT } from './sync'
 
 export function exportJson(ds: Dataset): string {
-  return JSON.stringify({ app: 'trips', format: FORMAT, exportedAt: new Date().toISOString(), ...ds }, null, 1)
+  return JSON.stringify({ app: 'trips', format: FORMAT, exportedAt: new Date().toISOString(), ...ds, trips: ds.trips.map(storedTrip) }, null, 1)
 }
 
 export function parseBackup(text: string): Dataset {
