@@ -88,12 +88,12 @@ describe('bus body types', () => {
 })
 
 describe('HÉV details', () => {
-  it('keeps carriage and seat colour only for commuter trips', async () => {
+  it('keeps carriage and seat colour when the trip is moved to another category', async () => {
     const hev = { ...emptyDraft('transit'), categoryId: 'cat-hev' as const, carriage: '2', seatColor: 'mav' }
     const a = await saveTrip(hev, d)
     const b = await saveTrip({ ...hev, categoryId: 'cat-bus' }, d)
     expect(a).toMatchObject({ carriage: '2', seatColor: 'mav' })
-    expect(b).toMatchObject({ carriage: '', seatColor: '' })
+    expect(b).toMatchObject({ carriage: '2', seatColor: 'mav' })
   })
   it('lists seat colours and carriages per reg. number', async () => {
     const hev = { ...emptyDraft('transit'), categoryId: 'cat-hev' as const, manufacturer: 'MÁV', model: 'MIX', licence: '912' }

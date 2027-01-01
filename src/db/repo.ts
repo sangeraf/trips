@@ -4,7 +4,7 @@ import { addressOf, cleanAddress, emptyAddress } from '../lib/address'
 import { isJunction, isTwin, lineHas, lineRoutes, sameText, tripLineIdentity } from '../lib/lines'
 import { groupLabel, groupsWithName, nameIn, older, resolveGroup, resolveStop, stopMap, stopText } from '../lib/stops'
 import { clean, newId, normalize, todayIso } from '../lib/text'
-import { DEFAULT_CATEGORY, HEV_CATEGORY, missingCategories, upgradeTransit } from '../lib/categories'
+import { DEFAULT_CATEGORY, missingCategories, upgradeTransit } from '../lib/categories'
 import { db, emitLocalChange, stripLegacyFlight, stripLegacyTrip, upgradeCarTrip, upgradeVehicleType, type TripsDb } from './db'
 import { airportKey, dedupe, mergeDatasets, personKey, typeKey, unitKey } from './merge'
 import {
@@ -316,7 +316,6 @@ export async function saveTrip(draft: TripDraft, d: TripsDb = db): Promise<Trip>
     }
     const actualComputed = calcDuration(draft.actualDeparture, draft.actualArrival)
     const actualManual = draft.actualDurationManual
-    const hev = draft.categoryId === HEV_CATEGORY
     const t: Trip =
       draft.mode === 'car'
         ? {
@@ -343,8 +342,8 @@ export async function saveTrip(draft: TripDraft, d: TripsDb = db): Promise<Trip>
             to: clean(draft.to),
             fromStop,
             toStop,
-            carriage: hev ? clean(draft.carriage) : '',
-            seatColor: hev ? clean(draft.seatColor) : '',
+            carriage: clean(draft.carriage),
+            seatColor: clean(draft.seatColor),
             distanceKm: draft.distanceKm,
             actualDeparture: draft.actualDeparture,
             actualArrival: draft.actualArrival,
@@ -871,7 +870,7 @@ export async function mergeCategory(from: string, to: string, d: TripsDb = db): 
   const now = Date.now()
   await d.transaction('rw', [d.trips, d.lines, d.categories], async () => {
     await moveToCategory(d, to, (x) => x.categoryId === from, null, now)
-    await d.categories.update(from, { deleted: true, updatedAt: now })
+    await d.categories.update(from, { deleted: true, mergedInto: to, updatedAt: now })
   })
   emitLocalChange()
 }
