@@ -85,3 +85,22 @@ describe('category editing', () => {
     expect(ds.lines[0].categoryId).toBe(sz.id)
   })
 })
+
+describe('category sync', () => {
+  it('moves trips synced after a merge to the category it was merged into', async () => {
+    const { dedupe } = await import('../db/merge')
+    const a = await saveCategory({ name: 'Személy', pool: 'rail', level: 'long' }, d)
+    await mergeCategory(a.id, 'cat-train', d)
+    const late = await saveTrip({ ...emptyDraft('transit'), categoryId: a.id, line: 'Z72' }, d)
+    const { dataset } = dedupe(await loadAll(d))
+    expect((dataset.trips.find((x) => x.id === late.id) as TransitTrip).categoryId).toBe('cat-train')
+  })
+
+  it('keeps same-named categories of different levels apart', async () => {
+    const { dedupe } = await import('../db/merge')
+    await saveCategory({ name: 'S', pool: 'rail', level: 'suburban' }, d)
+    await saveCategory({ name: 'S', pool: 'rail', level: 'long' }, d)
+    const { dataset } = dedupe(await loadAll(d))
+    expect(dataset.categories.filter((c) => c.name === 'S' && !c.deleted)).toHaveLength(2)
+  })
+})

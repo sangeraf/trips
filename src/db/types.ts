@@ -25,6 +25,8 @@ export interface Category extends SyncRecord {
   name: string
   pool: TransitPool
   level: Level
+  /** On a deleted category merged into another: that one, so records synced later still follow. */
+  mergedInto?: string
 }
 
 /** 0.28 and earlier: the pool of a trip mode and its city or long-distance type. */

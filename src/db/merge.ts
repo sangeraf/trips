@@ -42,7 +42,7 @@ export const airportKey = (a: Pick<CustomAirport, 'code'>) => normalize(a.code)
 export const lineKey = (l: Pick<SavedLine, 'categoryId' | 'city' | 'company' | 'line'>) =>
   JSON.stringify([l.categoryId, l.city, l.company, l.line].map((s) => s.toLowerCase()))
 /** Built-ins keep their id as key until renamed, so a renamed one can still merge with a copy made elsewhere. */
-export const categoryKey = (c: Pick<Category, 'id' | 'name' | 'pool'>) => (c.name ? `${c.pool}|${normalize(c.name)}` : c.id)
+export const categoryKey = (c: Pick<Category, 'id' | 'name' | 'pool' | 'level'>) => (c.name ? `${c.pool}|${c.level}|${normalize(c.name)}` : c.id)
 
 const older = (a: SyncRecord, b: SyncRecord) =>
   a.createdAt !== b.createdAt ? a.createdAt < b.createdAt : a.id < b.id
@@ -115,6 +115,13 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
   const categories = new Map<string, Category>(missingCategories(ds.categories ?? []).map((c) => [c.id, c]))
   const allCategories = [...(ds.categories ?? []), ...categories.values()]
   const categoryMap = collapse(allCategories, categoryKey, now, categories)
+  // A category merged away on another device: its records follow it, also when they sync later.
+  const byId = new Map(allCategories.map((c) => [c.id, c]))
+  for (const c of allCategories) {
+    let to = c.deleted ? c.mergedInto : undefined
+    for (let i = 0; to && i < 10 && byId.get(to)?.deleted && byId.get(to)?.mergedInto; i++) to = byId.get(to)!.mergedInto
+    if (to && to !== c.id) categoryMap.set(c.id, categoryMap.get(to) ?? to)
+  }
   const relinkCategory = <T extends { categoryId: string }>(r: T): T =>
     categoryMap.has(r.categoryId) ? { ...r, categoryId: categoryMap.get(r.categoryId)! } : r
 
