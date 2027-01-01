@@ -823,7 +823,14 @@ export async function mergeStopGroups(into: string, from: string, d: TripsDb = d
   await d.transaction('rw', [d.stops], async () => {
     const [a, b] = [await d.stops.get(into), await d.stops.get(from)]
     if (!a || !b || a.id === b.id) return
-    await d.stops.put({ ...a, names: [...a.names, ...b.names], updatedAt: now })
+    // A name spelled the same in both is kept once; trips and lines on the dropped one find it by its spelling.
+    const names = [...a.names]
+    for (const n of b.names) {
+      const i = names.findIndex((x) => sameText(x.name.trim(), n.name.trim()))
+      if (i < 0) names.push(n)
+      else if (names[i].kind === 'legacy' && n.kind !== 'legacy') names[i] = { ...names[i], kind: n.kind }
+    }
+    await d.stops.put({ ...a, names, updatedAt: now })
     await d.stops.put({ ...b, deleted: true, mergedInto: a.id, updatedAt: now })
   })
   await tidyAfterSave(d)
@@ -856,7 +863,10 @@ export async function splitStopName(groupId: string, nameId: string, onLines: st
     if (on) for (const l of cityLines) if (lineRoutes(l).some((r) => on.has(r.line.trim().toLowerCase()))) for (const r of lineRoutes(l)) on.add(r.line.trim().toLowerCase())
     const picked = (line: string) => !on || on.has(line.trim().toLowerCase())
     const groups = stopMap(await d.stops.toArray())
-    const uses = (r: StopRef | null | undefined) => !!r && r.name === nameId && resolveGroup(groups, r.group)?.id === groupId
+    const uses = (ref: StopRef | null | undefined) => {
+      const r = resolveStop(groups, ref)
+      return r?.group.id === groupId && r.name?.id === nameId
+    }
     for (const t of await d.trips.toArray()) {
       if (t.deleted || t.mode !== 'transit' || !picked(t.line) || !(uses(t.fromStop) || uses(t.toStop))) continue
       const next: TransitTrip = { ...t, fromStop: uses(t.fromStop) ? ref : t.fromStop, toStop: uses(t.toStop) ? ref : t.toStop, updatedAt: now }

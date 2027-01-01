@@ -59,17 +59,26 @@ export function Autocomplete<T>({
     const place = () => {
       const r = box.current?.getBoundingClientRect()
       if (!r) return
-      const h = window.visualViewport?.height ?? window.innerHeight
-      const below = h - r.bottom - 8
-      const up = below < 200 && r.top > below
-      setRoom({ up, max: Math.max(96, Math.min(256, up ? r.top - 8 : below)) })
+      // Visible area: the visual viewport (above the keyboard), minus the app's sticky top bar and bottom tabs.
+      const vv = window.visualViewport
+      const bar = (sel: string) => document.querySelector(sel)?.getBoundingClientRect()
+      const top = Math.max(vv?.offsetTop ?? 0, bar('[data-edge="top"]')?.bottom ?? 0) + 8
+      const bottom = Math.min(vv ? vv.offsetTop + vv.height : window.innerHeight, bar('[data-edge="bottom"]')?.top ?? Infinity) - 8
+      const below = bottom - r.bottom
+      const above = r.top - top
+      const up = below < 200 && above > below
+      setRoom({ up, max: Math.max(48, Math.min(256, up ? above : below)) })
     }
     place()
     window.visualViewport?.addEventListener('resize', place)
+    window.visualViewport?.addEventListener('scroll', place)
     window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
     return () => {
       window.visualViewport?.removeEventListener('resize', place)
+      window.visualViewport?.removeEventListener('scroll', place)
       window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
     }
   }, [open])
   const shown = useMemo(() => (search ? search(value) : filterOptions(options, value, limit)), [options, value, search, limit])

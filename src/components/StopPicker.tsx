@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { createStop, noPick, type StopPick } from '../db/repo'
 import type { StopGroup } from '../db/types'
 import { sameText } from '../lib/lines'
-import { groupLabel, groupsWithName } from '../lib/stops'
+import { groupLabel, groupsWithName, resolveGroup, stopMap } from '../lib/stops'
 import type { Option } from '../lib/suggest'
 import { Autocomplete } from './Autocomplete'
 import { btnCls, btnGhostCls, Field } from './ui'
@@ -35,6 +35,7 @@ export function StopPicker({ city, value, onChange, pick, onPick, options, group
   const { t } = useTranslation()
   const [creating, setCreating] = useState<string | null>(null)
   const live = useMemo(() => groups.filter((g) => !g.deleted), [groups])
+  const all = useMemo(() => stopMap(groups), [groups])
   const here = useMemo(() => live.filter((g) => sameText(g.city.trim(), city.trim())), [live, city])
 
   const names = useMemo(() => {
@@ -42,24 +43,27 @@ export function StopPicker({ city, value, onChange, pick, onPick, options, group
       Number(b.id === prefer?.(name)) - Number(a.id === prefer?.(name)) || (uses?.get(b.id) ?? 0) - (uses?.get(a.id) ?? 0)
     const seen = new Set<string>()
     const out: Option<Found>[] = []
-    const add = (g: StopGroup, name: string, count: number, several: boolean) => {
+    const add = (g: StopGroup, name: string, count: number, several: boolean, boost?: number) => {
       const key = `${g.id}|${low(name)}`
       if (seen.has(key)) return
       seen.add(key)
       const other = sameText(g.city.trim(), city.trim()) ? '' : g.city.trim() || '—'
       const group = several || !sameText(groupLabel(g), name) ? groupLabel(g) : ''
-      out.push({ value: name, label: [group, other].filter(Boolean).join(' · ') || undefined, count, data: { id: g.id, city: g.city.trim() } })
+      out.push({ value: name, label: [group, other].filter(Boolean).join(' · ') || undefined, count, boost, data: { id: g.id, city: g.city.trim() } })
     }
     // Used names in their usual order, each with its stops in the trip's city, else anywhere.
     for (const o of options) {
       const inCity = groupsWithName(here, city, o.value)
       const found = inCity.length ? inCity : live.filter((g) => g.names.some((n) => sameText(n.name, o.value)))
-      for (const g of [...found].sort(byUse(o.value))) add(g, o.value, o.count, found.length > 1)
+      // The saved line's own stop, even when it is in another city.
+      const line = prefer && resolveGroup(all, prefer(o.value))
+      if (line && !found.includes(line)) found.push(line)
+      for (const g of [...found].sort(byUse(o.value))) add(g, o.value, o.count, found.length > 1, o.boost)
     }
     for (const g of here) for (const n of g.names) if (n.kind !== 'legacy') add(g, n.name, 0, false)
     for (const g of live) for (const n of g.names) if (n.kind !== 'legacy') add(g, n.name, 0, false)
     return out
-  }, [options, here, live, city, uses, prefer])
+  }, [options, here, live, all, city, uses, prefer])
 
   const picked = pick.id ? live.find((g) => g.id === pick.id) : undefined
   if (pick.id && value.trim()) {

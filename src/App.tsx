@@ -161,7 +161,7 @@ export default function App() {
 
   return (
     <div className="mx-auto min-h-screen max-w-2xl">
-      <header className="sticky top-0 z-20 flex items-center justify-between bg-teal-700 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white shadow">
+      <header data-edge="top" className="sticky top-0 z-20 flex items-center justify-between bg-teal-700 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white shadow">
         {!editing && tab === 'trips' ? (
           <HeaderSwitch
             value={tripsPage} onChange={(p) => go({ tripsPage: p })} options={[
@@ -287,7 +287,7 @@ export default function App() {
       )}
 
       {!editing && (
-        <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] dark:border-slate-700 dark:bg-slate-800">
+        <nav data-edge="bottom" className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] dark:border-slate-700 dark:bg-slate-800">
           <div className="mx-auto flex max-w-2xl">
             {TABS.map((x) => (
               <button

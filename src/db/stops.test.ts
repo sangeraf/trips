@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { lineLoad } from '../lib/lines'
 import { placeKeys, routeKey } from '../lib/stats'
-import { autoGroupId, freeTitle, groupLabel, linkStops, stopMap, storedTrip, tidyStops, upgradeStopGroup, withStopNames } from '../lib/stops'
+import { autoGroupId, freeTitle, groupLabel, linkStops, resolveStop, stopMap, storedTrip, tidyStops, upgradeStopGroup, withStopNames } from '../lib/stops'
 import { TripsDb } from './db'
 import { dedupe } from './merge'
 import { createStop, emptyDraft, loadAll, mergeStopGroups, runDedupe, saveLine, saveTrip, splitStopName, tripToDraft, type TripDraft } from './repo'
@@ -394,5 +394,22 @@ describe('tidying after a save', () => {
     await saveTrip({ ...tripToDraft(a, await loadAll(d)), from: 'Deák', fromGroup: { id: b.group, text: '' } } as TripDraft, d)
     const ds = await loadAll(d)
     expect(live(ds.stops).map(groupLabel).sort()).toEqual(['Blaha', 'Deák'])
+  })
+})
+
+describe('merging groups of two cities', () => {
+  it('keeps a name spelled the same once, and its trips find it', async () => {
+    const a = (await saveTrip(city('Kossuth utca', 'Blaha'), d)) as TransitTrip
+    const b = (await saveTrip(city('Kossuth  utca', 'Fő tér', { city: 'Gödöllő' }), d)) as TransitTrip
+    await mergeStopGroups(a.fromStop!.group, b.fromStop!.group, d)
+    const ds = withStopNames(await loadAll(d))
+    const g = ds.stops.find((x) => x.id === a.fromStop!.group)!
+    expect(g.names.map((x) => x.name)).toEqual(['Kossuth utca'])
+    const groups = stopMap(ds.stops)
+    const moved = ds.trips.find((t) => t.id === b.id) as TransitTrip
+    expect(resolveStop(groups, moved.fromStop)?.name?.id).toBe(g.names[0].id)
+    expect(moved.from).toBe('Kossuth utca')
+    const to = await splitStopName(g.id, g.names[0].id, null, d)
+    expect(((await d.trips.get(b.id)) as TransitTrip).fromStop?.group).toBe(to!.id)
   })
 })
