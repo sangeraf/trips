@@ -64,20 +64,22 @@ export function linkStops(ds: Pick<Dataset, 'trips' | 'lines' | 'stops'>, findLi
     const pref = prefer && resolveGroup(all, prefer.group)
     const g = (pref && found.find((x) => x.id === pref.id)) ?? found[0]
     if (g) return { group: g.id, name: nameIn(g, text)!.id }
-    const id = autoGroupId(city, text)
-    const cur = all.get(id)
-    const via = resolveGroup(all, id)
-    if (via) {
-      const n = nameIn(via, text)
+    // A live group at the made-up id was renamed since: the next id is tried, so it is never overwritten.
+    for (let k = 0; ; k++) {
+      const id = autoGroupId(city, k ? `${text}#${k}` : text)
+      const cur = all.get(id)
+      const via = resolveGroup(all, id)
+      const n = via && nameIn(via, text)
       if (n) return { group: via.id, name: n.id }
+      if (via) continue
+      const nameId = `sn-${id.slice(3)}`
+      const rec: StopGroup = cur
+        ? { ...cur, deleted: undefined, mergedInto: undefined, names: [{ id: nameId, name: text.trim(), kind: 'main' }], updatedAt: cur.updatedAt + 1 }
+        : { id, city: city.trim(), names: [{ id: nameId, name: text.trim(), kind: 'main' }], createdAt: 0, updatedAt: 0 }
+      all.set(id, rec)
+      changed.set(id, rec)
+      return { group: id, name: nameId }
     }
-    const nameId = `sn-${id.slice(3)}`
-    const rec: StopGroup = cur
-      ? { ...cur, deleted: undefined, mergedInto: undefined, names: [{ id: nameId, name: text.trim(), kind: 'main' }], updatedAt: cur.updatedAt + 1 }
-      : { id, city: city.trim(), names: [{ id: nameId, name: text.trim(), kind: 'main' }], createdAt: 0, updatedAt: 0 }
-    all.set(id, rec)
-    changed.set(id, rec)
-    return { group: id, name: nameId }
   }
   const ok = (ref: StopRef | null | undefined) => !!resolveStop(all, ref)?.name
 

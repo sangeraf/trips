@@ -148,3 +148,13 @@ describe('dedupe on start', () => {
     expect(dedupe(ds, 9).changed.trips).toEqual([])
   })
 })
+
+describe('linkStops keeps renamed auto groups', () => {
+  it('an old name of a renamed auto group gets a group of its own', () => {
+    const id = autoGroupId('Budapest', 'Moszkva tér')
+    const renamed: StopGroup = { id, city: 'Budapest', names: [{ id: 'n1', name: 'Széll Kálmán tér', kind: 'main' }], createdAt: 0, updatedAt: 5 }
+    const r = linkStops({ trips: [old('t1', 'Moszkva tér', 'Astoria')], lines: [], stops: [renamed] }, () => undefined)
+    expect(r.stops.find((g) => g.id === id)).toBeUndefined()
+    expect(r.trips[0].mode === 'city' && r.trips[0].fromStop?.group).not.toBe(id)
+  })
+})
