@@ -12,6 +12,9 @@ import type { Option } from '../lib/suggest'
 import { normalize } from '../lib/text'
 import { TripList } from './TripList'
 
+/** The trip list opened from the editor: the whole group's, or one name's. */
+type Listing = { name?: string } | null
+
 /** Per name: how many trips and lines use it, and the line numbers they are on. */
 function nameUses(ds: Dataset) {
   const m = new Map<string, { trips: number; lines: Set<string> }>()
@@ -65,23 +68,23 @@ export function StopsView({ ds, onOpenTrip }: { ds: Dataset; onOpenTrip: (t: Tri
   const [q, setQ] = useState('')
   const [editing, setEditing] = useState<StopGroup | null>(null)
   // Kept here, so the trip list stays open when the editor remounts on a change to its group.
-  const [listing, setListing] = useState(false)
+  const [listing, setListing] = useState<Listing>(null)
   // Cleanup deletes a group once nothing uses it, e.g. after its last trip is deleted from the list: the editor then closes.
   const live = editing ? resolveGroup(stopMap(ds.stops), editing.id) : undefined
   const isOpen = !!live
   useBackStep(isOpen, () => setEditing(null))
-  useBackStep(isOpen && listing, () => setListing(false))
+  useBackStep(isOpen && !!listing, () => setListing(null))
   const back = useRef<{ id: string; y: number } | null>(null)
   const open = (g: StopGroup) => {
     back.current = { id: g.id, y: window.scrollY }
     setEditing(g)
-    setListing(false)
+    setListing(null)
     window.scrollTo(0, 0)
   }
   const close = (id?: string) => {
     if (back.current && id) back.current.id = id
     setEditing(null)
-    setListing(false)
+    setListing(null)
   }
   useLayoutEffect(() => {
     if (isOpen || !back.current) return
@@ -150,8 +153,8 @@ function StopForm({
 }: {
   ds: Dataset
   group: StopGroup
-  listing: boolean
-  setListing: (v: boolean) => void
+  listing: Listing
+  setListing: (v: Listing) => void
   uses: ReturnType<typeof nameUses>
   trips: number
   onClose: (id?: string) => void
@@ -198,17 +201,20 @@ function StopForm({
     onClose()
   }
 
-  if (listing)
+  if (listing) {
+    const name = listing.name ? d.names.find((n) => n.id === listing.name)?.name : undefined
     return (
       <div className="space-y-3">
         <div className="flex items-center gap-2">
-          <button type="button" className={btnGhostCls} onClick={() => setListing(false)}>
+          <button type="button" className={`${btnGhostCls} min-w-0 break-words`} onClick={() => setListing(null)}>
             ← {title}
+            {name && name !== title ? ` · ${name}` : ''}
           </button>
         </div>
-        <TripList ds={ds} modes={['transit']} stopGroup={group.id} onOpen={onOpenTrip} />
+        <TripList ds={ds} modes={['transit']} stopGroup={group.id} stopName={listing.name} onOpen={onOpenTrip} />
       </div>
     )
+  }
 
   return (
     <form
@@ -224,7 +230,7 @@ function StopForm({
         {taken && <p className="mt-1 text-xs text-red-600">{t('stops.titleTaken')}</p>}
       </Field>
       {trips > 0 && (
-        <button type="button" className={`${btnGhostCls} w-full`} onClick={() => setListing(true)}>
+        <button type="button" className={`${btnGhostCls} w-full`} onClick={() => setListing({})}>
           {t('stops.showTrips', { count: trips })}
         </button>
       )}
@@ -256,7 +262,13 @@ function StopForm({
               </div>
               <div className="flex items-center justify-between gap-2 pl-1 text-xs text-slate-500">
                 <span>
-                  {t('stops.uses', { count: u?.trips ?? 0 })}
+                  {u?.trips ? (
+                    <button type="button" className="text-teal-700 underline dark:text-teal-400" onClick={() => setListing({ name: n.id })}>
+                      {t('stops.uses', { count: u.trips })}
+                    </button>
+                  ) : (
+                    t('stops.uses', { count: 0 })
+                  )}
                   {u?.lines.size ? ` · ${[...u.lines].sort().join(', ')}` : ''}
                 </span>
                 {saved && group.names.length > 1 && !!u && (

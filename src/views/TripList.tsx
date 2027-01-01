@@ -33,8 +33,8 @@ export function TripBadge({ trip, cats }: { trip: Trip; cats: Map<string, Catego
 }
 
 /** Lists the trips of `modes`; with several, a picker narrows it to one. */
-/** With `stopGroup`, only the trips starting or ending at that stop group. */
-export function TripList({ ds, modes, onOpen, stopGroup }: { ds: Dataset; modes: Mode[]; onOpen: (t: Trip) => void; stopGroup?: string }) {
+/** With `stopGroup`, only the trips starting or ending at that stop group, or with `stopName` at that one name of it. */
+export function TripList({ ds, modes, onOpen, stopGroup, stopName }: { ds: Dataset; modes: Mode[]; onOpen: (t: Trip) => void; stopGroup?: string; stopName?: string }) {
   const { t } = useTranslation()
   const f = useFormat()
   const [mode, setMode] = useState<Mode | ''>(modes.length === 1 ? modes[0] : '')
@@ -53,7 +53,7 @@ export function TripList({ ds, modes, onOpen, stopGroup }: { ds: Dataset; modes:
   const stops = useMemo(() => stopMap(ds.stops), [ds.stops])
   const list = useMemo(() => {
     const nq = normalize(q)
-    const atStop = (tr: Trip) => !stopGroup || (tr.mode === 'transit' && [tr.fromStop, tr.toStop].some((r) => resolveGroup(stops, r?.group)?.id === stopGroup))
+    const atStop = (tr: Trip) => !stopGroup || (tr.mode === 'transit' && [tr.fromStop, tr.toStop].some((r) => resolveGroup(stops, r?.group)?.id === stopGroup && (!stopName || r?.name === stopName)))
     return newestFirst(ds.trips.filter((tr) => !tr.deleted && atStop(tr)))
       .filter((tr) => modes.includes(tr.mode) && (!mode || tr.mode === mode) && (tr.mode === 'car' ? !sub || subtypeOf(tr) === sub : matchesCategory(catFilter, cats, tr.categoryId)))
       .filter((tr) => {
@@ -73,7 +73,7 @@ export function TripList({ ds, modes, onOpen, stopGroup }: { ds: Dataset; modes:
         ].join(' ')
         return normalize(hay).includes(nq)
       })
-  }, [ds.trips, modes, mode, sub, catFilter, cats, q, units, types, people, t, tripEnds, stopGroup, stops])
+  }, [ds.trips, modes, mode, sub, catFilter, cats, q, units, types, people, t, tripEnds, stopGroup, stopName, stops])
 
   const groups = useMemo(() => {
     const m = new Map<string, Trip[]>()
