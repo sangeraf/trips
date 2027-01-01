@@ -311,3 +311,18 @@ describe('createStop', () => {
     ])
   })
 })
+
+describe('linkStops on trips with only a stop', () => {
+  const g = (id: string, names: [string, string, 'main' | 'other'][]): StopGroup => ({ id, city: 'Budapest', names: names.map(([nid, name, kind]) => ({ id: nid, name, kind })), createdAt: 1, updatedAt: 1 })
+  const trip = (name: string) => storedTrip({ ...old('x', '', ''), fromStop: { group: 'a', name } })
+  it('follows a name moved to another group by its id', () => {
+    const stops = [g('a', [['a1', 'Astoria', 'main']]), g('b', [['b1', 'Astoria M', 'main']])]
+    expect((linkStops({ trips: [trip('b1')], lines: [], stops }, () => undefined).trips[0] as TransitTrip).fromStop).toEqual({ group: 'b', name: 'b1' })
+  })
+  it('keeps the stop under its main name when the picked name is gone', () => {
+    const stops = [g('a', [['a1', 'Astoria', 'main']])]
+    const r = linkStops({ trips: [trip('gone')], lines: [], stops }, () => undefined)
+    expect((r.trips[0] as TransitTrip).fromStop).toEqual({ group: 'a', name: 'a1' })
+    expect((withStopNames({ trips: [trip('gone')], lines: [], stops }).trips[0] as TransitTrip).from).toBe('Astoria')
+  })
+})

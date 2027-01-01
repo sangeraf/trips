@@ -29,9 +29,11 @@ export function resolveStop(groups: Map<string, StopGroup>, ref: StopRef | null 
   return group && { group, name: group.names.find((n) => n.id === ref!.name) }
 }
 
-/** The name shown for a trip or line stop: its picked name as currently spelled, else the saved text. */
-export const stopText = (groups: Map<string, StopGroup>, text: string, ref: StopRef | null | undefined) =>
-  resolveStop(groups, ref)?.name?.name ?? text
+/** The name shown for a trip or line stop: its picked name as currently spelled, else the saved text, else the stop's main name. */
+export function stopText(groups: Map<string, StopGroup>, text: string, ref: StopRef | null | undefined) {
+  const r = resolveStop(groups, ref)
+  return r?.name?.name ?? (text || (r ? groupLabel(r.group) : ''))
+}
 
 /** Live groups of a city that have this name. */
 export const groupsWithName = (groups: StopGroup[], city: string, name: string) =>
@@ -96,6 +98,15 @@ export function linkStops(ds: Pick<Dataset, 'trips' | 'lines' | 'stops'>, findLi
     return { group: g.id, name: ref.name }
   }
 
+  // A stored trip end has only its stop: a name gone from it is looked up by id elsewhere, else the trip keeps the stop under its main name.
+  const keep = (ref: StopRef | null | undefined): StopRef | null => {
+    const moved = ref && live().find((x) => !x.deleted && x.names.some((y) => y.id === ref.name))
+    if (moved) return { group: moved.id, name: ref.name }
+    const g = ref && resolveGroup(all, ref.group)
+    const main = g && mainName(g)
+    return g && main ? { group: g.id, name: main.id } : null
+  }
+
   const lines: SavedLine[] = []
   const lineNow = new Map<string, SavedLine>()
   for (const l of ds.lines ?? []) {
@@ -120,7 +131,7 @@ export function linkStops(ds: Pick<Dataset, 'trips' | 'lines' | 'stops'>, findLi
       const text = t[side] ?? ''
       if (ok(next[key])) continue
       if (!text.trim()) {
-        if (next[key]) next = { ...next, [key]: null }
+        if (next[key]) next = { ...next, [key]: keep(next[key]) }
         continue
       }
       const line = findLineFor(t)
