@@ -99,7 +99,7 @@ export function StatsView({ ds, modes }: { ds: Dataset; modes: Mode[] }) {
         (x) => lineLabel(x, cats, t),
       ),
     }
-  }, [ds.trips, ds.vehicleUnits, ds.vehicleTypes, modes, from, to, mode, sub, level, cats, t, stopGroups])
+  }, [ds.trips, ds.vehicleUnits, ds.vehicleTypes, modes, from, to, mode, transit, sub, level, cats, t, stopGroups])
   const hasKm = s.total.km > 0
   if (!hasKm && dist === 'distance') setDist('count')
   if (!hasKm && rank === 'distance') setRank('count')
