@@ -23,16 +23,30 @@ interface Props {
   limit?: number
 }
 
-/** A city stop name, with its stop group in a field that opens under it with ▾. */
-export function StopField({ city, value, onChange, pick, onPick, options, groups, uses, prefer, limit }: Props) {
+type Found = { id: string; city: string }
+
+/** A stop name, with its city and stop group in a field that opens under it with ▾. The city is the trip's unless changed there. */
+export function StopField({ city: tripCity, value, onChange, pick, onPick, options, groups, uses, prefer, limit }: Props) {
   const { t } = useTranslation()
+  const city = pick.city ?? tripCity
   const inCity = useMemo(() => groups.filter((g) => !g.deleted && sameText(g.city.trim(), city.trim())), [groups, city])
   const matches = useMemo(() => (value.trim() ? groupsWithName(inCity, city, value) : []), [inCity, city, value])
+  const cities = useMemo(() => {
+    const n = new Map<string, Option>()
+    for (const g of groups) {
+      const c = g.city.trim()
+      if (g.deleted || !c) continue
+      const o = n.get(c.toLowerCase()) ?? { value: c, count: 0 }
+      o.count++
+      n.set(c.toLowerCase(), o)
+    }
+    return [...n.values()]
+  }, [groups])
   const picked = pick.id ? inCity.find((g) => g.id === pick.id) : undefined
   const ambiguous = matches.length > 1
   // A name of several groups opens the group field until it is closed.
   const [openState, setOpen] = useState<boolean | null>(null)
-  const open = openState ?? ambiguous
+  const open = openState ?? (ambiguous || pick.city !== undefined)
 
   // A name of several groups gets the group on the line, else the most used one.
   useEffect(() => {
@@ -42,10 +56,19 @@ export function StopField({ city, value, onChange, pick, onPick, options, groups
   }, [ambiguous, matches, pick.id, pick.text, prefer, uses, onPick])
 
   const names = useMemo(() => {
-    const seen = new Set(options.map((o) => o.value.trim().toLowerCase()))
+    const low = (v: string) => v.trim().toLowerCase()
+    const here = new Set(inCity.flatMap((g) => g.names.map((n) => low(n.name))))
+    const away = new Set(groups.filter((g) => !g.deleted && !sameText(g.city.trim(), city.trim())).flatMap((g) => g.names.map((n) => low(n.name))))
+    // A used name known only in another city is offered with its city below.
+    const own = options.filter((o) => here.has(low(o.value)) || !away.has(low(o.value)))
+    const seen = new Set(own.map((o) => low(o.value)))
     const more = inCity.flatMap((g) => g.names.filter((n) => n.kind !== 'legacy' && !seen.has(n.name.toLowerCase())).map((n) => ({ value: n.name, count: 0 })))
-    return [...options, ...more]
-  }, [options, inCity])
+    // Stops of other cities, with their city.
+    const elsewhere = groups
+      .filter((g) => !g.deleted && !sameText(g.city.trim(), city.trim()))
+      .flatMap((g) => g.names.filter((n) => n.kind !== 'legacy').map((n): Option<Found> => ({ value: n.name, label: g.city.trim() || '—', count: 0, data: { id: g.id, city: g.city.trim() } })))
+    return [...own, ...more, ...elsewhere] as Option<Found | undefined>[]
+  }, [options, inCity, groups, city])
   const groupOptions = useMemo(
     () =>
       inCity
@@ -67,20 +90,21 @@ export function StopField({ city, value, onChange, pick, onPick, options, groups
     <div className="space-y-1">
       <div className="flex gap-1">
         <div className="min-w-0 flex-1">
-          <Autocomplete
+          <Autocomplete<Found | undefined>
             value={value}
             onChange={(v) => {
               onChange(v)
               if (!open) onPick(noPick())
             }}
+            onPick={(o) => o.data && onPick({ id: o.data.id, text: '', ...(sameText(o.data.city, tripCity.trim()) ? {} : { city: o.data.city }) })}
             options={names}
             limit={limit}
             autoCapitalize="sentences"
             extra={(q) =>
               q.trim() && !groupsWithName(inCity, city, q).length
                 ? [
-                    { label: t('stops.asNew'), onPick: () => (onPick({ id: null, text: q.trim() }), setOpen(true)) },
-                    { label: t('stops.toExisting'), onPick: () => (onPick(noPick()), setOpen(true)) },
+                    { label: t('stops.asNew'), onPick: () => (onPick({ id: null, text: q.trim(), city: pick.city }), setOpen(true)) },
+                    { label: t('stops.toExisting'), onPick: () => (onPick({ ...noPick(), city: pick.city }), setOpen(true)) },
                   ]
                 : null
             }
@@ -98,15 +122,21 @@ export function StopField({ city, value, onChange, pick, onPick, options, groups
         </button>
       </div>
       {open && (
-        <div className="flex items-center gap-1" aria-label={t('stops.group')}>
-          <span className="shrink-0 text-xs text-slate-500" aria-hidden>
-            ⤷
-          </span>
-          <div className="min-w-0 flex-1">
+        <div className="space-y-1 pl-3" aria-label={t('stops.group')}>
+          <div aria-label={t('field.city')}>
+            <Autocomplete
+              value={pick.city ?? ''}
+              onChange={(v) => onPick({ id: null, text: pick.text, ...(v ? { city: v } : {}) })}
+              options={cities}
+              placeholder={tripCity.trim() || t('field.city')}
+              autoCapitalize="sentences"
+            />
+          </div>
+          <div>
             <Autocomplete<string>
               value={picked ? groupLabel(picked) : pick.text}
-              onChange={(v) => onPick({ id: null, text: v })}
-              onPick={(o) => onPick({ id: o.data ?? null, text: '' })}
+              onChange={(v) => onPick({ id: null, text: v, city: pick.city })}
+              onPick={(o) => onPick({ id: o.data ?? null, text: '', city: pick.city })}
               options={groupOptions}
               placeholder={placeholder}
               autoCapitalize="sentences"

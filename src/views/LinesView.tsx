@@ -3,13 +3,13 @@ import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Autocomplete } from '../components/Autocomplete'
 import { StopField } from '../components/StopField'
-import { stopUses } from '../lib/stops'
+import { stopMap, stopUses } from '../lib/stops'
 import { BarList, StatTiles } from '../components/BarList'
 import { PeriodPicker } from '../components/PeriodPicker'
 import { Input } from '../components/Input'
 import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, Section, Segmented } from '../components/ui'
-import { deleteLine, emptyLine, noPick, saveLine, type LineDraft, type StopPick } from '../db/repo'
-import { plateKind, type Category, type Dataset, type LineRoute, type SavedLine, type StopDir, type Trip } from '../db/types'
+import { deleteLine, emptyLine, noPick, saveLine, savedPick, type LineDraft, type StopPick } from '../db/repo'
+import { plateKind, type Category, type Dataset, type LineRoute, type SavedLine, type StopDir, type StopGroup, type Trip } from '../db/types'
 import { bodyTypeLabel, categoryLabel, useFormat } from '../i18n'
 import { categoryMap, sortedCategories } from '../lib/categories'
 import { isJunction, isTwin, lineGraph, lineHas, lineLayout, lineLoad, drawnRoutes, lineRoutes, lineTrips, routeError, routeStops, sameText, served, type Branch, type GraphBlock, type Leg, type LineLoad, type Route } from '../lib/lines'
@@ -731,7 +731,7 @@ const iconCls = 'shrink-0 rounded-md px-1.5 py-2 text-slate-500 active:bg-slate-
 const swapDir = (d: StopDir): StopDir => (d === 'down' ? 'up' : d === 'up' ? 'down' : d)
 
 /** Stops with the same name become one shared item. */
-function editorState(initial: LineDraft) {
+function editorState(initial: LineDraft, groups: Map<string, StopGroup>) {
   const items: Item[] = []
   const byName = new Map<string, Item>()
   const keyOf = (name: string, dir: StopDir, km: number | null) => {
@@ -742,7 +742,7 @@ function editorState(initial: LineDraft) {
       if (known.km == null) known.km = km
       return known.k
     }
-    const it: Item = { k: stopKey++, v: name, dir, km, pick: { id: (n && initial.stopRefs?.[n]?.group) || null, text: '' } }
+    const it: Item = { k: stopKey++, v: name, dir, km, pick: n ? savedPick(groups, initial.stopRefs?.[n], initial.city) : noPick() }
     items.push(it)
     if (n) byName.set(n, it)
     return it.k
@@ -798,7 +798,7 @@ function LineEditor({
 }) {
   const { t } = useTranslation()
   const [d, setD] = useState<LineDraft>(initial)
-  const [start] = useState(() => editorState(initial))
+  const [start] = useState(() => editorState(initial, stopMap(ds.stops)))
   const [items, setItems] = useState<Item[]>(start.items)
   const [routes, setRoutes] = useState<EdRoute[]>(start.routes)
   const [sel, setSel] = useState(0)

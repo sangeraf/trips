@@ -254,3 +254,19 @@ describe('saveLine in another city', () => {
     expect(g?.city).toBe('Szeged')
   })
 })
+
+describe('stops in other cities', () => {
+  const z72 = (extra: Partial<TripDraft> = {}): TripDraft => ({ ...emptyDraft('transit'), categoryId: 'cat-train', city: 'Budapest', line: 'Z72', from: 'Keleti', to: 'Gödöllő', ...extra })
+  it('saves a stop in the city set for it and keeps it there on the next edit', async () => {
+    const t = (await saveTrip(z72({ toGroup: { id: null, text: '', city: 'Gödöllő' } }), d)) as TransitTrip
+    const ds = await loadAll(d)
+    const to = ds.stops.find((g) => g.id === t.toStop!.group)!
+    const from = ds.stops.find((g) => g.id === t.fromStop!.group)!
+    expect([from.city, to.city]).toEqual(['Budapest', 'Gödöllő'])
+    const draft = tripToDraft(t, ds)
+    expect(draft.toGroup).toEqual({ id: to.id, text: '', city: 'Gödöllő' })
+    expect(draft.fromGroup).toEqual({ id: from.id, text: '' })
+    const again = (await saveTrip({ ...draft, city: 'Vác' }, d)) as TransitTrip
+    expect(again.toStop!.group).toBe(to.id)
+  })
+})

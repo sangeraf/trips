@@ -82,8 +82,16 @@ export interface TripDraft {
 export interface StopPick {
   id: string | null
   text: string
+  /** The stop's city where it is not the trip's or line's. */
+  city?: string
 }
 export const noPick = (): StopPick => ({ id: null, text: '' })
+
+/** The pick of a saved stop; it keeps its group's city where that is not the trip's or line's. */
+export function savedPick(groups: Map<string, StopGroup>, ref: StopRef | null | undefined, city: string): StopPick {
+  const g = resolveGroup(groups, ref?.group)
+  return { id: g?.id ?? null, text: '', ...(g && !sameText(g.city.trim(), city.trim()) ? { city: g.city } : {}) }
+}
 
 export function emptyDraft(mode: Mode): TripDraft {
   return {
@@ -194,8 +202,8 @@ export function tripToDraft(trip: Trip, ds: Pick<Dataset, 'vehicleTypes' | 'vehi
     line: trip.line,
     from: stopText(groups, trip.from, trip.fromStop),
     to: stopText(groups, trip.to, trip.toStop),
-    fromGroup: { id: resolveGroup(groups, trip.fromStop?.group)?.id ?? null, text: '' },
-    toGroup: { id: resolveGroup(groups, trip.toStop?.group)?.id ?? null, text: '' },
+    fromGroup: savedPick(groups, trip.fromStop, trip.city),
+    toGroup: savedPick(groups, trip.toStop, trip.city),
     carriage: trip.carriage ?? '',
     seatColor: trip.seatColor ?? '',
   }
@@ -246,10 +254,10 @@ async function resolveVehicle(
   return unit.id
 }
 
-/** The stop group of a typed stop: the picked one (of any city, for trips across an area), a new one named in the group field, else one with that name; the name is added to it if new. */
+/** The stop group of a typed stop in its city (the trip's unless picked): the picked one, a new one named in the group field, else one with that name; the name is added to it if new. */
 async function resolveStopPick(d: TripsDb, rawCity: string, rawText: string, pick: StopPick, now: number): Promise<StopRef | null> {
   const text = clean(rawText)
-  const city = clean(rawCity)
+  const city = clean(pick.city ?? rawCity)
   if (!text) return null
   const groups = await d.stops.toArray()
   const inCity = groups.filter((g) => !g.deleted && sameText(g.city.trim(), city)).sort(older)
@@ -735,7 +743,7 @@ export async function saveLine(draft: LineDraft, d: TripsDb = db): Promise<Saved
       const pick = draft.stopPicks?.[k] ?? { id: prev?.group ?? null, text: '' }
       // An untouched stop keeps its picked name, even where the line shows another spelling of it.
       const was = prev && resolveStop(groups, prev)
-      const kept = was?.name && !pick.text && pick.id && resolveGroup(groups, pick.id)?.id === was.group.id && sameText(was.group.city.trim(), city)
+      const kept = was?.name && !pick.text && pick.id && resolveGroup(groups, pick.id)?.id === was.group.id && sameText(was.group.city.trim(), clean(pick.city ?? city))
       const ref = kept ? prev : await resolveStopPick(d, city, x, pick, now)
       if (ref) stopRefs[k] = ref
     }
