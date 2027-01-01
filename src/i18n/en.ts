@@ -207,6 +207,7 @@ const en = {
     newStop: 'New stop',
     name: 'Name',
     change: 'Pick another stop',
+    pickOne: 'Pick one from the list',
     asNew: 'As a new group',
     toExisting: 'To an existing group',
     newGroup: 'New group: {{name}}',

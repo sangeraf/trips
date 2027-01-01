@@ -102,6 +102,7 @@ export function StopPicker({ city, value, onChange, pick, onPick, options, group
         autoCapitalize="sentences"
         extra={(q) => (q.trim() ? { label: t('form.newValue', { v: q.trim() }), onPick: () => setCreating(q.trim()) } : null)}
       />
+      {value.trim() && <p className="mt-1 text-xs text-red-600">{t('stops.pickOne')}</p>}
       {creating != null && (
         <NewStop
           name={creating}

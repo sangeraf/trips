@@ -209,6 +209,7 @@ const hu: Messages = {
     newStop: 'Új megálló',
     name: 'Név',
     change: 'Másik megálló',
+    pickOne: 'Válassz a listából',
     asNew: 'Új csoportként',
     toExisting: 'Meglévő csoporthoz',
     newGroup: 'Új csoport: {{name}}',

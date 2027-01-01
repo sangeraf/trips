@@ -158,6 +158,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const actualInvalid = d.mode === 'transit' && d.actualDurationMin === null && actualText.trim() !== ''
   const schedInvalid = d.durationMin === null && durationText.trim() !== ''
   const durationInvalid = schedInvalid || actualInvalid
+  const unlinkedStop = d.mode === 'transit' && ((d.from.trim() && !d.fromGroup.id) || (d.to.trim() && !d.toGroup.id))
   const calcDefault = (min: number | null, manual: boolean, key: 'durationManual' | 'actualDurationManual'): FieldDefault | null =>
     min === null ? null : { text: formatDuration(min), on: !manual, setOn: (on) => setD((s) => ({ ...s, [key]: !on })), plain: !!d.id }
   const timeInvalid = [d.departureTime, d.arrivalTime, ...(d.mode === 'transit' ? [d.actualDeparture, d.actualArrival] : [])].some(
@@ -527,7 +528,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
               </button>
             </>
           )}
-          <button type="submit" className={`${btnCls} ml-auto`} disabled={saving || !ready || durationInvalid || timeInvalid}>
+          <button type="submit" className={`${btnCls} ml-auto`} disabled={saving || !ready || durationInvalid || timeInvalid || !!unlinkedStop}>
             {t('common.save')}
           </button>
         </div>
