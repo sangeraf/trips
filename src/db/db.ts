@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import { missingCategories, upgradeTransit } from '../lib/categories'
+import { BUILTIN_CATEGORIES, missingCategories, upgradeTransit } from '../lib/categories'
 import { poolOf, type Category, type CustomAirport, type Flight, type Person, type Place, type SavedLine, type StopGroup, type Trip, type VehicleType, type VehicleUnit } from './types'
 
 export class TripsDb extends Dexie {
@@ -62,7 +62,7 @@ export class TripsDb extends Dexie {
         await tx.table('lines').bulkPut(lines)
         await tx.table('categories').bulkPut(missingCategories([], made))
       })
-    // Built-in categories are added by `dedupe` on a fresh database too.
+    this.on('populate', (tx) => void tx.table('categories').bulkAdd(BUILTIN_CATEGORIES))
   }
 }
 

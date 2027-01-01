@@ -112,10 +112,10 @@ describe('saving city stops', () => {
     expect((withStopNames(await loadAll(d)).trips[0] as TransitTrip).from).toBe('Széll Kálmán tér')
   })
 
-  it('leaves long-distance trips as text', async () => {
-    const t = await saveTrip({ ...emptyDraft('transit'), categoryId: 'cat-train', from: 'Budapest-Keleti', to: 'Szolnok' }, d)
-    expect(t).not.toHaveProperty('fromStop')
-    expect((await loadAll(d)).stops).toEqual([])
+  it('links long-distance stations too, in groups of the trip city', async () => {
+    const t = (await saveTrip({ ...emptyDraft('transit'), categoryId: 'cat-train', from: 'Budapest-Keleti', to: 'Szolnok' }, d)) as TransitTrip
+    expect(t.fromStop).toBeTruthy()
+    expect((await loadAll(d)).stops.map((g) => [g.city, groupLabel(g)]).sort()).toEqual([['', 'Budapest-Keleti'], ['', 'Szolnok']])
   })
 })
 
@@ -128,7 +128,7 @@ describe('lines', () => {
     expect(load.unmatched).toEqual([])
     expect(load.max).toBe(1)
     const long = await saveLine({ categoryId: 'cat-train', city: '', company: 'MÁV', line: '100', stops: ['Budapest', 'Szolnok'] }, d)
-    expect(long.stopRefs).toBeUndefined()
+    expect(Object.keys(long.stopRefs!)).toEqual(['budapest', 'szolnok'])
   })
 })
 

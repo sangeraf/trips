@@ -255,6 +255,6 @@ describe('long-distance trips', () => {
     expect(parseBackup(exportJson(ds)).trips).toHaveLength(1)
     const csv = exportCsv(ds)
     expect(csv.split('\n')[0]).toContain('actual_arrival')
-    expect(csv).toContain('InterCity')
+    expect(csv).toContain('Hernád')
   })
 })

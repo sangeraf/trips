@@ -254,6 +254,7 @@ async function resolveStopPick(d: TripsDb, rawCity: string, rawText: string, pic
   const groups = await d.stops.toArray()
   const inCity = groups.filter((g) => !g.deleted && sameText(g.city.trim(), city)).sort(older)
   let g = resolveGroup(stopMap(groups), pick.id)
+  if (g && !sameText(g.city.trim(), city)) g = undefined
   const gText = clean(pick.text)
   if (!g && gText) g = inCity.find((x) => sameText(groupLabel(x), gText)) ?? inCity.find((x) => nameIn(x, gText))
   if (!g && gText) {
@@ -735,7 +736,7 @@ export async function saveLine(draft: LineDraft, d: TripsDb = db): Promise<Saved
       const pick = draft.stopPicks?.[k] ?? { id: prev?.group ?? null, text: '' }
       // An untouched stop keeps its picked name, even where the line shows another spelling of it.
       const was = prev && resolveStop(groups, prev)
-      const kept = was?.name && !pick.text && pick.id && resolveGroup(groups, pick.id)?.id === was.group.id
+      const kept = was?.name && !pick.text && pick.id && resolveGroup(groups, pick.id)?.id === was.group.id && sameText(was.group.city.trim(), city)
       const ref = kept ? prev : await resolveStopPick(d, city, x, pick, now)
       if (ref) stopRefs[k] = ref
     }
