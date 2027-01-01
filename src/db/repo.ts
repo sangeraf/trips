@@ -759,7 +759,8 @@ export async function saveLine(draft: LineDraft, d: TripsDb = db): Promise<Saved
       const prev = draft.stopRefs?.[k]
       const pick = draft.stopPicks?.[k] ?? { id: prev?.group ?? null, text: '' }
       // An untouched stop keeps its picked name, even where the line shows another spelling of it.
-      const kept = prev && !pick.text && pick.id && resolveGroup(groups, pick.id)?.id === resolveGroup(groups, prev.group)?.id && resolveStop(groups, prev)?.name
+      const was = prev && resolveStop(groups, prev)
+      const kept = was?.name && !pick.text && pick.id && resolveGroup(groups, pick.id)?.id === was.group.id && sameText(was.group.city.trim(), city)
       const ref = kept ? prev : await resolveStopPick(d, city, x, pick, now)
       if (ref) stopRefs[k] = ref
     }

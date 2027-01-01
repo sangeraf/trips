@@ -233,3 +233,17 @@ describe('saveLine keeps untouched picks', () => {
     expect((await d.stops.get('g2'))?.names).toHaveLength(1)
   })
 })
+
+describe('saveLine in another city', () => {
+  it('relinks untouched stops in the new city', async () => {
+    await d.stops.put({ id: 'g2', city: 'Budapest', names: [{ id: 'n2', name: 'Fő tér', kind: 'main' }], createdAt: 1, updatedAt: 1 })
+    const draft = {
+      mode: 'city' as const, subtype: 'bus', city: 'Szeged', company: '', lineType: '', line: '9', stops: ['Fő tér', 'Dóm tér'],
+      stopRefs: { 'fő tér': { group: 'g2', name: 'n2' } },
+      stopPicks: { 'fő tér': { id: 'g2', text: '' } },
+    }
+    const l = await saveLine(draft, d)
+    const g = await d.stops.get(l.stopRefs!['fő tér'].group)
+    expect(g?.city).toBe('Szeged')
+  })
+})
