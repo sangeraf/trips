@@ -52,8 +52,16 @@ export function StopField({ city: tripCity, value, onChange, pick, onPick, optio
   useEffect(() => {
     if (!ambiguous || (pick.id && matches.some((g) => g.id === pick.id)) || pick.text) return
     const best = matches.find((g) => g.id === prefer) ?? [...matches].sort((a, b) => (uses?.get(b.id) ?? 0) - (uses?.get(a.id) ?? 0))[0]
-    onPick({ id: best.id, text: '' })
-  }, [ambiguous, matches, pick.id, pick.text, prefer, uses, onPick])
+    onPick({ id: best.id, text: '', city: pick.city })
+  }, [ambiguous, matches, pick.id, pick.text, pick.city, prefer, uses, onPick])
+
+  // A name of the saved line's stop in another city gets that stop.
+  const onLine = prefer ? groups.find((g) => g.id === prefer && !g.deleted) : undefined
+  useEffect(() => {
+    if (!onLine || pick.id || pick.text || !value.trim() || sameText(onLine.city.trim(), city.trim())) return
+    if (!groupsWithName([onLine], onLine.city, value).length) return
+    onPick({ id: onLine.id, text: '', ...(sameText(onLine.city.trim(), tripCity.trim()) ? {} : { city: onLine.city.trim() }) })
+  }, [onLine, pick.id, pick.text, value, city, tripCity, onPick])
 
   const names = useMemo(() => {
     const low = (v: string) => v.trim().toLowerCase()
@@ -94,7 +102,8 @@ export function StopField({ city: tripCity, value, onChange, pick, onPick, optio
             value={value}
             onChange={(v) => {
               onChange(v)
-              if (!open) onPick(noPick())
+              // The city stays; the group is kept only while the group field was opened by hand.
+              if (openState !== true) onPick({ ...noPick(), city: pick.city })
             }}
             onPick={(o) => o.data && onPick({ id: o.data.id, text: '', ...(sameText(o.data.city, tripCity.trim()) ? {} : { city: o.data.city }) })}
             options={names}
