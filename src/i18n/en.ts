@@ -233,7 +233,7 @@ const en = {
     allLines: 'All lines',
     uses_one: '{{count}} trip',
     uses_other: '{{count}} trips',
-    confirmDelete: 'Delete this stop? Trips using it get a new stop of their name.',
+    confirmDelete: 'Delete this stop?',
   },
   places: {
     new: 'New place',

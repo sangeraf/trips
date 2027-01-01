@@ -136,7 +136,8 @@ function StopForm({ ds, group, uses, onClose }: { ds: Dataset; group: StopGroup;
   const [splitting, setSplitting] = useState<StopName | null>(null)
   const [splitLines, setSplitLines] = useState<string[]>([])
   const use = (n: StopName) => uses.get(`${group.id}|${n.id}`)
-  const total = group.names.reduce((s, n) => s + (use(n)?.trips ?? 0), 0)
+  // Only a group nothing uses can be deleted; a used one would come back on the next cleanup.
+  const used = group.names.some((n) => !!use(n))
   const others = ds.stops
     .filter((g) => !g.deleted && g.id !== group.id)
     .sort((a, b) => Number(!sameText(a.city, group.city)) - Number(!sameText(b.city, group.city)) || a.city.localeCompare(b.city) || groupLabel(a).localeCompare(groupLabel(b)))
@@ -293,7 +294,7 @@ function StopForm({ ds, group, uses, onClose }: { ds: Dataset; group: StopGroup;
         <button type="button" className={btnGhostCls} onClick={() => onClose()}>
           {t('common.cancel')}
         </button>
-        {!total && (
+        {!used && (
           <button type="button" className={`${btnDangerCls} ml-auto`} onClick={remove}>
             {t('common.delete')}
           </button>

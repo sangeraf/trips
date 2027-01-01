@@ -235,7 +235,7 @@ const hu: Messages = {
     allLines: 'Minden vonal',
     uses_one: '{{count}} út',
     uses_other: '{{count}} út',
-    confirmDelete: 'Törlöd ezt a megállót? Az utazásai a nevük szerint új megállót kapnak.',
+    confirmDelete: 'Törlöd ezt a megállót?',
   },
   places: {
     new: 'Új hely',
