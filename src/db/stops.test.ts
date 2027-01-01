@@ -182,3 +182,14 @@ describe('splitStopName after a merge', () => {
     expect(moved.fromStop?.group).toBe(to!.id)
   })
 })
+
+describe('splitStopName on a line with several numbers', () => {
+  it('moves the trips of every number sharing the saved line', async () => {
+    await saveLine({ mode: 'city', subtype: 'metro', city: 'Budapest', company: '', lineType: '', line: 'M2', stops: ['Astoria', 'Blaha', 'Keleti'], more: [{ line: 'M2E', stops: ['Astoria', 'Blaha'] }] }, d)
+    const a = (await saveTrip(city('Astoria', 'Blaha'), d)) as CityTrip
+    const b = (await saveTrip(city('Astoria', 'Blaha', { line: 'M2E' }), d)) as CityTrip
+    const to = await splitStopName(a.fromStop!.group, a.fromStop!.name, ['M2'], d)
+    expect(((await d.trips.get(a.id)) as CityTrip).fromStop?.group).toBe(to!.id)
+    expect(((await d.trips.get(b.id)) as CityTrip).fromStop?.group).toBe(to!.id)
+  })
+})
