@@ -44,10 +44,11 @@ describe('address labels', () => {
     expect(addressShort(a('1117', 'Budapest', ''), (c) => c, 'Budapest', 'HU')).toBe('Budapest')
   })
 
-  it('uses a linked place while it exists', () => {
+  it('uses a linked place, and a deleted one\'s last address', () => {
     const home = { id: 'h', name: 'Home', ...a('1', 'New', 'New st'), createdAt: 0, updatedAt: 0 }
     const trip = { start: a('1', 'Old', 'Old st'), end: a('', '', ''), startPlaceId: 'h', endPlaceId: null }
     expect(carEnd(trip, 'start', new Map([['h', home]])).address.city).toBe('New')
-    expect(carEnd(trip, 'start', new Map([['h', { ...home, deleted: true }]])).address.city).toBe('Old')
+    expect(carEnd(trip, 'start', new Map([['h', { ...home, deleted: true }]]))).toMatchObject({ place: undefined, address: { city: 'New' } })
+    expect(carEnd(trip, 'start', new Map()).address.city).toBe('Old')
   })
 })

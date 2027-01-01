@@ -34,11 +34,12 @@ export function addressShort(a: Address, countryName: (code: string) => string, 
   return [a.street.trim(), city, country].filter(Boolean).join(', ') || a.city.trim() || a.zip.trim()
 }
 
-/** One end of a car trip: its linked place while that exists, else its own address. */
+/** One end of a car trip: its linked place while that exists, then the deleted place's last address, else its own address. */
 export function carEnd(t: Pick<CarTrip, 'start' | 'end' | 'startPlaceId' | 'endPlaceId'>, side: 'start' | 'end', places: Map<string, Place>) {
   const id = side === 'start' ? t.startPlaceId : t.endPlaceId
   const place = id ? places.get(id) : undefined
-  return place && !place.deleted ? { place, address: addressOf(place) } : { place: undefined, address: t[side] }
+  if (!place) return { place: undefined, address: t[side] }
+  return { place: place.deleted ? undefined : place, address: addressOf(place) }
 }
 
 export interface UsedAddress {
