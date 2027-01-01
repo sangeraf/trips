@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie'
-import { poolOf, type CustomAirport, type Flight, type Person, type Place, type SavedLine, type StopGroup, type Trip, type VehicleType, type VehicleUnit } from './types'
+import { missingCategories, upgradeTransit } from '../lib/categories'
+import { poolOf, type Category, type CustomAirport, type Flight, type Person, type Place, type SavedLine, type StopGroup, type Trip, type VehicleType, type VehicleUnit } from './types'
 
 export class TripsDb extends Dexie {
   trips!: EntityTable<Trip, 'id'>
@@ -11,6 +12,7 @@ export class TripsDb extends Dexie {
   lines!: EntityTable<SavedLine, 'id'>
   places!: EntityTable<Place, 'id'>
   stops!: EntityTable<StopGroup, 'id'>
+  categories!: EntityTable<Category, 'id'>
 
   constructor(name = 'trips') {
     super(name)
@@ -50,6 +52,17 @@ export class TripsDb extends Dexie {
       .upgrade(async (tx) => {
         await tx.table('vehicleTypes').toCollection().modify(upgradeVehicleType)
       })
+    this.version(9)
+      .stores({ categories: 'id, updatedAt', trips: 'id, mode, date, updatedAt' })
+      .upgrade(async (tx) => {
+        const trips = await tx.table('trips').toArray()
+        const lines = await tx.table('lines').toArray()
+        const made = upgradeTransit({ trips, lines })
+        await tx.table('trips').bulkPut(trips)
+        await tx.table('lines').bulkPut(lines)
+        await tx.table('categories').bulkPut(missingCategories([], made))
+      })
+    // Built-in categories are added by `dedupe` on a fresh database too.
   }
 }
 

@@ -1,14 +1,12 @@
-export type Mode = 'car' | 'city' | 'long'
-export const MODES: Mode[] = ['car', 'city', 'long']
+export type Mode = 'car' | 'transit'
+export const MODES: Mode[] = ['car', 'transit']
 
 export type CarType = 'taxi' | 'personal'
 export const CAR_TYPES: CarType[] = ['taxi', 'personal']
 
-export type CityType = 'metro' | 'tram' | 'trolleybus' | 'bus' | 'commuter'
-export const CITY_TYPES: CityType[] = ['metro', 'tram', 'trolleybus', 'bus', 'commuter']
-
-export type LongType = 'train' | 'coach'
-export const LONG_TYPES: LongType[] = ['train', 'coach']
+/** City, suburban (HÉV, S-Bahn, Z72, 22/710 buses) or long-distance service. */
+export type Level = 'city' | 'suburban' | 'long'
+export const LEVELS: Level[] = ['city', 'suburban', 'long']
 
 export const HEV_CARRIAGES = ['1', '2', '3']
 export const SEAT_COLORS = ['brown', 'red', 'blue', 'mav', 'new']
@@ -19,8 +17,17 @@ export const hasBodyType = (pool: string | null | undefined) => pool === 'bus' |
 /** What physically ran, whatever the service: the same train or bus is one vehicle on a city, commuter or long-distance trip. */
 export type VehiclePool = 'rail' | 'tram' | 'trolleybus' | 'bus' | 'car' | 'air'
 export const TRANSIT_POOLS = ['rail', 'tram', 'trolleybus', 'bus'] as const satisfies VehiclePool[]
+export type TransitPool = (typeof TRANSIT_POOLS)[number]
 
-/** The pool of a trip mode and its city or long-distance type. */
+/** A service category of the user's own (Metró, HÉV, S-Bahn Berlin, IC…): what it ran with and how far it goes. */
+export interface Category extends SyncRecord {
+  /** '' on a built-in category that was never renamed: shown in the app's language. */
+  name: string
+  pool: TransitPool
+  level: Level
+}
+
+/** 0.28 and earlier: the pool of a trip mode and its city or long-distance type. */
 export function poolOf(mode: string, subtype: string): VehiclePool {
   if (mode === 'air' || mode === 'car') return mode
   if (subtype === 'tram' || subtype === 'trolleybus') return subtype
@@ -82,11 +89,17 @@ export interface CarTrip extends TripBase {
   distanceKm: number | null
 }
 
-export interface CityTrip extends TripBase {
-  mode: 'city'
-  transitType: CityType
+/** Any public transport trip; which fields are filled depends on its category, but every one can be. */
+export interface TransitTrip extends TripBase {
+  mode: 'transit'
+  categoryId: string
+  /** The city or area, e.g. "Budapest"; '' on long-distance trips. */
   city: string
+  /** Line number or name, e.g. 4, S70, Tokaj. */
   line: string
+  company: string
+  /** Service number, e.g. 1235; never grouped on. */
+  number: string
   /** The picked stop name as saved; `fromStop`/`toStop` link it to a stop group, whose current name is shown. */
   from: string
   to: string
@@ -96,22 +109,8 @@ export interface CityTrip extends TripBase {
   carriage?: string
   /** HÉV only: a SEAT_COLORS key or ''. */
   seatColor?: string
-}
-
-/** Long distance: TripBase times and duration are the scheduled ones. */
-export interface LongTrip extends TripBase {
-  mode: 'long'
-  longType: LongType
-  company: string
-  /** e.g. InterCity, regional */
-  lineType: string
-  /** Line name or number, e.g. S70, Tokaj; part of the line grouping. */
-  lineName: string
-  /** Service number, e.g. 1235; never grouped on. */
-  number: string
-  from: string
-  to: string
   distanceKm: number | null
+  /** TripBase times and duration are the scheduled ones; these the actual ones, '' when not given. */
   actualDeparture: string
   actualArrival: string
   actualDurationMin: number | null
@@ -119,7 +118,7 @@ export interface LongTrip extends TripBase {
   delayMin: number | null
 }
 
-export type Trip = CarTrip | CityTrip | LongTrip
+export type Trip = CarTrip | TransitTrip
 
 export interface VehicleType extends SyncRecord {
   pool: VehiclePool
@@ -210,8 +209,9 @@ export interface StopName {
   kind: StopNameKind
 }
 
-/** A city stop (Megállók) under all its names: the main one is used in statistics, legacy ones are old names. */
+/** A stop or station (Megállók) under all its names: the main one is used in statistics, legacy ones are old names. */
 export interface StopGroup extends SyncRecord {
+  /** '' for stations of long-distance trips from 0.28 and earlier. */
   city: string
   names: StopName[]
   /** On a tombstone: the group its names moved into. */
@@ -226,16 +226,10 @@ export interface StopRef {
 
 /** A line of the user's own (Vonalaim): a simple linear route with its stops in order. */
 export interface SavedLine extends SyncRecord {
-  mode: 'city' | 'long'
-  /** CityType or LongType */
-  subtype: string
-  /** City transport only */
+  categoryId: string
   city: string
-  /** Long distance only */
   company: string
-  /** Long distance only, e.g. "IC" */
-  lineType: string
-  /** City: line number; long distance: line name */
+  /** Line number or name */
   line: string
   stops: string[]
   /** Per stop, which directions it is served in; absent means both. Termini are always both. */
@@ -246,11 +240,11 @@ export interface SavedLine extends SyncRecord {
   color?: number
   /** Further numbers on the line (4-6, 123A, 7E, a Y branch). The record's own fields are the first number. */
   more?: LineRoute[]
-  /** Long distance: each stop's kilometre post, null where unknown; trips take their distance from it. */
+  /** Each stop's kilometre post, null where unknown; trips take their distance from it. */
   kms?: (number | null)[]
   /** Ends where the number leaves on a branch of its own that has no stops yet, so it ends at the junction stop. */
   stubs?: ('top' | 'bottom')[]
-  /** City lines: the stop group of each stop, keyed by the stop text in lower case (the same on every number). */
+  /** The stop group of each stop, keyed by the stop text in lower case (the same on every number). */
   stopRefs?: Record<string, StopRef>
 }
 
@@ -270,8 +264,5 @@ export interface Dataset {
   lines: SavedLine[]
   places: Place[]
   stops: StopGroup[]
-}
-
-export function tripPool(trip: Pick<Trip, 'mode'> & { transitType?: CityType; longType?: LongType }): VehiclePool {
-  return poolOf(trip.mode, trip.mode === 'city' ? (trip.transitType ?? '') : trip.mode === 'long' ? (trip.longType ?? '') : '')
+  categories: Category[]
 }

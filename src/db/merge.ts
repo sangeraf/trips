@@ -1,7 +1,8 @@
 import { normalize } from '../lib/text'
 import { findLine, tripLineIdentity } from '../lib/lines'
 import { linkStops } from '../lib/stops'
-import type { CustomAirport, Dataset, Flight, Person, Place, SavedLine, StopGroup, SyncRecord, Trip, VehicleType, VehicleUnit } from './types'
+import { missingCategories } from '../lib/categories'
+import type { Category, CustomAirport, Dataset, Flight, Person, Place, SavedLine, StopGroup, SyncRecord, Trip, VehicleType, VehicleUnit } from './types'
 
 /** Last-writer-wins merge by id. On equal timestamps a tombstone wins so deletions are never lost. */
 export function mergeLww<T extends SyncRecord>(a: T[], b: T[]): T[] {
@@ -27,6 +28,7 @@ export function mergeDatasets(a: Dataset, b: Dataset): Dataset {
     lines: mergeLww(a.lines ?? [], b.lines ?? []),
     places: mergeLww(a.places ?? [], b.places ?? []),
     stops: mergeLww(a.stops ?? [], b.stops ?? []),
+    categories: mergeLww(a.categories ?? [], b.categories ?? []),
   }
 }
 
@@ -37,10 +39,10 @@ export const unitKey = (u: Pick<VehicleUnit, 'vehicleTypeId' | 'licence'>) =>
 export const personKey = (p: Pick<Person, 'name'>) => normalize(p.name)
 export const airportKey = (a: Pick<CustomAirport, 'code'>) => normalize(a.code)
 /** Same identity rule as `sameLine`: case ignored, accents and spacing count. */
-export const lineKey = (l: Pick<SavedLine, 'mode' | 'subtype' | 'city' | 'company' | 'line'> & { lineType?: string }) =>
-  JSON.stringify(
-    (l.mode === 'city' ? [l.mode, l.subtype, l.city, l.line] : [l.mode, l.subtype, l.company, l.lineType ?? '', l.line]).map((s) => s.toLowerCase()),
-  )
+export const lineKey = (l: Pick<SavedLine, 'categoryId' | 'city' | 'company' | 'line'>) =>
+  JSON.stringify([l.categoryId, l.city, l.company, l.line].map((s) => s.toLowerCase()))
+/** Built-ins keep their id as key until renamed, so a renamed one can still merge with a copy made elsewhere. */
+export const categoryKey = (c: Pick<Category, 'id' | 'name' | 'pool'>) => (c.name ? `${c.pool}|${normalize(c.name)}` : c.id)
 
 const older = (a: SyncRecord, b: SyncRecord) =>
   a.createdAt !== b.createdAt ? a.createdAt < b.createdAt : a.id < b.id
@@ -85,6 +87,7 @@ export interface DedupeResult {
     lines: SavedLine[]
     places: Place[]
     stops: StopGroup[]
+    categories: Category[]
   }
 }
 
@@ -109,8 +112,15 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
   const airports = new Map<string, CustomAirport>()
   collapse(ds.airports ?? [], airportKey, now, airports)
 
+  const categories = new Map<string, Category>(missingCategories(ds.categories ?? []).map((c) => [c.id, c]))
+  const allCategories = [...(ds.categories ?? []), ...categories.values()]
+  const categoryMap = collapse(allCategories, categoryKey, now, categories)
+  const relinkCategory = <T extends { categoryId: string }>(r: T): T =>
+    categoryMap.has(r.categoryId) ? { ...r, categoryId: categoryMap.get(r.categoryId)! } : r
+
   const lines = new Map<string, SavedLine>()
-  collapse(ds.lines ?? [], lineKey, now, lines)
+  for (const l of ds.lines ?? []) if (!l.deleted && categoryMap.has(l.categoryId)) lines.set(l.id, relinkCategory(l))
+  collapse((ds.lines ?? []).map((l) => lines.get(l.id) ?? l), lineKey, now, lines)
 
   const relinkPeople = (ids: string[]) => [...new Set(ids.map((id) => personMap.get(id) ?? id))]
   const flights = new Map<string, Flight>()
@@ -129,6 +139,7 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
     let next = t
     const unit = t.vehicleUnitId ? unitMap.get(t.vehicleUnitId) : undefined
     if (unit) next = { ...next, vehicleUnitId: unit }
+    if (next.mode === 'transit' && categoryMap.has(next.categoryId)) next = relinkCategory(next)
     if (next.mode === 'car' && next.driverId && personMap.has(next.driverId)) {
       next = { ...next, driverId: personMap.get(next.driverId)! }
     }
@@ -161,6 +172,7 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
       lines: apply(ds.lines ?? [], lines),
       places: ds.places ?? [],
       stops: apply(allStops, stops),
+      categories: apply(allCategories, categories),
     },
     changed: {
       trips: [...trips.values()],
@@ -172,6 +184,7 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
       lines: [...lines.values()],
       places: [],
       stops: [...stops.values()],
+      categories: [...categories.values()],
     },
   }
 }

@@ -2,7 +2,7 @@ import { Capacitor } from '@capacitor/core'
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
 import { FLIGHT_CLASS_LABEL, type CustomAirport, type Dataset, type SavedLine, type LineRoute, type Flight, type Place,
-  type StopGroup, type Trip } from '../db/types'
+  type StopGroup, type Trip, type Category } from '../db/types'
 import { formatDuration } from './duration'
 import { addressText } from './address'
 import { checkFormat, FORMAT } from './sync'
@@ -17,7 +17,7 @@ export function parseBackup(text: string): Dataset {
   if (!Array.isArray(j.trips)) throw new Error('Not a trips backup file')
   const valid = (t: Partial<Trip>) =>
     typeof t.id === 'string' &&
-    (t.mode === 'car' || t.mode === 'city' || t.mode === 'long') &&
+    (t.mode === 'car' || t.mode === 'transit' || (t.mode as string) === 'city' || (t.mode as string) === 'long') &&
     typeof t.date === 'string' &&
     /^\d{4}-\d{2}-\d{2}$/.test(t.date) &&
     Array.isArray(t.companionIds) &&
@@ -41,9 +41,11 @@ export function parseBackup(text: string): Dataset {
   const validPlace = (p: Partial<Place>) => typeof p.id === 'string' && typeof p.name === 'string' && typeof p.updatedAt === 'number'
   const validStop = (g: Partial<StopGroup>) =>
     typeof g.id === 'string' && typeof g.city === 'string' && Array.isArray(g.names) && g.names.every((n) => typeof n?.id === 'string' && typeof n.name === 'string') && typeof g.updatedAt === 'number'
+  const validCategory = (c: Partial<Category>) =>
+    typeof c.id === 'string' && typeof c.name === 'string' && typeof c.pool === 'string' && typeof c.level === 'string' && typeof c.updatedAt === 'number'
   const validLine = (l: Partial<SavedLine>) =>
     typeof l.id === 'string' &&
-    (l.mode === 'city' || l.mode === 'long') &&
+    (typeof l.categoryId === 'string' || (l as { mode?: string }).mode === 'city' || (l as { mode?: string }).mode === 'long') &&
     validRoute(l) &&
     (l.more === undefined || (Array.isArray(l.more) && l.more.every(validRoute))) &&
     typeof l.updatedAt === 'number'
@@ -57,6 +59,7 @@ export function parseBackup(text: string): Dataset {
     lines: (Array.isArray(j.lines) ? j.lines : []).filter(validLine),
     places: (Array.isArray(j.places) ? j.places : []).filter(validPlace),
     stops: (Array.isArray(j.stops) ? j.stops : []).filter(validStop),
+    categories: (Array.isArray(j.categories) ? j.categories : []).filter(validCategory),
   }
 }
 
