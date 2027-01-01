@@ -56,14 +56,27 @@ export function StopField({ city: tripCity, value, onChange, pick, onPick, optio
   }, [ambiguous, matches, pick.id, pick.text, pick.city, prefer, uses, onPick])
 
   // A name of the saved line's stop in another city gets that stop, once per typed name and line so a city set by hand stays.
+  // A stop picked this way is dropped again when the line changes.
   const onLine = prefer ? groups.find((g) => g.id === prefer && !g.deleted) : undefined
   const lineChecked = useRef(`${prefer}|${value}`)
+  const linePicked = useRef<string | null>(null)
   useEffect(() => {
     if (lineChecked.current === `${prefer}|${value}`) return
     lineChecked.current = `${prefer}|${value}`
-    if (!onLine || pick.id || pick.text || !value.trim() || sameText(onLine.city.trim(), city.trim())) return
-    if (!groupsWithName([onLine], onLine.city, value).length) return
-    onPick({ id: onLine.id, text: '', ...(sameText(onLine.city.trim(), tripCity.trim()) ? {} : { city: onLine.city.trim() }) })
+    const auto = !!pick.id && pick.id === linePicked.current
+    linePicked.current = null
+    const here = auto ? tripCity : city
+    if (
+      onLine &&
+      (auto || !pick.id) &&
+      !pick.text &&
+      value.trim() &&
+      !sameText(onLine.city.trim(), here.trim()) &&
+      groupsWithName([onLine], onLine.city, value).length
+    ) {
+      linePicked.current = onLine.id
+      onPick({ id: onLine.id, text: '', ...(sameText(onLine.city.trim(), tripCity.trim()) ? {} : { city: onLine.city.trim() }) })
+    } else if (auto) onPick(noPick())
   }, [onLine, prefer, pick.id, pick.text, value, city, tripCity, onPick])
 
   const names = useMemo(() => {
