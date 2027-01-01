@@ -203,8 +203,8 @@ export interface CustomAirport extends SyncRecord {
   lon: number | null
 }
 
-export type StopNameKind = 'main' | 'other' | 'legacy'
-export const STOP_NAME_KINDS: StopNameKind[] = ['main', 'other', 'legacy']
+export type StopNameKind = 'other' | 'legacy'
+export const STOP_NAME_KINDS: StopNameKind[] = ['other', 'legacy']
 
 export interface StopName {
   id: string
@@ -216,6 +216,8 @@ export interface StopName {
 export interface StopGroup extends SyncRecord {
   /** '' for stations of long-distance trips from 0.28 and earlier. */
   city: string
+  /** The group's own name, not one of its stops; unique within its city and used in statistics. */
+  title: string
   names: StopName[]
   /** On a tombstone: the group its names moved into. */
   mergedInto?: string

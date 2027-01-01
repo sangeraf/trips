@@ -2,7 +2,7 @@ import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } 
 import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Autocomplete } from '../components/Autocomplete'
-import { StopField } from '../components/StopField'
+import { StopPicker } from '../components/StopPicker'
 import { stopMap, stopUses } from '../lib/stops'
 import { BarList, StatTiles } from '../components/BarList'
 import { PeriodPicker } from '../components/PeriodPicker'
@@ -1283,7 +1283,7 @@ function LineEditor({
                   ∅
                 </button>
                 <div className={`min-w-0 flex-1 ${skipped ? 'opacity-50' : ''}`} aria-label={t('lines.stopN', { n: i + 1 })}>
-                                      <StopField
+                                      <StopPicker
                       city={d.city}
                       value={it.v}
                       onChange={(v) => update(k, { v })}

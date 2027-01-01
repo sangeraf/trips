@@ -11,8 +11,58 @@ export function hash(s: string): string {
 }
 export const autoGroupId = (city: string, name: string) => `st-${hash(`${low(city)}|${low(name)}`)}`
 
-export const mainName = (g: StopGroup): StopName | undefined => g.names.find((n) => n.kind === 'main') ?? g.names[0]
-export const groupLabel = (g: StopGroup) => mainName(g)?.name ?? ''
+export const firstName = (g: StopGroup): StopName | undefined => g.names.find((n) => n.kind !== 'legacy') ?? g.names[0]
+export const groupLabel = (g: StopGroup) => g.title?.trim() || firstName(g)?.name || ''
+
+/** `title`, or `title (2)`, `(3)`… when another live group of the city already has it. */
+export function freeTitle(groups: StopGroup[], city: string, title: string, self?: string): string {
+  const taken = new Set(groups.filter((g) => !g.deleted && g.id !== self && sameText(g.city.trim(), city.trim())).map((g) => low(groupLabel(g))))
+  let out = title.trim()
+  for (let k = 2; taken.has(low(out)); k++) out = `${title.trim()} (${k})`
+  return out
+}
+
+/** 0.30 and earlier: the main name was the group's title; it becomes the title and an other name. */
+export function upgradeStopGroup(g: object) {
+  const r = g as { title?: string; names?: { name: string; kind: string }[] }
+  r.names ??= []
+  r.title ??= (r.names.find((n) => n.kind === 'main') ?? r.names.find((n) => n.kind !== 'legacy') ?? r.names[0])?.name ?? ''
+  for (const n of r.names) if (n.kind === 'main') n.kind = 'other'
+}
+
+/**
+ * Stop names no live trip or saved line uses are dropped, and groups left without names are deleted.
+ * Titles repeated within a city get a number, the oldest group keeping the plain one.
+ */
+export function tidyStops(ds: Pick<Dataset, 'trips' | 'lines' | 'stops'>, now: number): StopGroup[] {
+  const all = stopMap(ds.stops)
+  const used = new Set<string>()
+  const mark = (ref: StopRef | null | undefined) => {
+    const r = resolveStop(all, ref)
+    if (r?.name) used.add(`${r.group.id}|${r.name.id}`)
+  }
+  for (const t of ds.trips) if (!t.deleted && t.mode === 'transit') [t.fromStop, t.toStop].forEach(mark)
+  for (const l of ds.lines) if (!l.deleted) Object.values(l.stopRefs ?? {}).forEach(mark)
+  const out = new Map<string, StopGroup>()
+  const live: StopGroup[] = []
+  for (const g of ds.stops) {
+    if (g.deleted) continue
+    const names = g.names.filter((n) => used.has(`${g.id}|${n.id}`))
+    if (!names.length) out.set(g.id, { ...g, deleted: true, updatedAt: Math.max(now, g.updatedAt + 1) })
+    else {
+      const next = names.length < g.names.length ? { ...g, names, updatedAt: Math.max(now, g.updatedAt + 1) } : g
+      if (next !== g) out.set(g.id, next)
+      live.push(next)
+    }
+  }
+  const seen: StopGroup[] = []
+  for (const g of live.sort(older)) {
+    const title = freeTitle(seen, g.city, groupLabel(g))
+    if (title !== g.title) out.set(g.id, { ...g, title, updatedAt: Math.max(now, g.updatedAt + 1) })
+    seen.push({ ...g, title })
+  }
+  return [...out.values()]
+}
 export const stopMap = (groups: StopGroup[]) => new Map(groups.map((g) => [g.id, g]))
 
 /** The live group, following merges. */
@@ -60,6 +110,20 @@ export interface LinkResult {
 export function linkStops(ds: Pick<Dataset, 'trips' | 'lines' | 'stops'>, findLineFor: (t: Trip) => SavedLine | undefined): LinkResult {
   const all = new Map((ds.stops ?? []).map((g) => [g.id, g]))
   const changed = new Map<string, StopGroup>()
+  // A group deleted while unused (on another device) comes back when a trip or line synced later still uses it.
+  const refs = [
+    ...ds.trips.flatMap((t) => (!t.deleted && t.mode === 'transit' ? [t.fromStop, t.toStop] : [])),
+    ...(ds.lines ?? []).flatMap((l) => (l.deleted ? [] : Object.values(l.stopRefs ?? {}))),
+  ]
+  for (const r of refs) {
+    let g = r ? all.get(r.group) : undefined
+    for (let n = 0; g?.deleted && g.mergedInto && n < 50; n++) g = all.get(g.mergedInto)
+    if (g?.deleted && !g.mergedInto) {
+      const rec = { ...g, deleted: undefined, updatedAt: g.updatedAt + 1 }
+      all.set(g.id, rec)
+      changed.set(g.id, rec)
+    }
+  }
   const live = () => [...all.values()]
   const pick = (city: string, text: string, prefer?: StopRef | null): StopRef => {
     const found = groupsWithName(live(), city, text).sort(older)
@@ -75,9 +139,10 @@ export function linkStops(ds: Pick<Dataset, 'trips' | 'lines' | 'stops'>, findLi
       if (n) return { group: via.id, name: n.id }
       if (via) continue
       const nameId = `sn-${id.slice(3)}`
+      const title = freeTitle(live(), city, text)
       const rec: StopGroup = cur
-        ? { ...cur, deleted: undefined, mergedInto: undefined, names: [{ id: nameId, name: text.trim(), kind: 'main' }], updatedAt: cur.updatedAt + 1 }
-        : { id, city: city.trim(), names: [{ id: nameId, name: text.trim(), kind: 'main' }], createdAt: 0, updatedAt: 0 }
+        ? { ...cur, deleted: undefined, mergedInto: undefined, title, names: [{ id: nameId, name: text.trim(), kind: 'other' }], updatedAt: cur.updatedAt + 1 }
+        : { id, city: city.trim(), title, names: [{ id: nameId, name: text.trim(), kind: 'other' }], createdAt: 0, updatedAt: 0 }
       all.set(id, rec)
       changed.set(id, rec)
       return { group: id, name: nameId }
@@ -103,7 +168,7 @@ export function linkStops(ds: Pick<Dataset, 'trips' | 'lines' | 'stops'>, findLi
     const moved = ref && live().find((x) => !x.deleted && x.names.some((y) => y.id === ref.name))
     if (moved) return { group: moved.id, name: ref.name }
     const g = ref && resolveGroup(all, ref.group)
-    const main = g && mainName(g)
+    const main = g && firstName(g)
     return g && main ? { group: g.id, name: main.id } : null
   }
 

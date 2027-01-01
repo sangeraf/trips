@@ -1,6 +1,6 @@
 import Dexie, { type DBCoreMutateRequest, type EntityTable } from 'dexie'
 import { BUILTIN_CATEGORIES, missingCategories, upgradeTransit } from '../lib/categories'
-import { storedTrip, stripStopText } from '../lib/stops'
+import { storedTrip, stripStopText, upgradeStopGroup } from '../lib/stops'
 import { poolOf, type Category, type CustomAirport, type Flight, type Person, type Place, type SavedLine, type StopGroup, type Trip, type VehicleType, type VehicleUnit } from './types'
 
 export class TripsDb extends Dexie {
@@ -67,6 +67,11 @@ export class TripsDb extends Dexie {
       .stores({})
       .upgrade(async (tx) => {
         await tx.table('trips').toCollection().modify(stripStopText)
+      })
+    this.version(11)
+      .stores({})
+      .upgrade(async (tx) => {
+        await tx.table('stops').toCollection().modify(upgradeStopGroup)
       })
     // Stop names of trips are never written where the trip has the stop.
     this.use({

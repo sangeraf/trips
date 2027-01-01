@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { filterOptions, type Option } from '../lib/suggest'
 import { useFieldButton, type FieldDefault } from '../lib/useFieldButton'
 import { FieldButton } from './Input'
@@ -27,6 +27,7 @@ interface Props<T> {
   limit?: number
   /** Shown greyed and used while the field is empty; see FieldDefault. */
   dflt?: FieldDefault | null
+  autoFocus?: boolean
 }
 
 /** Text input that suggests previously used values as you type. */
@@ -44,11 +45,33 @@ export function Autocomplete<T>({
   search,
   limit,
   dflt,
+  autoFocus,
 }: Props<T>) {
   const field = useFieldButton(value, onChange, dflt, placeholder)
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
   const listId = useId()
+  const box = useRef<HTMLDivElement>(null)
+  // The list opens upwards where the room below (above the on-screen keyboard) is too small.
+  const [room, setRoom] = useState<{ up: boolean; max: number }>({ up: false, max: 256 })
+  useEffect(() => {
+    if (!open) return
+    const place = () => {
+      const r = box.current?.getBoundingClientRect()
+      if (!r) return
+      const h = window.visualViewport?.height ?? window.innerHeight
+      const below = h - r.bottom - 8
+      const up = below < 200 && r.top > below
+      setRoom({ up, max: Math.max(96, Math.min(256, up ? r.top - 8 : below)) })
+    }
+    place()
+    window.visualViewport?.addEventListener('resize', place)
+    window.addEventListener('resize', place)
+    return () => {
+      window.visualViewport?.removeEventListener('resize', place)
+      window.removeEventListener('resize', place)
+    }
+  }, [open])
   const shown = useMemo(() => (search ? search(value) : filterOptions(options, value, limit)), [options, value, search, limit])
   const extras = [extra?.(value) ?? []].flat()
   const items = [
@@ -86,8 +109,9 @@ export function Autocomplete<T>({
   }
 
   return (
-    <div className="relative">
+    <div ref={box} className="relative">
       <input
+        autoFocus={autoFocus}
         className={`${inputCls} ${field.button ? 'pr-9' : ''}`}
         value={field.value}
         placeholder={field.placeholder}
@@ -111,7 +135,8 @@ export function Autocomplete<T>({
         <ul
           id={listId}
           role="listbox"
-          className="absolute z-20 mt-1 max-h-64 w-full min-w-48 overflow-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-600 dark:bg-slate-800"
+          style={{ maxHeight: room.max }}
+          className={`absolute z-20 ${room.up ? 'bottom-full mb-1' : 'mt-1'} w-full min-w-48 overflow-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-600 dark:bg-slate-800`}
         >
           {items.map((it, i) => (
             <li
