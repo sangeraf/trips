@@ -831,7 +831,8 @@ export async function splitStopName(groupId: string, nameId: string, onLines: st
     const g = await d.stops.get(groupId)
     const n = g?.names.find((x) => x.id === nameId)
     if (!g || !n) return undefined
-    const to: StopGroup = { id: newId(), city: g.city, names: [{ id: newId(), name: n.name, kind: 'main' }], createdAt: now, updatedAt: now }
+    // When the whole name moves it keeps its id, so a trip synced later with the old ref still finds it.
+    const to: StopGroup = { id: newId(), city: g.city, names: [{ id: onLines ? newId() : nameId, name: n.name, kind: 'main' }], createdAt: now, updatedAt: now }
     const ref: StopRef = { group: to.id, name: to.names[0].id }
     const on = onLines && new Set(onLines.map((x) => x.trim().toLowerCase()))
     const cityLines = (await d.lines.toArray()).filter((l) => !l.deleted && l.mode === 'city')

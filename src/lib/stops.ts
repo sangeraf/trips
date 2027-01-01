@@ -86,6 +86,8 @@ export function linkStops(ds: Pick<Dataset, 'trips' | 'lines' | 'stops'>, findLi
   const restore = (ref: StopRef | null | undefined, text: string): StopRef | undefined => {
     const g = ref && resolveGroup(all, ref.group)
     if (!g) return undefined
+    const moved = [...all.values()].find((x) => !x.deleted && x.names.some((y) => y.id === ref.name))
+    if (moved) return { group: moved.id, name: ref.name }
     const n = nameIn(g, text)
     if (n) return { group: g.id, name: n.id }
     const rec: StopGroup = { ...g, names: [...g.names, { id: ref.name, name: text.trim(), kind: 'other' }], updatedAt: g.updatedAt + 1 }

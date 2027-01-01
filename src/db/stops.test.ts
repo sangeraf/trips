@@ -208,3 +208,14 @@ describe('withStopNames on lines', () => {
     expect(Object.keys(out.stopRefs!)).toHaveLength(3)
   })
 })
+
+describe('linkStops after a split', () => {
+  it('a trip synced with the pre-split ref follows the name into its new group', () => {
+    const g: StopGroup = { id: 'g1', city: 'Budapest', names: [{ id: 'n1', name: 'Tímár utca', kind: 'main' }], createdAt: 1, updatedAt: 9 }
+    const h: StopGroup = { id: 'g2', city: 'Budapest', names: [{ id: 'n2', name: 'Tímár utca (H5)', kind: 'main' }], createdAt: 9, updatedAt: 9 }
+    const t: CityTrip = { ...old('t1', 'Tímár utca (H5)', 'Blaha'), fromStop: { group: 'g1', name: 'n2' } }
+    const r = linkStops({ trips: [t], lines: [], stops: [g, h] }, () => undefined)
+    expect(r.stops.find((x) => x.id === 'g1')).toBeUndefined()
+    expect(r.trips[0].mode === 'city' && r.trips[0].fromStop).toEqual({ group: 'g2', name: 'n2' })
+  })
+})
