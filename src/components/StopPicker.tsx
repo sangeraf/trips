@@ -189,7 +189,8 @@ function NewStop({
           <Autocomplete value={city} onChange={setCity} options={cities} autoCapitalize="sentences" />
         </Field>
         <Field label={t('stops.name')}>
-          <Input value={name} onChange={setName} autoCapitalize="sentences" />
+          {/* Focus leaves the trip form, so Enter there no longer saves the trip. */}
+          <Input value={name} onChange={setName} autoCapitalize="sentences" autoFocus />
         </Field>
         <Field label={t('stops.group')}>
           <Autocomplete<string>
