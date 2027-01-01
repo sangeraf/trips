@@ -169,3 +169,16 @@ describe('linkStops after a lost alias', () => {
     expect(r.trips[0].mode === 'city' && r.trips[0].fromStop).toEqual({ group: 'g1', name: 'n2' })
   })
 })
+
+describe('splitStopName after a merge', () => {
+  it('moves trips still pointing at the merged group', async () => {
+    const a = await saveTrip(city('Astoria', 'Blaha'), d)
+    const b = await saveTrip(city('Astoria M', 'Blaha'), d)
+    const ga = (a as CityTrip).fromStop!.group
+    const ref = (b as CityTrip).fromStop!
+    await mergeStopGroups(ga, ref.group, d)
+    const to = await splitStopName(ga, ref.name, null, d)
+    const moved = (await d.trips.get(b.id)) as CityTrip
+    expect(moved.fromStop?.group).toBe(to!.id)
+  })
+})

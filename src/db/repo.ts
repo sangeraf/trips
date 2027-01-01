@@ -835,7 +835,8 @@ export async function splitStopName(groupId: string, nameId: string, onLines: st
     const ref: StopRef = { group: to.id, name: to.names[0].id }
     const on = onLines && new Set(onLines.map((x) => x.trim().toLowerCase()))
     const picked = (line: string) => !on || on.has(line.trim().toLowerCase())
-    const uses = (r: StopRef | null | undefined) => r?.group === groupId && r.name === nameId
+    const groups = stopMap(await d.stops.toArray())
+    const uses = (r: StopRef | null | undefined) => !!r && r.name === nameId && resolveGroup(groups, r.group)?.id === groupId
     for (const t of await d.trips.toArray()) {
       if (t.deleted || t.mode !== 'city' || !picked(t.line) || !(uses(t.fromStop) || uses(t.toStop))) continue
       const next: CityTrip = { ...t, fromStop: uses(t.fromStop) ? ref : t.fromStop, toStop: uses(t.toStop) ? ref : t.toStop, updatedAt: now }
