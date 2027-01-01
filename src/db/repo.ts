@@ -7,7 +7,6 @@ import { db, emitLocalChange, stripLegacyFlight, stripLegacyTrip, upgradeCarTrip
 import { airportKey, dedupe, mergeDatasets, personKey, typeKey, unitKey } from './merge'
 import {
   vehicleSubtype,
-  type CarTrip,
   type CarType,
   type CityType,
   type LongType,
@@ -661,26 +660,8 @@ export async function savePlace(draft: PlaceDraft, d: TripsDb = db): Promise<Pla
 }
 
 /** Trips linked to the place keep its address as their own. */
-/** Deletes a place, first copying its current address into the trips linked to it. */
 export async function deletePlace(id: string, d: TripsDb = db): Promise<void> {
-  const now = Date.now()
-  await d.transaction('rw', d.places, d.trips, async () => {
-    const place = await d.places.get(id)
-    if (!place) return
-    const address = addressOf(place)
-    const trips = await d.trips.filter((t) => !t.deleted && t.mode === 'car' && (t.startPlaceId === id || t.endPlaceId === id)).toArray()
-    for (const t of trips) {
-      if (t.mode !== 'car') continue
-      const updated: CarTrip = {
-        ...t,
-        start: t.startPlaceId === id ? address : t.start,
-        end: t.endPlaceId === id ? address : t.end,
-        updatedAt: now,
-      }
-      await d.trips.put(updated)
-    }
-    await d.places.update(id, { deleted: true, updatedAt: now })
-  })
+  await d.places.update(id, { deleted: true, updatedAt: Date.now() })
   emitLocalChange()
 }
 

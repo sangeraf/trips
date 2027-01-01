@@ -4,12 +4,10 @@ import { exportCsv, exportJson, parseBackup } from '../lib/backup'
 import { TripsDb } from './db'
 import { dedupe } from './merge'
 import {
-  deletePlace,
   emptyDraft,
   loadAll,
   mergeIntoLocal,
   renamePerson,
-  savePlace,
   saveTrip,
   tripToDraft,
   updateVehicleType,
@@ -229,19 +227,5 @@ describe('long-distance trips', () => {
     const csv = exportCsv(ds)
     expect(csv.split('\n')[0]).toContain('actual_arrival')
     expect(csv).toContain('InterCity')
-  })
-})
-
-describe('deletePlace', () => {
-  it('copies the place\'s current address into its trips', async () => {
-    const addr = (city: string, street: string) => ({ country: 'HU', zip: '', city, street })
-    const home = await savePlace({ name: 'Home', ...addr('Budapest', 'Old utca 1') }, d)
-    const t = await saveTrip({ ...emptyDraft('car'), start: addr('Budapest', 'Old utca 1'), startPlaceId: home.id, end: addr('Szeged', 'Fő tér 2') }, d)
-    await savePlace({ ...home, ...addr('Budapest', 'New utca 9') }, d)
-    await deletePlace(home.id, d)
-    const ds = await loadAll(d)
-    const trip = ds.trips.find((x) => x.id === t.id)
-    expect(trip?.mode === 'car' && [trip.start.street, trip.end.street]).toEqual(['New utca 9', 'Fő tér 2'])
-    expect(ds.places.find((p) => p.id === home.id)?.deleted).toBe(true)
   })
 })
