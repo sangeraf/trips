@@ -9,7 +9,7 @@ import { useBackStep } from '../lib/back'
 import { lineRoutes, sameText } from '../lib/lines'
 import { freeTitle, groupLabel, resolveGroup, stopMap } from '../lib/stops'
 import type { Option } from '../lib/suggest'
-import { newId, normalize } from '../lib/text'
+import { normalize } from '../lib/text'
 
 /** Per name: how many trips and lines use it, and the line numbers they are on. */
 function nameUses(ds: Dataset) {
@@ -269,9 +269,6 @@ function StopForm({ ds, group, uses, onClose }: { ds: Dataset; group: StopGroup;
             </div>
           )
         })}
-        <button type="button" className={btnGhostCls} onClick={() => setD((s) => ({ ...s, names: [...s.names, { id: newId(), name: '', kind: 'other' }] }))}>
-          + {t('stops.addName')}
-        </button>
       </Section>
       {others.length > 0 && (
         <Field label={t('stops.merge')}>

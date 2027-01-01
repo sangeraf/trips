@@ -224,7 +224,6 @@ const en = {
     lineCount_other: '{{count}} lines',
     tripCount_one: '{{count}} trip',
     tripCount_other: '{{count}} trips',
-    addName: 'Add name',
     merge: 'Merge into…',
     mergeHint: 'Its names and trips move into the chosen stop.',
     confirmMerge: 'Merge {{from}} into {{into}}?',

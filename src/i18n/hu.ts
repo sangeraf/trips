@@ -226,7 +226,6 @@ const hu: Messages = {
     lineCount_other: '{{count}} vonal',
     tripCount_one: '{{count}} utazás',
     tripCount_other: '{{count}} utazás',
-    addName: 'Név hozzáadása',
     merge: 'Összevonás ezzel…',
     mergeHint: 'A nevei és utazásai a kiválasztott megállóhoz kerülnek.',
     confirmMerge: 'Összevonod: {{from}} → {{into}}?',
