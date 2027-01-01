@@ -2,7 +2,7 @@ import { calcDelay, calcDuration, formatDuration, parseDuration } from '../lib/d
 import { deriveFlight, resolveTimes } from '../lib/flights'
 import { addressOf, cleanAddress, emptyAddress } from '../lib/address'
 import { isJunction, isTwin, lineRoutes, sameText } from '../lib/lines'
-import { groupLabel, groupsWithName, nameIn, older, resolveGroup, stopMap, stopText } from '../lib/stops'
+import { groupLabel, groupsWithName, nameIn, older, resolveGroup, resolveStop, stopMap, stopText } from '../lib/stops'
 import { clean, newId, normalize, todayIso } from '../lib/text'
 import { db, emitLocalChange, stripLegacyFlight, stripLegacyTrip, upgradeCarTrip, type TripsDb } from './db'
 import { airportKey, dedupe, mergeDatasets, personKey, typeKey, unitKey } from './merge'
@@ -753,9 +753,14 @@ export async function saveLine(draft: LineDraft, d: TripsDb = db): Promise<Saved
   if (draft.mode === 'city') {
     stopRefs = {}
     const texts = [...new Set([first, ...more].flatMap((r) => r.stops).filter((x) => !isJunction(x) && !isTwin(x) && x !== '\u0000'))]
+    const groups = stopMap(await d.stops.toArray())
     for (const x of texts) {
       const k = x.toLowerCase()
-      const ref = await resolveStopPick(d, city, x, draft.stopPicks?.[k] ?? { id: draft.stopRefs?.[k]?.group ?? null, text: '' }, now)
+      const prev = draft.stopRefs?.[k]
+      const pick = draft.stopPicks?.[k] ?? { id: prev?.group ?? null, text: '' }
+      // An untouched stop keeps its picked name, even where the line shows another spelling of it.
+      const kept = prev && !pick.text && pick.id && resolveGroup(groups, pick.id)?.id === resolveGroup(groups, prev.group)?.id && resolveStop(groups, prev)?.name
+      const ref = kept ? prev : await resolveStopPick(d, city, x, pick, now)
       if (ref) stopRefs[k] = ref
     }
   }

@@ -219,3 +219,17 @@ describe('linkStops after a split', () => {
     expect(r.trips[0].mode === 'city' && r.trips[0].fromStop).toEqual({ group: 'g2', name: 'n2' })
   })
 })
+
+describe('saveLine keeps untouched picks', () => {
+  it('a stop shown with an old spelling keeps its picked name', async () => {
+    await d.stops.put({ id: 'g2', city: 'Budapest', names: [{ id: 'n2', name: 'Tímár utca', kind: 'main' }], createdAt: 1, updatedAt: 1 })
+    const draft = {
+      mode: 'city' as const, subtype: 'bus', city: 'Budapest', company: '', lineType: '', line: '9', stops: ['Kolosy tér', 'Tímár utca (H5)'],
+      stopRefs: { 'tímár utca (h5)': { group: 'g2', name: 'n2' } },
+      stopPicks: { 'tímár utca (h5)': { id: 'g2', text: '' } },
+    }
+    const l = await saveLine(draft, d)
+    expect(l.stopRefs?.['tímár utca (h5)']).toEqual({ group: 'g2', name: 'n2' })
+    expect((await d.stops.get('g2'))?.names).toHaveLength(1)
+  })
+})
