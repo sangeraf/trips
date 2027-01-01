@@ -409,7 +409,19 @@ describe('merging groups of two cities', () => {
     const moved = ds.trips.find((t) => t.id === b.id) as TransitTrip
     expect(resolveStop(groups, moved.fromStop)?.name?.id).toBe(g.names[0].id)
     expect(moved.from).toBe('Kossuth utca')
+    expect(moved.fromStop).toEqual({ group: g.id, name: g.names[0].id })
+    await d.stops.put({ ...g, names: [{ ...g.names[0], name: 'Kossuth Lajos utca' }] })
+    const renamed = withStopNames(await loadAll(d)).trips.find((t) => t.id === b.id) as TransitTrip
+    expect(renamed.from).toBe('Kossuth Lajos utca')
     const to = await splitStopName(g.id, g.names[0].id, null, d)
     expect(((await d.trips.get(b.id)) as TransitTrip).fromStop?.group).toBe(to!.id)
+  })
+
+  it('finds the kept name for a trip synced later with the dropped one', async () => {
+    const a = (await saveTrip(city('Kossuth utca', 'Blaha'), d)) as TransitTrip
+    const b = (await saveTrip(city('Kossuth utca', 'Fő tér', { city: 'Gödöllő' }), d)) as TransitTrip
+    await mergeStopGroups(a.fromStop!.group, b.fromStop!.group, d)
+    const groups = stopMap(await d.stops.toArray())
+    expect(resolveStop(groups, b.fromStop)?.name?.id).toBe(a.fromStop!.name)
   })
 })
