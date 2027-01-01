@@ -32,7 +32,7 @@ describe('saveTrip', () => {
     await saveTrip({ ...city, transitType: 'bus' }, d)
     await saveTrip({ ...emptyDraft('car'), manufacturer: 'ganz', model: 'csmg', licence: '1301' }, d)
     const ds = await loadAll(d)
-    expect(ds.vehicleTypes.map((t) => `${t.mode}/${t.subtype}`).sort()).toEqual(['car/', 'city/bus', 'city/tram'])
+    expect(ds.vehicleTypes.map((t) => t.pool).sort()).toEqual(['bus', 'car', 'tram'])
     expect(ds.vehicleUnits).toHaveLength(3)
     expect(t1.vehicleUnitId).toBe(t2.vehicleUnitId)
   })
@@ -167,6 +167,27 @@ describe('sync merge', () => {
     expect(ds.trips.find((x) => x.id === 'gone')?.deleted).toBe(true)
   })
 
+  it('moves old mode/subtype vehicle types into pools and merges the duplicates this creates', async () => {
+    const old = (id: string, mode: string, subtype: string) => ({ id, mode, subtype, manufacturer: 'Stadler', model: 'FLIRT', bodyType: '', createdAt: 1, updatedAt: 1 })
+    const unit = (id: string, vehicleTypeId: string) => ({ id, vehicleTypeId, licence: '415 001', createdAt: 1, updatedAt: 1 })
+    const remote = {
+      trips: [],
+      vehicleTypes: [old('t1', 'city', 'commuter'), old('t2', 'long', 'train'), old('t3', 'city', 'tram')],
+      vehicleUnits: [unit('u1', 't1'), unit('u2', 't2'), unit('u3', 't3')],
+      people: [],
+      flights: [],
+      airports: [],
+      lines: [],
+      places: [],
+      stops: [],
+    } as unknown as Dataset
+    await mergeIntoLocal(remote, d)
+    const ds = await loadAll(d)
+    expect(live(ds.vehicleTypes).map((t) => t.pool).sort()).toEqual(['rail', 'tram'])
+    expect(live(ds.vehicleTypes).every((t) => !('mode' in t) && !('subtype' in t))).toBe(true)
+    expect(live(ds.vehicleUnits)).toHaveLength(2)
+  })
+
   it('dedupe is a no-op on clean data', async () => {
     await saveTrip({ ...emptyDraft('car'), driver: 'A', manufacturer: 'Skoda', model: 'Octavia' }, d)
     const { changed } = dedupe(await loadAll(d))
@@ -203,12 +224,19 @@ describe('long-distance trips', () => {
     expect(manual.mode === 'long' && manual.actualDurationMin).toBe(70)
   })
 
-  it('keeps train and coach vehicles apart from each other and from city trips', async () => {
-    await saveTrip(draft(), d)
-    await saveTrip({ ...draft(), longType: 'coach' }, d)
-    await saveTrip({ ...emptyDraft('city'), transitType: 'bus', manufacturer: 'Siemens', model: 'Taurus', licence: '470 001' }, d)
+  it('shares one physical vehicle between city and long-distance trips of the same pool', async () => {
+    const flirt = { manufacturer: 'Stadler', model: 'FLIRT', licence: '415 001' }
+    const ic = await saveTrip({ ...draft(), ...flirt }, d)
+    const hev = await saveTrip({ ...emptyDraft('city'), transitType: 'commuter', ...flirt }, d)
+    const metro = await saveTrip({ ...emptyDraft('city'), transitType: 'metro', ...flirt }, d)
+    const coach = await saveTrip({ ...draft(), longType: 'coach', manufacturer: 'Mercedes', model: 'Citaro', licence: 'ABC-123' }, d)
+    const bus = await saveTrip({ ...emptyDraft('city'), transitType: 'bus', manufacturer: 'Mercedes', model: 'Citaro', licence: 'abc 123' }, d)
+    await saveTrip({ ...emptyDraft('city'), transitType: 'tram', ...flirt }, d)
+    expect(hev.vehicleUnitId).toBe(ic.vehicleUnitId)
+    expect(metro.vehicleUnitId).toBe(ic.vehicleUnitId)
+    expect(bus.vehicleUnitId).toBe(coach.vehicleUnitId)
     const ds = await loadAll(d)
-    expect(ds.vehicleTypes.map((t) => `${t.mode}/${t.subtype}`).sort()).toEqual(['city/bus', 'long/coach', 'long/train'])
+    expect(ds.vehicleTypes.map((t) => t.pool).sort()).toEqual(['bus', 'rail', 'tram'])
   })
 
   it('round-trips through the edit draft', async () => {

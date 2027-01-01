@@ -5,8 +5,8 @@ import { SortToggle } from '../components/SortToggle'
 import { Input } from '../components/Input'
 import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, inputCls, Section, Segmented } from '../components/ui'
 import { deleteRecord, findTypeCollision, findUnitCollision, updateVehicleType, updateVehicleUnit } from '../db/repo'
-import { CITY_TYPES, LONG_TYPES, hasBodyType, plateKind, type Dataset, type Flight, type Mode, type Trip, type VehicleMode } from '../db/types'
-import { bodyTypeFromText, bodyTypeLabel, carriageLabel, seatColorLabel, useFormat, subtypeLabel } from '../i18n'
+import { TRANSIT_POOLS, hasBodyType, plateKind, type Dataset, type Flight, type Trip, type VehiclePool } from '../db/types'
+import { bodyTypeFromText, bodyTypeLabel, carriageLabel, seatColorLabel, useFormat } from '../i18n'
 import { useBackStep } from '../lib/back'
 import { TripBadge } from './TripList'
 import { useTripEnds } from '../lib/useTripEnds'
@@ -17,7 +17,7 @@ type Openers = { onOpenTrip: (t: Trip) => void; onOpenFlight: (f: Flight) => voi
 export function VehiclesView({ ds, onOpenTrip, onOpenFlight }: { ds: Dataset } & Openers) {
   const { t } = useTranslation()
   const f = useFormat()
-  const [mode, setMode] = useState<VehicleMode>('city')
+  const [mode, setMode] = useState<'transit' | 'car' | 'air'>('transit')
   const [openId, setOpenId] = useState<string | null>(null)
   const [typeSort, setTypeSort] = useState<SortBy>('count')
   const [unitSort, setUnitSort] = useState<SortBy>('count')
@@ -27,30 +27,29 @@ export function VehiclesView({ ds, onOpenTrip, onOpenFlight }: { ds: Dataset } &
   if (open)
     return <TypeDetail s={open} all={stats} ds={ds} sort={unitSort} onSort={setUnitSort} onBack={() => setOpenId(null)} openers={{ onOpenTrip, onOpenFlight }} />
 
-  const subtypes: string[] = mode === 'city' ? CITY_TYPES : mode === 'long' ? LONG_TYPES : ['']
-  const ofMode = stats.filter((s) => s.type.mode === mode)
+  const pools: readonly VehiclePool[] = mode === 'transit' ? TRANSIT_POOLS : [mode]
+  const ofMode = stats.filter((s) => pools.includes(s.type.pool))
   return (
     <div className="space-y-4">
       <Segmented
         value={mode}
         onChange={setMode}
         options={[
-          { value: 'city' as const, label: t('mode.city') },
-          { value: 'car' as const, label: t('mode.car') },
-          { value: 'long' as const, label: t('mode.long') },
-          { value: 'air' as const, label: t('mode.air') },
+          { value: 'transit' as const, label: t('pool.transit') },
+          { value: 'car' as const, label: t('pool.car') },
+          { value: 'air' as const, label: t('pool.air') },
         ]}
       />
       {ofMode.length > 0 && <SortToggle value={typeSort} onChange={setTypeSort} />}
       {!ofMode.length && <Empty>{t('vehicles.empty')}</Empty>}
-      {subtypes.map((sub) => {
+      {pools.map((pool) => {
         const list = sortAgg(
-          ofMode.filter((s) => s.type.subtype === sub),
+          ofMode.filter((s) => s.type.pool === pool),
           typeSort,
         )
         if (!list.length) return null
         return (
-          <Section key={sub} title={sub ? subtypeLabel(mode as Mode, sub) : t(`mode.${mode}`)}>
+          <Section key={pool} title={t(`pool.${pool}`)}>
             {list.map((s) => (
               <Card key={s.key} onClick={() => setOpenId(s.type.id)}>
                 <div className="flex items-baseline justify-between gap-2">
@@ -60,7 +59,7 @@ export function VehiclesView({ ds, onOpenTrip, onOpenFlight }: { ds: Dataset } &
                   </span>
                   <span className="text-sm text-slate-500">{f.rank(s, typeSort)}</span>
                 </div>
-                <div className="mt-1 text-xs text-slate-500">{t(`vehicles.${plateKind(s.type.mode, s.type.subtype)}Count`, { count: s.units.filter((u) => u.unit.licence).length })}</div>
+                <div className="mt-1 text-xs text-slate-500">{t(`vehicles.${plateKind(s.type.pool)}Count`, { count: s.units.filter((u) => u.unit.licence).length })}</div>
               </Card>
             ))}
           </Section>
@@ -108,10 +107,10 @@ function TypeDetail({
     setEditing(false)
   }
   useBackStep(editing, cancel)
-  const isBus = hasBodyType(s.type.subtype)
+  const isBus = hasBodyType(s.type.pool)
   const bodyType = isBus ? bodyTypeFromText(bodyText) : ''
   const dirty = manufacturer !== s.type.manufacturer || model !== s.type.model || bodyType !== s.type.bodyType
-  const kind = plateKind(s.type.mode, s.type.subtype)
+  const kind = plateKind(s.type.pool)
   const save = async () => {
     const target = findTypeCollision(ds.vehicleTypes, s.type.id, manufacturer, model, bodyType)
     const name = [target?.manufacturer, target?.model, target?.bodyType && bodyTypeLabel(target.bodyType)].filter(Boolean).join(' ')
@@ -120,7 +119,7 @@ function TypeDetail({
     setEditing(false)
     if (target) onBack()
   }
-  const siblings = all.filter((o) => o.type.mode === s.type.mode && o.type.subtype === s.type.subtype && o.type.id !== s.type.id)
+  const siblings = all.filter((o) => o.type.pool === s.type.pool && o.type.id !== s.type.id)
 
   return (
     <div className="space-y-4">
@@ -137,7 +136,7 @@ function TypeDetail({
       <h1 className="text-xl font-semibold">
         {s.label || t('vehicles.unknownType')}
         <span className="ml-2 text-sm font-normal text-slate-500">
-          {[s.type.subtype ? subtypeLabel(s.type.mode as Mode, s.type.subtype) : t(`mode.${s.type.mode}`), s.type.bodyType && bodyTypeLabel(s.type.bodyType)]
+          {[t(`pool.${s.type.pool}`), s.type.bodyType && bodyTypeLabel(s.type.bodyType)]
             .filter(Boolean)
             .join(' · ')}
         </span>
@@ -147,7 +146,7 @@ function TypeDetail({
           { label: t('stats.trips'), value: String(s.count) },
           { label: t('stats.time'), value: f.hours(s.minutes) },
           { label: t('stats.avg'), value: avgMin(s) == null ? '—' : f.avg(avgMin(s)!) },
-          s.type.mode === 'car' || s.type.mode === 'air'
+          s.type.pool === 'car' || s.type.pool === 'air'
             ? { label: t('stats.distance'), value: f.km(s.km) }
             : { label: t('vehicles.lines'), value: String(s.lines.length) },
         ]}
@@ -203,8 +202,8 @@ function TypeDetail({
 
       {(s.units.length > 0 || s.lines.length > 0) && <SortToggle value={sort} onChange={onSort} />}
 
-      {s.type.mode !== 'car' && s.lines.length > 0 && (
-        <Section title={t(s.type.mode === 'air' ? 'vehicles.routes' : 'stats.topLines')}>
+      {s.type.pool !== 'car' && s.lines.length > 0 && (
+        <Section title={t(s.type.pool === 'air' ? 'vehicles.routes' : 'stats.topLines')}>
           <BarList items={s.lines} by={sort === 'abc' ? 'count' : sort} />
         </Section>
       )}

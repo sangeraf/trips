@@ -76,6 +76,7 @@ const hu: Messages = {
   longType: { train: 'Vonat', coach: 'Távolsági busz' },
   longTypeShort: { train: 'Vonat', coach: 'Távbusz' },
   carType: { taxi: 'Taxi', personal: 'Saját' },
+  pool: { rail: 'Vasút', tram: 'Villamos', trolleybus: 'Trolibusz', bus: 'Busz', car: 'Autó', air: 'Repülőgép', transit: 'Közösségi' },
   cityType: { metro: 'Metró', tram: 'Villamos', trolleybus: 'Trolibusz', bus: 'Busz', commuter: 'HÉV' },
   cityTypeShort: { metro: 'Metró', tram: 'Villamos', trolleybus: 'Troli', bus: 'Busz', commuter: 'HÉV' },
   bodyType: { standard: 'Szóló', articulated: 'Csuklós' },

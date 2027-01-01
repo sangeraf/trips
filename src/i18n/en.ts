@@ -73,6 +73,7 @@ const en = {
   mode: { car: 'Car', city: 'City', long: 'Long distance', air: 'Aircraft' },
   longType: { train: 'Train', coach: 'Coach' },
   longTypeShort: { train: 'Train', coach: 'Coach' },
+  pool: { rail: 'Rail', tram: 'Tram', trolleybus: 'Trolleybus', bus: 'Bus', car: 'Car', air: 'Aircraft', transit: 'Public transport' },
   carType: { taxi: 'Taxi', personal: 'Personal' },
   cityType: { metro: 'Metro', tram: 'Tram', trolleybus: 'Trolleybus', bus: 'Bus', commuter: 'Commuter' },
   cityTypeShort: { metro: 'Metro', tram: 'Tram', trolleybus: 'Trolley', bus: 'Bus', commuter: 'Commuter' },

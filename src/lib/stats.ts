@@ -284,7 +284,7 @@ export function vehicleStats(ds: Pick<Dataset, 'trips' | 'vehicleTypes' | 'vehic
           const list = byUnit.get(unit.id) ?? []
           const flights = flightsByUnit.get(unit.id) ?? []
           return {
-            ...(type.mode === 'air' ? flightSummary(flights) : summarize(list)),
+            ...(type.pool === 'air' ? flightSummary(flights) : summarize(list)),
             key: unit.id,
             label: unit.licence,
             unit,
@@ -295,7 +295,7 @@ export function vehicleStats(ds: Pick<Dataset, 'trips' | 'vehicleTypes' | 'vehic
           }
         })
         .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
-      if (type.mode === 'air') {
+      if (type.pool === 'air') {
         const flights = units.flatMap((u) => flightsByUnit.get(u.unit.id) ?? [])
         return {
           ...flightSummary(flights),

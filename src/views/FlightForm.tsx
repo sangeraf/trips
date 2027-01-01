@@ -191,7 +191,7 @@ export function FlightForm({ initial, ds, onClose, onCopy }: Props) {
     [flights, d.airline],
   )
   const vehicle = useMemo(
-    () => vehicleOptions(unitUsage(flights), ds.vehicleTypes, ds.vehicleUnits, 'air', '', d.manufacturer, d.model),
+    () => vehicleOptions(unitUsage(flights), ds.vehicleTypes, ds.vehicleUnits, 'air', d.manufacturer, d.model),
     [flights, ds.vehicleTypes, ds.vehicleUnits, d.manufacturer, d.model],
   )
   const people = useMemo(

@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { CustomAirport, Flight, Person, Place, SavedLine, StopGroup, Trip, VehicleType, VehicleUnit } from './types'
+import { poolOf, type CustomAirport, type Flight, type Person, type Place, type SavedLine, type StopGroup, type Trip, type VehicleType, type VehicleUnit } from './types'
 
 export class TripsDb extends Dexie {
   trips!: EntityTable<Trip, 'id'>
@@ -45,6 +45,11 @@ export class TripsDb extends Dexie {
       })
     // City stops are linked to stop groups by `dedupe`, which runs on start.
     this.version(7).stores({ stops: 'id, updatedAt' })
+    this.version(8)
+      .stores({ vehicleTypes: 'id, pool, updatedAt' })
+      .upgrade(async (tx) => {
+        await tx.table('vehicleTypes').toCollection().modify(upgradeVehicleType)
+      })
   }
 }
 
@@ -59,6 +64,15 @@ export function stripLegacyFlight(f: object) {
   const r = f as Record<string, unknown>
   delete r.manualDurations
   delete r.distanceManual
+}
+
+/** 0.27 and earlier: vehicle types were pooled by trip mode and type; now by what physically ran. Duplicates this creates are merged by `dedupe`. */
+export function upgradeVehicleType(t: object) {
+  const r = t as Record<string, unknown>
+  if (r.pool) return
+  r.pool = poolOf(String(r.mode ?? ''), String(r.subtype ?? ''))
+  delete r.mode
+  delete r.subtype
 }
 
 /** Country given to the addresses of car trips from 0.24 and earlier; also the default of the default country setting. */
