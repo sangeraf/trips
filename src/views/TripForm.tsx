@@ -8,9 +8,10 @@ import { PeopleSelect } from '../components/PeopleSelect'
 import { TimeInput } from '../components/TimeInput'
 import { btnCls, btnDangerCls, btnGhostCls, Field, inputCls, Segmented } from '../components/ui'
 import { alive, deleteTrip, saveTrip, type StopPick, type TripDraft } from '../db/repo'
-import { CAR_TYPES, HEV_CARRIAGES, LEVELS, SEAT_COLORS, hasBodyType, plateKind, type Address, type Dataset, type Level, type Place, type VehiclePool } from '../db/types'
-import { categoryMap, HEV_CATEGORY, sortedCategories } from '../lib/categories'
-import { bodyTypeFromText, bodyTypeLabel, categoryLabel, carriageFromText, seatColorFromText, seatColorLabel, useFormat } from '../i18n'
+import { CAR_TYPES, LEVELS, hasBodyType, plateKind, type Address, type Dataset, type Level, type Place, type VehiclePool } from '../db/types'
+import { categoryMap, sortedCategories } from '../lib/categories'
+import { extraOptions, fieldApplies, liveFields, typedVehicleTypes } from '../lib/extras'
+import { bodyTypeFromText, bodyTypeLabel, categoryLabel, useFormat } from '../i18n'
 import { calcDelay, calcDuration, formatDuration, parseDuration, parseTime } from '../lib/duration'
 import type { FieldDefault } from '../lib/useFieldButton'
 import { findLine, lineDistance, lineRoutes, routeIndex, routeStops, sameText, tripLineIdentity, withLineStops } from '../lib/lines'
@@ -19,7 +20,7 @@ import { companyOptions, HIERARCHY, hierOptions, placeOptions, type HierField } 
 import { addressOf, carEnd, usedAddresses } from '../lib/address'
 import { stopUses } from '../lib/stops'
 import { useNoAutofocus } from '../lib/useNoAutofocus'
-import { mergeOptions, unitUsage, vehicleOptions } from '../lib/vehicleOptions'
+import { unitUsage, vehicleOptions } from '../lib/vehicleOptions'
 import { useSettings } from '../store/settings'
 
 interface Props {
@@ -41,10 +42,8 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const [durationText, setDurationText] = useState(initial.durationManual ? formatDuration(initial.durationMin) : '')
   const [actualText, setActualText] = useState(initial.actualDurationManual ? formatDuration(initial.actualDurationMin) : '')
   const [bodyText, setBodyText] = useState(bodyTypeLabel(initial.bodyType))
-  const [seatText, setSeatText] = useState(seatColorLabel(initial.seatColor))
-  const [carriageText, setCarriageText] = useState(initial.carriage)
-  // HÉV details of a trip since moved to another category stay editable.
-  const [hevKept] = useState(() => !!initial.carriage || !!initial.seatColor)
+  // Extra fields that had a value stay editable, also where they no longer apply.
+  const [keptFields] = useState(() => new Set(Object.keys(initial.extras).filter((k) => initial.extras[k])))
   const [saving, setSaving] = useState(false)
   const set = <K extends keyof TripDraft>(k: K, v: TripDraft[K]) => setD((s) => ({ ...s, [k]: v }))
   const defaultCity = useSettings((s) => s.defaultCity.trim())
@@ -124,7 +123,9 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const [kmFollow, setKmFollow] = useState(() => initial.mode === 'transit' && initial.distanceKm === lineKm)
   const followKm = d.mode === 'transit' && kmFollow
   const out = followKm ? { ...dc, distanceKm: defaultKm } : dc
-  const showHev = d.mode === 'transit' && (d.categoryId === HEV_CATEGORY || hevKept)
+  const vehicleTypeIds = useMemo(() => typedVehicleTypes(ds.vehicleTypes, pool, d.manufacturer, d.model), [ds.vehicleTypes, pool, d.manufacturer, d.model])
+  const shownFields =
+    d.mode === 'transit' ? liveFields(ds.fields).filter((x) => keptFields.has(x.id) || fieldApplies(x, { ...cityDc, vehicleTypeIds }, ds.lines)) : []
 
   const uses = useMemo(() => stopUses(trips), [trips])
   const pickFrom = useCallback((p: StopPick) => set('fromGroup', p), [])
@@ -164,25 +165,14 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const timeInvalid = [d.departureTime, d.arrivalTime, ...(d.mode === 'transit' ? [d.actualDeparture, d.actualArrival] : [])].some(
     (v) => v !== '' && parseTime(v) === null,
   )
-  const hev = useMemo(() => {
-    const used = trips.filter((x) => alive(x) && x.mode === 'transit' && x.categoryId === HEV_CATEGORY)
-    return {
-      carriages: mergeOptions([
-        ...HEV_CARRIAGES.map((v) => ({ value: v, count: 0 })),
-        ...used.map((x) => ({ value: (x.mode === 'transit' && x.carriage) || '', count: 1 })),
-      ]),
-      seatColors: mergeOptions([
-        ...SEAT_COLORS.map((k) => ({ value: seatColorLabel(k), count: 0 })),
-        ...used.map((x) => ({ value: x.mode === 'transit' && x.seatColor ? seatColorLabel(x.seatColor) : '', count: 1 })),
-      ]),
-    }
-  }, [trips])
+  const extraOpts = useMemo(() => new Map(liveFields(ds.fields).map((x) => [x.id, extraOptions(trips, x.id)])), [ds.fields, trips])
 
   const submit = async () => {
     if (durationInvalid || timeInvalid) return
     setSaving(true)
     try {
-      await saveTrip(showHev ? out : { ...out, carriage: '', seatColor: '' })
+      // Values typed into a field that is hidden again are not saved.
+      await saveTrip({ ...out, extras: Object.fromEntries(shownFields.map((x) => [x.id, d.extras[x.id] ?? ''])) })
       onClose()
     } finally {
       setSaving(false)
@@ -473,29 +463,18 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
         </div>
       </fieldset>
 
-      {showHev && (
+      {shownFields.length > 0 && (
         <div className="grid grid-cols-2 gap-3">
-          <Field label={t('field.carriage')}>
-            <Autocomplete
-              value={carriageText}
-              onChange={(v) => {
-                setCarriageText(v)
-                set('carriage', carriageFromText(v))
-              }}
-              options={hev.carriages}
-            />
-          </Field>
-          <Field label={t('field.seatColor')}>
-            <Autocomplete
-              value={seatText}
-              onChange={(v) => {
-                setSeatText(v)
-                set('seatColor', seatColorFromText(v))
-              }}
-              options={hev.seatColors}
-            />
-          </Field>
-          </div>
+          {shownFields.map((x) => (
+            <Field key={x.id} label={x.name}>
+              <Autocomplete
+                value={d.extras[x.id] ?? ''}
+                onChange={(v) => setD((s) => ({ ...s, extras: { ...s.extras, [x.id]: v } }))}
+                options={extraOpts.get(x.id) ?? []}
+              />
+            </Field>
+          ))}
+        </div>
       )}
 
       <Field label={t('field.companions')} group>

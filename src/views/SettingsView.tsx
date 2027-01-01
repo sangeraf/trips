@@ -1,4 +1,5 @@
 import { CategoriesView } from './CategoriesView'
+import { FieldsView } from './FieldsView'
 import { useBackStep } from '../lib/back'
 import { useMemo, useRef, useState } from 'react'
 import { Autocomplete } from '../components/Autocomplete'
@@ -27,6 +28,8 @@ export function SettingsView({ ds }: { ds: Dataset }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [catsOpen, setCatsOpen] = useState(false)
   useBackStep(catsOpen, () => setCatsOpen(false))
+  const [fieldsOpen, setFieldsOpen] = useState(false)
+  useBackStep(fieldsOpen, () => setFieldsOpen(false))
   const cities = useMemo(() => cityOptions(ds.trips, 'transit'), [ds.trips])
   const countries = useCountries()
 
@@ -53,11 +56,15 @@ export function SettingsView({ ds }: { ds: Dataset }) {
   }
 
   if (catsOpen) return <CategoriesView ds={ds} onBack={() => setCatsOpen(false)} />
+  if (fieldsOpen) return <FieldsView ds={ds} onBack={() => setFieldsOpen(false)} />
   return (
     <div className="space-y-6">
       <Section title={t('categories.title')}>
         <button type="button" className={`${btnGhostCls} w-full`} onClick={() => setCatsOpen(true)}>
           {t('categories.title')} →
+        </button>
+        <button type="button" className={`${btnGhostCls} w-full`} onClick={() => setFieldsOpen(true)}>
+          {t('fields.title')} →
         </button>
       </Section>
       <Section title={t('settings.language')}>

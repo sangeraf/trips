@@ -13,8 +13,6 @@ export const BUILTIN_CATEGORIES: Category[] = [
   B('cat-train', 'rail', 'long'),
   B('cat-coach', 'bus', 'long'),
 ]
-/** Until extra fields come, the HÉV carriage and seat colour belong to this category. */
-export const HEV_CATEGORY = 'cat-hev'
 export const DEFAULT_CATEGORY = 'cat-bus'
 
 const CITY: Record<string, string> = { metro: 'cat-metro', tram: 'cat-tram', trolleybus: 'cat-trolleybus', bus: 'cat-bus', commuter: 'cat-hev' }

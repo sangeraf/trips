@@ -2,7 +2,7 @@ import { normalize } from '../lib/text'
 import { findLine, tripLineIdentity } from '../lib/lines'
 import { linkStops, tidyStops } from '../lib/stops'
 import { missingCategories } from '../lib/categories'
-import type { Category, CustomAirport, Dataset, Flight, Person, Place, SavedLine, StopGroup, SyncRecord, Trip, VehicleType, VehicleUnit } from './types'
+import type { Category, CustomAirport, Dataset, ExtraField, Flight, Person, Place, SavedLine, StopGroup, SyncRecord, Trip, VehicleType, VehicleUnit } from './types'
 
 /** Last-writer-wins merge by id. On equal timestamps a tombstone wins so deletions are never lost. */
 export function mergeLww<T extends SyncRecord>(a: T[], b: T[]): T[] {
@@ -29,6 +29,7 @@ export function mergeDatasets(a: Dataset, b: Dataset): Dataset {
     places: mergeLww(a.places ?? [], b.places ?? []),
     stops: mergeLww(a.stops ?? [], b.stops ?? []),
     categories: mergeLww(a.categories ?? [], b.categories ?? []),
+    fields: mergeLww(a.fields ?? [], b.fields ?? []),
   }
 }
 
@@ -88,6 +89,7 @@ export interface DedupeResult {
     places: Place[]
     stops: StopGroup[]
     categories: Category[]
+    fields: ExtraField[]
   }
 }
 
@@ -127,7 +129,19 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
 
   const lines = new Map<string, SavedLine>()
   for (const l of ds.lines ?? []) if (!l.deleted && categoryMap.has(l.categoryId)) lines.set(l.id, relinkCategory(l))
-  collapse((ds.lines ?? []).map((l) => lines.get(l.id) ?? l), lineKey, now, lines)
+  const lineMap = collapse((ds.lines ?? []).map((l) => lines.get(l.id) ?? l), lineKey, now, lines)
+
+  // Extra fields follow merged vehicle types, categories and lines.
+  const fields = new Map<string, ExtraField>()
+  const remapIds = (ids: string[], m: Map<string, string>) => {
+    const next = [...new Set(ids.map((id) => m.get(id) ?? id))]
+    return next.length !== ids.length || next.some((id, i) => id !== ids[i]) ? next : ids
+  }
+  for (const f of ds.fields ?? []) {
+    if (f.deleted) continue
+    const next = { ...f, vehicleTypeIds: remapIds(f.vehicleTypeIds, typeMap), categoryIds: remapIds(f.categoryIds, categoryMap), lineIds: remapIds(f.lineIds, lineMap) }
+    if (next.vehicleTypeIds !== f.vehicleTypeIds || next.categoryIds !== f.categoryIds || next.lineIds !== f.lineIds) fields.set(f.id, next)
+  }
 
   const relinkPeople = (ids: string[]) => [...new Set(ids.map((id) => personMap.get(id) ?? id))]
   const flights = new Map<string, Flight>()
@@ -181,6 +195,7 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
       places: ds.places ?? [],
       stops: apply(allStops, stops),
       categories: apply(allCategories, categories),
+      fields: apply(ds.fields ?? [], fields),
     },
     changed: {
       trips: [...trips.values()],
@@ -193,6 +208,7 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
       places: [],
       stops: [...stops.values()],
       categories: [...categories.values()],
+      fields: [...fields.values()],
     },
   }
 }

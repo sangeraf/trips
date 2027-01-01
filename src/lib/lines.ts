@@ -7,7 +7,7 @@ export const sameText = (a: string, b: string) => a.toLowerCase() === b.toLowerC
 
 export type LineIdentity = Pick<SavedLine, 'categoryId' | 'city' | 'company' | 'line'>
 
-interface LineFields {
+export interface LineFields {
   mode: Mode
   categoryId?: string
   city?: string

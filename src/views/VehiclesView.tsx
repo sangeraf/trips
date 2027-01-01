@@ -7,7 +7,7 @@ import { Input } from '../components/Input'
 import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, inputCls, Section, Segmented } from '../components/ui'
 import { deleteRecord, findTypeCollision, findUnitCollision, updateVehicleType, updateVehicleUnit } from '../db/repo'
 import { TRANSIT_POOLS, hasBodyType, plateKind, type Dataset, type Flight, type Trip, type VehiclePool } from '../db/types'
-import { bodyTypeFromText, bodyTypeLabel, carriageLabel, seatColorLabel, useFormat } from '../i18n'
+import { bodyTypeFromText, bodyTypeLabel, useFormat } from '../i18n'
 import { useBackStep } from '../lib/back'
 import { TripBadge } from './TripList'
 import { useTripEnds } from '../lib/useTripEnds'
@@ -291,8 +291,10 @@ function UnitRow({
         </div>
       )}
       {[
-        { title: t('field.seatColor'), items: u.seatColors, label: seatColorLabel },
-        { title: t('field.carriage'), items: u.carriages, label: carriageLabel },
+        ...u.extras.flatMap((x) => {
+          const name = ds.fields.find((fd) => fd.id === x.id && !fd.deleted)?.name
+          return name ? [{ title: name, items: x.items, label: (v: string) => v }] : []
+        }),
         { title: t('vehicles.airlines'), items: u.airlines, label: (x: string) => x },
         { title: t('vehicles.routes'), items: u.routes, label: (x: string) => x },
       ]

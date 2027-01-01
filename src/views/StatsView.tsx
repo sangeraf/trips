@@ -8,14 +8,16 @@ import { PieChart } from '../components/PieChart'
 import { Pair, Tile } from '../components/StatBlocks'
 import { Card, Section, Segmented } from '../components/ui'
 import { CAR_TYPES, hasBodyType, LEVELS, type Dataset, type Level, type Mode } from '../db/types'
-import { bodyTypeLabel, carriageLabel, categoryLabel, lineLabel, seatColorLabel, subtypeLabel, useFormat } from '../i18n'
-import { categoryMap, HEV_CATEGORY, matchesCategory, sortedCategories } from '../lib/categories'
-import { avgMin, byMonth, byWeekday, delayStats, ON_TIME_MIN, filterTrips, groupBy, lineKey, one, placeKeys, rankValue, routeKey, STATS_RANKS, subtypeOf, summarize, type Agg } from '../lib/stats'
+import { bodyTypeLabel, categoryLabel, lineLabel, subtypeLabel, useFormat } from '../i18n'
+import { categoryMap, matchesCategory, sortedCategories } from '../lib/categories'
+import { liveFields } from '../lib/extras'
+import { avgMin, byMonth, byWeekday, delayStats, ON_TIME_MIN, filterTrips, extraStats, groupBy, lineKey, one, placeKeys, rankValue, routeKey, STATS_RANKS, subtypeOf, summarize, type Agg } from '../lib/stats'
 import { normalize } from '../lib/text'
 import { usePeriod } from '../lib/usePeriod'
 
 const DIST_RANKS = ['count', 'time', 'distance'] as const satisfies readonly RankBy[]
 type DistRank = (typeof DIST_RANKS)[number]
+const pairs = <T,>(xs: T[]): T[][] => xs.reduce<T[][]>((out, x, i) => (i % 2 ? (out[out.length - 1].push(x), out) : [...out, [x]]), [])
 const OTHER_RANKS = ['count', 'time'] as const satisfies readonly RankBy[]
 
 /** Statistics of the trips of `modes`; with several, a picker narrows them to one. */
@@ -51,6 +53,7 @@ export function StatsView({ ds, modes }: { ds: Dataset; modes: Mode[] }) {
   )
 
   const stopGroups = useMemo(() => stopMap(ds.stops), [ds.stops])
+  const fields = useMemo(() => liveFields(ds.fields), [ds.fields])
   const s = useMemo(() => {
     const trips = filterTrips(ds.trips, { from, to, mode }).filter(
       (x) => modes.includes(x.mode) && (x.mode === 'car' ? !sub || x.carType === sub : matchesCategory({ level, category: sub }, cats, x.categoryId)),
@@ -88,18 +91,13 @@ export function StatsView({ ds, modes }: { ds: Dataset; modes: Mode[] }) {
           ? one(`${vt.pool}|${normalize(vt.bodyType)}`, `${t(`pool.${vt.pool}`)} · ${bodyTypeLabel(vt.bodyType)}`)
           : null
       }),
-      carriages: groupBy(city, (x) =>
-        x.mode === 'transit' && x.categoryId === HEV_CATEGORY && x.carriage ? one(normalize(x.carriage), carriageLabel(x.carriage)) : null,
-      ),
-      seatColors: groupBy(city, (x) =>
-        x.mode === 'transit' && x.categoryId === HEV_CATEGORY && x.seatColor ? one(normalize(x.seatColor), seatColorLabel(x.seatColor)) : null,
-      ),
+      extras: extraStats(city, fields.map((x) => x.id)),
       delays: delayStats(
         trips.filter((x) => x.mode === 'transit'),
         (x) => lineLabel(x, cats, t),
       ),
     }
-  }, [ds.trips, ds.vehicleUnits, ds.vehicleTypes, modes, from, to, mode, transit, sub, level, cats, t, stopGroups])
+  }, [ds.trips, ds.vehicleUnits, ds.vehicleTypes, fields, modes, from, to, mode, transit, sub, level, cats, t, stopGroups])
   const hasKm = s.total.km > 0
   if (!hasKm && dist === 'distance') setDist('count')
   if (!hasKm && rank === 'distance') setRank('count')
@@ -109,6 +107,7 @@ export function StatsView({ ds, modes }: { ds: Dataset; modes: Mode[] }) {
   const distValue = (a: Agg) => rankValue(a, dist)
   const multiYear = new Set(s.months.map((m) => m.key.slice(0, 4))).size > 1
   const other = (items: Agg[]) => items.map((a) => ({ label: a.label, value: rankValue(a, otherBy) }))
+  const fieldName = (id: string) => fields.find((x) => x.id === id)?.name ?? ''
   const otherFormat = (v: number) => (otherBy === 'count' ? String(v) : f.hours(v))
   const heading = (text: string) => <h3 className="text-xs font-semibold text-slate-500">{text}</h3>
   const row = (count: number, label: string, items: Agg[], opts: { countOnly?: boolean } = {}) => (
@@ -221,7 +220,7 @@ export function StatsView({ ds, modes }: { ds: Dataset; modes: Mode[] }) {
             </div>
           </Section>
 
-          {transit && (s.bodyTypes.length > 0 || s.carriages.length > 0 || s.seatColors.length > 0) && (
+          {transit && (s.bodyTypes.length > 0 || s.extras.length > 0) && (
             <Section title={t('stats.other')}>
               <div className="space-y-2">
                 <Segmented
@@ -230,11 +229,16 @@ export function StatsView({ ds, modes }: { ds: Dataset; modes: Mode[] }) {
                   options={OTHER_RANKS.map((r) => ({ value: r, label: t(`stats.rankBy.${r}`) }))}
                 />
                 {s.bodyTypes.length > 0 && <PieChart full title={t('stats.bodyTypes')} slices={other(s.bodyTypes)} format={otherFormat} />}
-                {(s.carriages.length > 0 || s.seatColors.length > 0) && (
-                  <Pair merged>
-                    <PieChart title={t('stats.carriages')} slices={other(s.carriages)} format={otherFormat} />
-                    <PieChart title={t('stats.seatColors')} slices={other(s.seatColors)} format={otherFormat} />
-                  </Pair>
+                {pairs(s.extras).map((pair) =>
+                  pair.length === 2 ? (
+                    <Pair merged key={pair[0].id}>
+                      {pair.map((x) => (
+                        <PieChart key={x.id} title={fieldName(x.id)} slices={other(x.items)} format={otherFormat} />
+                      ))}
+                    </Pair>
+                  ) : (
+                    <PieChart full key={pair[0].id} title={fieldName(pair[0].id)} slices={other(pair[0].items)} format={otherFormat} />
+                  ),
                 )}
               </div>
             </Section>

@@ -5,6 +5,7 @@ import { isJunction, isTwin, lineHas, lineRoutes, sameText, tripLineIdentity } f
 import { freeTitle, groupLabel, groupsWithName, nameIn, older, resolveGroup, resolveStop, stopMap, stopText, upgradeStopGroup } from '../lib/stops'
 import { clean, newId, normalize, todayIso } from '../lib/text'
 import { DEFAULT_CATEGORY, missingCategories, upgradeTransit } from '../lib/categories'
+import { cleanExtras, missingFields, upgradeExtras } from '../lib/extras'
 import { db, emitLocalChange, stripLegacyFlight, stripLegacyTrip, upgradeCarTrip, upgradeVehicleType, type TripsDb } from './db'
 import { airportKey, dedupe, lineKey, mergeDatasets, personKey, typeKey, unitKey } from './merge'
 import {
@@ -15,6 +16,7 @@ import {
   type StopGroup,
   type TransitTrip,
   type Category,
+  type ExtraField,
   type StopName,
   type StopRef,
   type Dataset,
@@ -70,8 +72,8 @@ export interface TripDraft {
   /** City trips: the stop group picked for From/To, or a new group's main name typed in the group field. */
   fromGroup: StopPick
   toGroup: StopPick
-  carriage: string
-  seatColor: string
+  /** Extra field values by field id; the form keeps only those of the fields it shows. */
+  extras: Record<string, string>
   number: string
   actualDeparture: string
   actualArrival: string
@@ -122,8 +124,7 @@ export function emptyDraft(mode: Mode): TripDraft {
     to: '',
     fromGroup: noPick(),
     toGroup: noPick(),
-    carriage: '',
-    seatColor: '',
+    extras: {},
     number: '',
     actualDeparture: '',
     actualArrival: '',
@@ -135,7 +136,7 @@ export function emptyDraft(mode: Mode): TripDraft {
 export const alive = <T extends SyncRecord>(r: T | undefined): T | undefined => (r && !r.deleted ? r : undefined)
 
 export async function loadAll(d: TripsDb = db): Promise<Dataset> {
-  const [trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places, stops, categories] = await Promise.all([
+  const [trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places, stops, categories, fields] = await Promise.all([
     d.trips.toArray(),
     d.vehicleTypes.toArray(),
     d.vehicleUnits.toArray(),
@@ -146,11 +147,12 @@ export async function loadAll(d: TripsDb = db): Promise<Dataset> {
     d.places.toArray(),
     d.stops.toArray(),
     d.categories.toArray(),
+    d.fields.toArray(),
   ])
-  return { trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places, stops, categories }
+  return { trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places, stops, categories, fields }
 }
 
-const ALL_TABLES = (d: TripsDb) => [d.trips, d.vehicleTypes, d.vehicleUnits, d.people, d.flights, d.airports, d.lines, d.places, d.stops, d.categories]
+const ALL_TABLES = (d: TripsDb) => [d.trips, d.vehicleTypes, d.vehicleUnits, d.people, d.flights, d.airports, d.lines, d.places, d.stops, d.categories, d.fields]
 
 export function tripToDraft(trip: Trip, ds: Pick<Dataset, 'vehicleTypes' | 'vehicleUnits' | 'people'> & Partial<Pick<Dataset, 'stops'>>): TripDraft {
   const unit = ds.vehicleUnits.find((u) => u.id === trip.vehicleUnitId)
@@ -204,8 +206,7 @@ export function tripToDraft(trip: Trip, ds: Pick<Dataset, 'vehicleTypes' | 'vehi
     to: stopText(groups, trip.to, trip.toStop),
     fromGroup: savedPick(groups, trip.fromStop, trip.city),
     toGroup: savedPick(groups, trip.toStop, trip.city),
-    carriage: trip.carriage ?? '',
-    seatColor: trip.seatColor ?? '',
+    extras: { ...trip.extras },
   }
 }
 
@@ -359,8 +360,7 @@ export async function saveTrip(draft: TripDraft, d: TripsDb = db): Promise<Trip>
             to: clean(draft.to),
             fromStop,
             toStop,
-            carriage: clean(draft.carriage),
-            seatColor: clean(draft.seatColor),
+            extras: cleanExtras(draft.extras, () => true),
             distanceKm: draft.distanceKm,
             actualDeparture: draft.actualDeparture,
             actualArrival: draft.actualArrival,
@@ -396,6 +396,7 @@ export async function runDedupe(d: TripsDb = db): Promise<void> {
       d.places.bulkPut(changed.places),
       d.stops.bulkPut(changed.stops),
       d.categories.bulkPut(changed.categories),
+      d.fields.bulkPut(changed.fields),
     ])
   })
 }
@@ -493,6 +494,8 @@ export async function mergeIntoLocal(remote: Dataset, d: TripsDb = db): Promise<
   remote.stops.forEach(upgradeStopGroup)
   remote.categories ??= []
   remote.categories.push(...missingCategories(remote.categories, upgradeTransit(remote)))
+  remote.fields ??= []
+  remote.fields.push(...missingFields(remote.fields, upgradeExtras(remote.trips)))
   remote.flights.forEach(stripLegacyFlight)
   return d.transaction('rw', ALL_TABLES(d), async () => {
     const local = await loadAll(d)
@@ -518,6 +521,7 @@ export async function mergeIntoLocal(remote: Dataset, d: TripsDb = db): Promise<
       d.places.bulkPut(toWrite(dataset.places, local.places, changed.places)),
       d.stops.bulkPut(toWrite(dataset.stops, local.stops, changed.stops)),
       d.categories.bulkPut(toWrite(dataset.categories, local.categories, changed.categories)),
+      d.fields.bulkPut(toWrite(dataset.fields, local.fields, changed.fields)),
     ])
     return dataset
   })
@@ -938,5 +942,30 @@ export async function moveLinesToCategory(lineIds: string[], to: string, d: Trip
 
 export async function deleteCategory(id: string, d: TripsDb = db): Promise<void> {
   await d.categories.update(id, { deleted: true, updatedAt: Date.now() })
+  emitLocalChange()
+}
+
+export type FieldDraft = Pick<ExtraField, 'name' | 'all' | 'vehicleTypeIds' | 'categoryIds' | 'lineIds'> & { id?: string; createdAt?: number }
+
+export const emptyField = (): FieldDraft => ({ name: '', all: false, vehicleTypeIds: [], categoryIds: [], lineIds: [] })
+
+export async function saveField(draft: FieldDraft, d: TripsDb = db): Promise<ExtraField> {
+  const now = Date.now()
+  const rec: ExtraField = { ...draft, id: draft.id ?? newId(), name: clean(draft.name), createdAt: draft.createdAt ?? now, updatedAt: now }
+  await d.fields.put(rec)
+  emitLocalChange()
+  return rec
+}
+
+/** Deletes the field and its value on every trip. */
+export async function deleteField(id: string, d: TripsDb = db): Promise<void> {
+  const now = Date.now()
+  await d.transaction('rw', [d.trips, d.fields], async () => {
+    await d.fields.update(id, { deleted: true, updatedAt: now })
+    for (const t of await d.trips.toArray()) {
+      if (t.deleted || t.mode !== 'transit' || !t.extras?.[id]) continue
+      await d.trips.put({ ...t, extras: cleanExtras(t.extras, (k) => k !== id), updatedAt: now } as TransitTrip)
+    }
+  })
   emitLocalChange()
 }

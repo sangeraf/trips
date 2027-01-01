@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { Input } from '../components/Input'
 import { Card, Empty, inputCls, MissingBadge } from '../components/ui'
 import { CAR_TYPES, type Category, type Dataset, type Mode, type Trip } from '../db/types'
-import { bodyTypeLabel, carriageLabel, categoryLabel, seatColorLabel, subtypeLabel, useFormat } from '../i18n'
+import { bodyTypeLabel, categoryLabel, subtypeLabel, useFormat } from '../i18n'
+import { liveFields } from '../lib/extras'
 import { categoryColor, categoryMap, matchesCategory, type CategoryFilterValue } from '../lib/categories'
 import { CategoryFilter } from '../components/CategoryFilter'
 import { calcDelay, formatDuration } from '../lib/duration'
@@ -51,6 +52,7 @@ export function TripList({ ds, modes, onOpen, stopGroup, stopName }: { ds: Datas
   const types = useMemo(() => new Map(ds.vehicleTypes.map((v) => [v.id, v])), [ds.vehicleTypes])
 
   const stops = useMemo(() => stopMap(ds.stops), [ds.stops])
+  const fields = useMemo(() => liveFields(ds.fields), [ds.fields])
   const list = useMemo(() => {
     const nq = normalize(q)
     const atStop = (tr: Trip) => !stopGroup || (tr.mode === 'transit' && [tr.fromStop, tr.toStop].some((r) => resolveGroup(stops, r?.group)?.id === stopGroup && (!stopName || r?.name === stopName)))
@@ -67,8 +69,7 @@ export function TripList({ ds, modes, onOpen, stopGroup, stopName }: { ds: Datas
           type?.manufacturer,
           type?.model,
           ...tr.companionIds.map((id) => people.get(id)),
-          tr.mode === 'transit' ? carriageLabel(tr.carriage ?? '', t) : '',
-          tr.mode === 'transit' ? seatColorLabel(tr.seatColor ?? '', t) : '',
+          ...(tr.mode === 'transit' ? Object.values(tr.extras ?? {}) : []),
           tr.mode === 'transit' ? categoryLabel(cats.get(tr.categoryId), t) : '',
         ].join(' ')
         return normalize(hay).includes(nq)
@@ -146,8 +147,7 @@ export function TripList({ ds, modes, onOpen, stopGroup, stopName }: { ds: Datas
               [type?.manufacturer, type?.model, type?.bodyType && bodyTypeLabel(type.bodyType), unit?.licence && `(${unit.licence})`]
                 .filter(Boolean)
                 .join(' '),
-              tr.mode === 'transit' && tr.carriage && carriageLabel(tr.carriage),
-              tr.mode === 'transit' && tr.seatColor && seatColorLabel(tr.seatColor),
+              ...(tr.mode === 'transit' ? fields.map((x) => tr.extras?.[x.id] && `${x.name}: ${tr.extras[x.id]}`) : []),
               driver && `${t('form.driver')}: ${driver}`,
               companions.length > 0 && `${t('field.companions')}: ${companions.join(', ')}`,
             ]
