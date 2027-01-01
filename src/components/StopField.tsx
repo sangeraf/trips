@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { noPick, type StopPick } from '../db/repo'
 import type { StopGroup } from '../db/types'
@@ -55,9 +55,12 @@ export function StopField({ city: tripCity, value, onChange, pick, onPick, optio
     onPick({ id: best.id, text: '', city: pick.city })
   }, [ambiguous, matches, pick.id, pick.text, pick.city, prefer, uses, onPick])
 
-  // A name of the saved line's stop in another city gets that stop.
+  // A name of the saved line's stop in another city gets that stop, once per typed name so a city set by hand stays.
   const onLine = prefer ? groups.find((g) => g.id === prefer && !g.deleted) : undefined
+  const lineChecked = useRef(value)
   useEffect(() => {
+    if (lineChecked.current === value) return
+    lineChecked.current = value
     if (!onLine || pick.id || pick.text || !value.trim() || sameText(onLine.city.trim(), city.trim())) return
     if (!groupsWithName([onLine], onLine.city, value).length) return
     onPick({ id: onLine.id, text: '', ...(sameText(onLine.city.trim(), tripCity.trim()) ? {} : { city: onLine.city.trim() }) })
@@ -102,7 +105,7 @@ export function StopField({ city: tripCity, value, onChange, pick, onPick, optio
             value={value}
             onChange={(v) => {
               onChange(v)
-              // The city stays; the group is kept only while the group field was opened by hand.
+              // The city stays; the group is kept only once the group field was opened or used by hand.
               if (openState !== true) onPick({ ...noPick(), city: pick.city })
             }}
             onPick={(o) => o.data && onPick({ id: o.data.id, text: '', ...(sameText(o.data.city, tripCity.trim()) ? {} : { city: o.data.city }) })}
@@ -135,7 +138,10 @@ export function StopField({ city: tripCity, value, onChange, pick, onPick, optio
           <div aria-label={t('field.city')}>
             <Autocomplete
               value={pick.city ?? ''}
-              onChange={(v) => onPick({ id: null, text: pick.text, ...(v ? { city: v } : {}) })}
+              onChange={(v) => {
+                setOpen(true)
+                onPick({ id: null, text: pick.text, ...(v ? { city: v } : {}) })
+              }}
               options={cities}
               placeholder={tripCity.trim() || t('field.city')}
               autoCapitalize="sentences"
@@ -144,8 +150,14 @@ export function StopField({ city: tripCity, value, onChange, pick, onPick, optio
           <div>
             <Autocomplete<string>
               value={picked ? groupLabel(picked) : pick.text}
-              onChange={(v) => onPick({ id: null, text: v, city: pick.city })}
-              onPick={(o) => onPick({ id: o.data ?? null, text: '', city: pick.city })}
+              onChange={(v) => {
+                setOpen(true)
+                onPick({ id: null, text: v, city: pick.city })
+              }}
+              onPick={(o) => {
+                setOpen(true)
+                onPick({ id: o.data ?? null, text: '', city: pick.city })
+              }}
               options={groupOptions}
               placeholder={placeholder}
               autoCapitalize="sentences"
