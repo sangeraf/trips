@@ -158,3 +158,14 @@ describe('linkStops keeps renamed auto groups', () => {
     expect(r.trips[0].mode === 'city' && r.trips[0].fromStop?.group).not.toBe(id)
   })
 })
+
+describe('linkStops after a lost alias', () => {
+  it('puts a name lost to a newer copy of its group back, keeping the trip in that group', () => {
+    const g: StopGroup = { id: 'g1', city: 'Budapest', names: [{ id: 'n1', name: 'Astoria', kind: 'main' }], createdAt: 1, updatedAt: 9 }
+    const t: CityTrip = { ...old('t1', 'Astoria M', 'Blaha'), fromStop: { group: 'g1', name: 'n2' } }
+    const r = linkStops({ trips: [t], lines: [], stops: [g] }, () => undefined)
+    const back = r.stops.find((x) => x.id === 'g1')
+    expect(back?.names.map((x) => [x.id, x.name, x.kind])).toEqual([['n1', 'Astoria', 'main'], ['n2', 'Astoria M', 'other']])
+    expect(r.trips[0].mode === 'city' && r.trips[0].fromStop).toEqual({ group: 'g1', name: 'n2' })
+  })
+})

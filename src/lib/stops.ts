@@ -82,6 +82,17 @@ export function linkStops(ds: Pick<Dataset, 'trips' | 'lines' | 'stops'>, findLi
     }
   }
   const ok = (ref: StopRef | null | undefined) => !!resolveStop(all, ref)?.name
+  // A name lost to a newer copy of its group (added offline on another device) is put back, so the pick survives sync.
+  const restore = (ref: StopRef | null | undefined, text: string): StopRef | undefined => {
+    const g = ref && resolveGroup(all, ref.group)
+    if (!g) return undefined
+    const n = nameIn(g, text)
+    if (n) return { group: g.id, name: n.id }
+    const rec: StopGroup = { ...g, names: [...g.names, { id: ref.name, name: text.trim(), kind: 'other' }], updatedAt: g.updatedAt + 1 }
+    all.set(g.id, rec)
+    changed.set(g.id, rec)
+    return { group: g.id, name: ref.name }
+  }
 
   const lines: SavedLine[] = []
   const lineNow = new Map<string, SavedLine>()
@@ -90,7 +101,7 @@ export function linkStops(ds: Pick<Dataset, 'trips' | 'lines' | 'stops'>, findLi
     let refs = l.stopRefs
     for (const s of lineStopTexts(l)) {
       if (ok(refs?.[low(s)])) continue
-      refs = { ...refs, [low(s)]: pick(l.city, s) }
+      refs = { ...refs, [low(s)]: restore(refs?.[low(s)], s) ?? pick(l.city, s) }
     }
     if (refs !== l.stopRefs) {
       const nl = { ...l, stopRefs: refs }
@@ -112,7 +123,7 @@ export function linkStops(ds: Pick<Dataset, 'trips' | 'lines' | 'stops'>, findLi
       if (ok(next[key])) continue
       const line = findLineFor(t)
       const onLine = line && (lineNow.get(line.id) ?? line).stopRefs?.[low(text)]
-      next = { ...next, [key]: pick(t.city, text, onLine) }
+      next = { ...next, [key]: restore(next[key], text) ?? pick(t.city, text, onLine) }
     }
     if (next !== t) trips.push(next)
   }
