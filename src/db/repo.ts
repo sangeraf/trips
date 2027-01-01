@@ -282,7 +282,7 @@ async function resolveStopPick(d: TripsDb, rawCity: string, rawText: string, pic
   if (!n) {
     n = { id: newId(), name: text, kind: 'other' }
     await d.stops.put({ ...g, names: [...g.names, n], updatedAt: at })
-  } else if (at !== now || (gone && g.id === gone.id)) await d.stops.put({ ...g, updatedAt: at })
+  } else if (gone && g.id === gone.id) await d.stops.put({ ...g, updatedAt: at })
   return { group: g.id, name: n.id }
 }
 
