@@ -43,6 +43,8 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const [bodyText, setBodyText] = useState(bodyTypeLabel(initial.bodyType))
   const [seatText, setSeatText] = useState(seatColorLabel(initial.seatColor))
   const [carriageText, setCarriageText] = useState(initial.carriage)
+  // HÉV details of a trip since moved to another category stay editable.
+  const [hevKept] = useState(() => !!initial.carriage || !!initial.seatColor)
   const [saving, setSaving] = useState(false)
   const set = <K extends keyof TripDraft>(k: K, v: TripDraft[K]) => setD((s) => ({ ...s, [k]: v }))
   const defaultCity = useSettings((s) => s.defaultCity.trim())
@@ -456,7 +458,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
         </div>
       </fieldset>
 
-      {d.mode === 'transit' && (d.categoryId === HEV_CATEGORY || !!d.carriage || !!d.seatColor) && (
+      {d.mode === 'transit' && (d.categoryId === HEV_CATEGORY || hevKept) && (
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('field.carriage')}>
             <Autocomplete
