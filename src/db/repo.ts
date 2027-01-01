@@ -276,11 +276,13 @@ async function resolveStopPick(d: TripsDb, rawCity: string, rawText: string, pic
     await d.stops.put({ id, city, title: freeTitle(inCity, city, text), names: [n], createdAt: now, updatedAt: now })
     return { group: id, name: n.id }
   }
+  // A revived group must beat its tombstone, whose clock may be ahead.
+  const at = gone && g.id === gone.id ? Math.max(now, g.updatedAt + 1) : now
   let n = nameIn(g, text)
   if (!n) {
     n = { id: newId(), name: text, kind: 'other' }
-    await d.stops.put({ ...g, names: [...g.names, n], updatedAt: now })
-  } else if (gone && g.id === gone.id) await d.stops.put({ ...g, updatedAt: Math.max(now, g.updatedAt + 1) })
+    await d.stops.put({ ...g, names: [...g.names, n], updatedAt: at })
+  } else if (at !== now || (gone && g.id === gone.id)) await d.stops.put({ ...g, updatedAt: at })
   return { group: g.id, name: n.id }
 }
 
