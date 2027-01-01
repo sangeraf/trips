@@ -21,9 +21,11 @@ describe('missing details', () => {
     expect(tripMissing({ ...car, carType: 'taxi', driverId: null, company: 'Főtaxi' } as Trip, none)).toBe(false)
     expect(tripMissing({ ...car, end: addr('Szeged', '') } as Trip, none)).toBe(true)
     expect(tripMissing({ ...car, distanceKm: null } as Trip, none)).toBe(true)
-    // A linked place gives the address.
-    const home = { id: 'h', name: 'Home', createdAt: 0, updatedAt: 0, ...addr('Budapest', 'Fő utca 1') }
-    expect(tripMissing({ ...car, start: addr('', ''), startPlaceId: 'h' } as Trip, new Map([['h', home]]))).toBe(false)
+    // A trip linked to a saved place is never marked, a deleted place doesn't count.
+    const home = { id: 'h', name: 'Home', createdAt: 0, updatedAt: 0, ...addr('', '') }
+    const linked = { ...car, start: addr('', ''), startPlaceId: 'h', driverId: null, distanceKm: null } as Trip
+    expect(tripMissing(linked, new Map([['h', home]]))).toBe(false)
+    expect(tripMissing(linked, new Map([['h', { ...home, deleted: true }]]))).toBe(true)
   })
 
   it('needs airline, number, scheduled times and km on a flight', () => {

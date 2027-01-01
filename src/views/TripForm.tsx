@@ -14,7 +14,7 @@ import type { FieldDefault } from '../lib/useFieldButton'
 import { findLine, lineDistance, lineRoutes, routeIndex, routeStops, sameText, tripLineIdentity, withLineStops } from '../lib/lines'
 import { peopleStats } from '../lib/stats'
 import { cityOptions, companyOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
-import { addressOf, usedAddresses } from '../lib/address'
+import { addressOf, carEnd, usedAddresses } from '../lib/address'
 import { useNoAutofocus } from '../lib/useNoAutofocus'
 import { mergeOptions, unitUsage, vehicleOptions } from '../lib/vehicleOptions'
 import { useSettings } from '../store/settings'
@@ -29,7 +29,12 @@ interface Props {
 export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const { t } = useTranslation()
   const f = useFormat()
-  const [d, setD] = useState<TripDraft>(initial)
+  // A trip whose saved place was deleted opens with that place's last address as its own.
+  const [init] = useState<TripDraft>(() => {
+    const places = new Map(ds.places.map((p) => [p.id, p]))
+    return { ...initial, start: carEnd(initial, 'start', places).address, end: carEnd(initial, 'end', places).address }
+  })
+  const [d, setD] = useState<TripDraft>(init)
   const [durationText, setDurationText] = useState(initial.durationManual ? formatDuration(initial.durationMin) : '')
   const [actualText, setActualText] = useState(initial.actualDurationManual ? formatDuration(initial.actualDurationMin) : '')
   const [bodyText, setBodyText] = useState(bodyTypeLabel(initial.bodyType))
@@ -51,10 +56,10 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const carCities = useMemo(() => usedAddresses(carEnds), [carEnds])
   const used = useMemo(() => usedAddresses([...carEnds, ...livePlaces]), [carEnds, livePlaces])
   const firstCountryOn = (a: Address) => a.country === defaultCountry || (!initial.id && !a.country)
-  const [countryOn, setCountryOn] = useState(() => ({ start: firstCountryOn(initial.start), end: firstCountryOn(initial.end) }))
+  const [countryOn, setCountryOn] = useState(() => ({ start: firstCountryOn(init.start), end: firstCountryOn(init.end) }))
   // The default city works on both ends like on a city trip.
   const firstCityOn = (a: Address) => !!defaultCity && (sameText(a.city.trim(), defaultCity) || (!initial.id && !a.city.trim()))
-  const [endCityOn, setEndCityOn] = useState(() => ({ start: firstCityOn(initial.start), end: firstCityOn(initial.end) }))
+  const [endCityOn, setEndCityOn] = useState(() => ({ start: firstCityOn(init.start), end: firstCityOn(init.end) }))
   const linked = (side: 'start' | 'end') => {
     const p = placeMap.get((side === 'start' ? d.startPlaceId : d.endPlaceId) ?? '')
     return p && !p.deleted ? p : undefined
