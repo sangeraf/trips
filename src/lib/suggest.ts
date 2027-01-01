@@ -57,7 +57,7 @@ export function placeOptions(trips: Trip[], mode: Mode, city = ''): Option[] {
   return countValues(
     sameMode(trips, mode).flatMap((t) => {
       if (t.mode === 'car') return []
-      const boost = boostIf(!!c && t.mode === 'city' && normalize(t.city) === c)
+      const boost = boostIf(!!c && t.mode === 'transit' && normalize(t.city) === c)
       return [
         { value: t.from, boost },
         { value: t.to, boost },
@@ -67,27 +67,25 @@ export function placeOptions(trips: Trip[], mode: Mode, city = ''): Option[] {
 }
 
 export function cityOptions(trips: Trip[], mode: Mode): Option[] {
-  return countValues(sameMode(trips, mode).map((t) => ({ value: t.mode === 'city' ? t.city : '' })))
+  return countValues(sameMode(trips, mode).map((t) => ({ value: t.mode === 'transit' ? t.city : '' })))
 }
 
-export function lineOptions(trips: Trip[], city: string, transitType: string): Option[] {
+export function lineOptions(trips: Trip[], city: string, categoryId: string): Option[] {
   const c = normalize(city)
   return countValues(
-    sameMode(trips, 'city').flatMap((t) =>
-      t.mode === 'city' && (!c || normalize(t.city) === c)
-        ? [{ value: t.line, boost: boostIf(t.transitType === transitType) }]
-        : [],
+    sameMode(trips, 'transit').flatMap((t) =>
+      t.mode === 'transit' && (!c || normalize(t.city) === c) ? [{ value: t.line, boost: boostIf(t.categoryId === categoryId) }] : [],
     ),
   )
 }
 
-/** Long-distance company, line type, line name or service number; values from the same train/coach type come first. */
-export function longOptions(trips: Trip[], field: 'company' | 'lineType' | 'lineName' | 'number', longType: string, company = ''): Option[] {
+/** Transit company, line or service number; values of the same category and company come first. */
+export function transitOptions(trips: Trip[], field: 'company' | 'line' | 'number', categoryId: string, company = ''): Option[] {
   const c = normalize(company)
   return countValues(
-    sameMode(trips, 'long').flatMap((t) =>
-      t.mode === 'long'
-        ? [{ value: t[field] ?? '', boost: boostIf(t.longType === longType) + boostIf(!!c && field !== 'company' && normalize(t.company) === c) }]
+    sameMode(trips, 'transit').flatMap((t) =>
+      t.mode === 'transit'
+        ? [{ value: t[field] ?? '', boost: boostIf(t.categoryId === categoryId) + boostIf(!!c && field !== 'company' && normalize(t.company) === c) }]
         : [],
     ),
   )

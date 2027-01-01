@@ -1,3 +1,4 @@
+import { categoryMap } from '../lib/categories'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BarList, StatTiles } from '../components/BarList'
@@ -238,6 +239,7 @@ function UnitRow({
   const { t } = useTranslation()
   const f = useFormat()
   const tripEnds = useTripEnds(ds)
+  const cats = useMemo(() => categoryMap(ds.categories), [ds.categories])
   const [editing, setEditing] = useState(false)
   const [shown, setShown] = useState(0)
   const [licence, setLicence] = useState(u.unit.licence)
@@ -314,7 +316,7 @@ function UnitRow({
                 onClick={() => openers.onOpenTrip(r.trip)}
               >
                 <span className="shrink-0 whitespace-nowrap text-slate-500">{f.date(r.trip.date)}</span>
-                <TripBadge trip={r.trip} />
+                <TripBadge trip={r.trip} cats={cats} />
                 <span className="min-w-0 break-words">{joinEnds(tripEnds(r.trip))}</span>
               </button>
             ) : (

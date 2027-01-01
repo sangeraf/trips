@@ -6,33 +6,30 @@ const line: SavedLine = {
   id: 'l1',
   createdAt: 0,
   updatedAt: 0,
-  mode: 'city',
-  subtype: 'tram',
+  categoryId: 'cat-tram',
   city: 'Budapest',
   company: '',
-  lineType: '',
   line: '4',
   stops: ['Széll Kálmán tér', 'Margit híd', 'Oktogon', 'Blaha Lujza tér'],
 }
 const ride = (from: string, to: string, extra: Partial<Trip> = {}) =>
-  ({ id: `${from}-${to}`, mode: 'city', transitType: 'tram', city: 'Budapest', line: '4', from, to, date: '2026-01-01', ...extra }) as Trip
+  ({ id: `${from}-${to}`, mode: 'transit', categoryId: 'cat-tram', city: 'Budapest', line: '4', from, to, date: '2026-01-01', ...extra }) as Trip
 
 describe('saved lines', () => {
   it('matches trips by subtype, city and line, ignoring case only', () => {
-    const trips = [ride('a', 'b'), ride('a', 'b', { city: 'budapest' } as Partial<Trip>), ride('a', 'b', { transitType: 'bus' } as Partial<Trip>)]
+    const trips = [ride('a', 'b'), ride('a', 'b', { city: 'budapest' } as Partial<Trip>), ride('a', 'b', { categoryId: 'cat-bus' } as Partial<Trip>)]
     expect(lineTrips(line, trips)).toHaveLength(2)
-    expect(findLine([line], tripLineIdentity({ mode: 'city', transitType: 'tram', city: 'BUDAPEST', line: '4' }))?.id).toBe('l1')
-    expect(findLine([line], tripLineIdentity({ mode: 'city', transitType: 'tram', city: 'Budapést', line: '4' }))).toBeUndefined()
+    expect(findLine([line], tripLineIdentity({ mode: 'transit', categoryId: 'cat-tram', city: 'BUDAPEST', line: '4' }))?.id).toBe('l1')
+    expect(findLine([line], tripLineIdentity({ mode: 'transit', categoryId: 'cat-tram', city: 'Budapést', line: '4' }))).toBeUndefined()
     expect(findLine([{ ...line, deleted: true }], tripLineIdentity(ride('a', 'b')))).toBeUndefined()
   })
 
   it('matches long-distance trips by subtype, company, line type and line name', () => {
-    const long: SavedLine = { ...line, mode: 'long', subtype: 'train', city: '', company: 'MÁV', lineType: 'IC', line: 'Tokaj' }
-    const t = { mode: 'long', longType: 'train', company: 'máv', lineType: 'ic', lineName: 'tokaj', from: 'x', to: 'y' } as Trip
+    const long: SavedLine = { ...line, categoryId: 'cat-train', city: '', company: 'MÁV', line: 'Tokaj' }
+    const t = { mode: 'transit', categoryId: 'cat-train', city: '', company: 'máv', line: 'tokaj', from: 'x', to: 'y' } as Trip
     expect(lineTrips(long, [t])).toHaveLength(1)
     expect(lineTrips(long, [{ ...t, company: 'MAV' } as Trip])).toHaveLength(0)
-    expect(lineTrips(long, [{ ...t, lineType: 'Sebesvonat' } as Trip])).toHaveLength(0)
-    expect(lineTrips(long, [{ ...t, longType: 'coach' } as Trip])).toHaveLength(0)
+    expect(lineTrips(long, [{ ...t, categoryId: 'cat-coach' } as Trip])).toHaveLength(0)
   })
 
   it('counts a ride on every segment between its endpoints, per direction', () => {
@@ -103,7 +100,7 @@ describe('saved lines', () => {
 
   it('matches every number of a line and counts each on its own route', () => {
     const l = multi([{ line: '4-6', stops: ['A', 'B', 'C', 'D', 'E'], skip: [0, 4] }, { line: '4E', stops: ['A', 'B', 'C', 'D', 'E'], skip: [2] }])
-    expect(findLine([l], tripLineIdentity({ mode: 'city', transitType: 'tram', city: 'Budapest', line: '4e' }))?.id).toBe('l1')
+    expect(findLine([l], tripLineIdentity({ mode: 'transit', categoryId: 'cat-tram', city: 'Budapest', line: '4e' }))?.id).toBe('l1')
     const load = lineLoad(l, [ride('A', 'E'), ride('B', 'D', { line: '4-6' }), ride('A', 'E', { line: '4-6' }), ride('A', 'D', { line: '4E' }), ride('C', 'E', { line: '4E' })])
     expect(Object.fromEntries(load.byRoute[1])).toEqual({ [edgeKey('B', 'C')]: 1, [edgeKey('C', 'D')]: 1 })
     expect(Object.fromEntries(load.byRoute[2])).toEqual({ [edgeKey('A', 'B')]: 1, [edgeKey('B', 'C')]: 1, [edgeKey('C', 'D')]: 1 })
@@ -191,7 +188,7 @@ describe('saved line dedupe', () => {
   it('keeps the older of two copies of the same line after a sync', async () => {
     const { dedupe } = await import('../db/merge')
     const copy = { ...line, id: 'l2', createdAt: 5, city: 'BUDAPEST', stops: ['x', 'y'] }
-    const ds = { trips: [], vehicleTypes: [], vehicleUnits: [], people: [], flights: [], airports: [], lines: [line, copy], places: [], stops: [] }
+    const ds = { trips: [], vehicleTypes: [], vehicleUnits: [], people: [], flights: [], airports: [], lines: [line, copy], places: [], stops: [], categories: [] }
     const { dataset, changed } = dedupe(ds, 9)
     expect(dataset.lines.filter((l) => !l.deleted).map((l) => l.id)).toEqual(['l1'])
     expect(changed.lines.find((l) => l.id === 'l2')).toEqual({ ...copy, deleted: true, updatedAt: 9 })

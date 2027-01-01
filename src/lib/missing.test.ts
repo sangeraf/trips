@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { Flight, Trip } from '../db/types'
-import { flightMissing, tripMissing } from './missing'
+import { flightMissing, tripMissing as missing } from './missing'
+import { BUILTIN_CATEGORIES, categoryMap } from './categories'
+
+const cats = categoryMap(BUILTIN_CATEGORIES)
+const tripMissing = (t: Trip, p: Parameters<typeof missing>[1]) => missing(t, p, cats)
 
 const base = { id: 'x', createdAt: 0, updatedAt: 0, date: '2026-12-26', departureTime: '10:00', arrivalTime: '10:30', durationMin: 30, vehicleUnitId: null, companionIds: [], notes: '' }
 const addr = (city: string, street: string) => ({ country: 'HU', zip: '', city, street })
@@ -8,7 +12,7 @@ const none = new Map()
 
 describe('missing details', () => {
   it('needs times and the mode fields, not vehicle or companions', () => {
-    const city = { ...base, mode: 'city', transitType: 'bus', city: 'Budapest', line: '7', from: 'A', to: 'B', carriage: '', seatColor: '' } as Trip
+    const city = { ...base, mode: 'transit', categoryId: 'cat-bus', city: 'Budapest', line: '7', company: '', number: '', from: 'A', to: 'B', distanceKm: null, actualDeparture: '', actualArrival: '', actualDurationMin: null, delayMin: null } as Trip
     expect(tripMissing(city, none)).toBe(false)
     expect(tripMissing({ ...city, arrivalTime: '' } as Trip, none)).toBe(true)
     expect(tripMissing({ ...city, line: ' ' } as Trip, none)).toBe(true)

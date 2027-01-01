@@ -1,41 +1,28 @@
-import type { CityType, LongType, LineRoute, Mode, SavedLine, StopDir, StopRef, Trip } from '../db/types'
+import type { LineRoute, Mode, SavedLine, StopDir, StopRef, Trip } from '../db/types'
 import type { Option } from './suggest'
 import { clean } from './text'
 
 /** Lines and stops match ignoring case only; accents, spaces and punctuation count. */
 export const sameText = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
-export type LineIdentity = Pick<SavedLine, 'mode' | 'subtype' | 'city' | 'company' | 'line'> & { lineType?: string }
+export type LineIdentity = Pick<SavedLine, 'categoryId' | 'city' | 'company' | 'line'>
 
 interface LineFields {
   mode: Mode
-  transitType?: CityType
-  longType?: LongType
+  categoryId?: string
   city?: string
   company?: string
-  lineType?: string
   line?: string
-  lineName?: string
 }
 
-/** City: subtype + city + line number. Long distance: subtype + company + line type + line name. */
+/** Category + city + company + line number or name. */
 export function tripLineIdentity(t: LineFields): LineIdentity | null {
-  if (t.mode === 'city' && t.transitType && t.line)
-    return { mode: 'city', subtype: t.transitType, city: t.city ?? '', company: '', lineType: '', line: t.line }
-  if (t.mode === 'long' && t.longType && t.lineName)
-    return { mode: 'long', subtype: t.longType, city: '', company: t.company ?? '', lineType: t.lineType ?? '', line: t.lineName }
-  return null
+  if (t.mode !== 'transit' || !t.categoryId || !t.line) return null
+  return { categoryId: t.categoryId, city: t.city ?? '', company: t.company ?? '', line: t.line }
 }
 
 export function sameLine(a: LineIdentity, b: LineIdentity): boolean {
-  return (
-    a.mode === b.mode &&
-    a.subtype === b.subtype &&
-    sameText(a.line, b.line) &&
-    (a.mode === 'city'
-      ? sameText(a.city, b.city)
-      : sameText(a.company, b.company) && sameText(a.lineType ?? '', b.lineType ?? ''))
-  )
+  return a.categoryId === b.categoryId && sameText(a.line, b.line) && sameText(a.city, b.city) && sameText(a.company, b.company)
 }
 
 export type LineRoutes = Pick<SavedLine, 'line' | 'stops' | 'dirs' | 'skip' | 'color' | 'kms' | 'stubs' | 'more'>
@@ -175,7 +162,7 @@ export function lineLoad(l: LineRoutes, trips: Trip[]): LineLoad {
     if (t.mode === 'car') continue
     const n = Math.max(0, routeIndex(l, tripLineIdentity(t)?.line ?? ''))
     const walk = walks[n]
-    const [from, to] = t.mode === 'city' ? [end(t.from, t.fromStop), end(t.to, t.toStop)] : [t.from, t.to]
+    const [from, to] = t.mode === 'transit' ? [end(t.from, t.fromStop), end(t.to, t.toStop)] : ['', '']
     const passed = runs[n].pass.has(low(from)) || runs[n].pass.has(low(to))
     const path = passed ? null : ridePath(walk, from, to)
     if (!path) unmatched.push(t)

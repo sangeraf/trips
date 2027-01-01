@@ -13,7 +13,7 @@ import {
   updateVehicleType,
   updateVehicleUnit,
 } from './repo'
-import type { CityTrip, Dataset } from './types'
+import type { TransitTrip, Dataset } from './types'
 
 let d: TripsDb
 let n = 0
@@ -26,10 +26,10 @@ const live = <T extends { deleted?: boolean }>(xs: T[]) => xs.filter((x) => !x.d
 
 describe('saveTrip', () => {
   it('reuses vehicles per mode and subtype and never mixes modes', async () => {
-    const city = { ...emptyDraft('city'), transitType: 'tram' as const, manufacturer: 'Ganz', model: 'CSMG', licence: '1301' }
+    const city = { ...emptyDraft('transit'), categoryId: 'cat-tram' as const, manufacturer: 'Ganz', model: 'CSMG', licence: '1301' }
     const t1 = await saveTrip(city, d)
     const t2 = await saveTrip({ ...city, licence: '1301 ' }, d)
-    await saveTrip({ ...city, transitType: 'bus' }, d)
+    await saveTrip({ ...city, categoryId: 'cat-bus' }, d)
     await saveTrip({ ...emptyDraft('car'), manufacturer: 'ganz', model: 'csmg', licence: '1301' }, d)
     const ds = await loadAll(d)
     expect(ds.vehicleTypes.map((t) => t.pool).sort()).toEqual(['bus', 'car', 'tram'])
@@ -50,14 +50,14 @@ describe('saveTrip', () => {
   })
 
   it('calculates duration unless entered manually', async () => {
-    const base = { ...emptyDraft('city'), departureTime: '23:50', arrivalTime: '00:20' }
+    const base = { ...emptyDraft('transit'), departureTime: '23:50', arrivalTime: '00:20' }
     expect((await saveTrip(base, d)).durationMin).toBe(30)
     expect((await saveTrip({ ...base, durationMin: 45, durationManual: true }, d)).durationMin).toBe(45)
     expect((await saveTrip({ ...base, durationMin: null, durationManual: true }, d)).durationMin).toBeNull()
   })
 
   it('stores no manual flags; a duration equal to the calculated one follows the times when edited', async () => {
-    const base = { ...emptyDraft('city'), departureTime: '10:00', arrivalTime: '10:30' }
+    const base = { ...emptyDraft('transit'), departureTime: '10:00', arrivalTime: '10:30' }
     const typedSame = await saveTrip({ ...base, durationMin: 30, durationManual: true }, d)
     expect(typedSame).not.toHaveProperty('durationManual')
     const ds = await loadAll(d)
@@ -68,35 +68,35 @@ describe('saveTrip', () => {
   })
 
   it('drops the old manual flags of synced records', async () => {
-    const t = { ...(await saveTrip({ ...emptyDraft('city'), departureTime: '10:00', arrivalTime: '10:30' }, d)), durationManual: true, updatedAt: Date.now() + 1000 }
-    await mergeIntoLocal({ trips: [t], vehicleTypes: [], vehicleUnits: [], people: [], flights: [], airports: [], lines: [], places: [], stops: [] }, d)
+    const t = { ...(await saveTrip({ ...emptyDraft('transit'), departureTime: '10:00', arrivalTime: '10:30' }, d)), durationManual: true, updatedAt: Date.now() + 1000 }
+    await mergeIntoLocal({ trips: [t], vehicleTypes: [], vehicleUnits: [], people: [], flights: [], airports: [], lines: [], places: [], stops: [], categories: [] }, d)
     expect((await loadAll(d)).trips[0]).not.toHaveProperty('durationManual')
   })
 })
 
 describe('bus body types', () => {
   it('treat standard and articulated versions as separate types, only for buses and trolleybuses', async () => {
-    const bus = { ...emptyDraft('city'), transitType: 'bus' as const, manufacturer: 'Mercedes', model: 'Citaro' }
+    const bus = { ...emptyDraft('transit'), categoryId: 'cat-bus' as const, manufacturer: 'Mercedes', model: 'Citaro' }
     await saveTrip({ ...bus, bodyType: 'standard' }, d)
     await saveTrip({ ...bus, bodyType: 'articulated' }, d)
     await saveTrip({ ...bus, bodyType: 'Double decker' }, d)
-    await saveTrip({ ...bus, transitType: 'tram', bodyType: 'articulated' }, d)
-    await saveTrip({ ...bus, transitType: 'trolleybus', bodyType: 'articulated' }, d)
+    await saveTrip({ ...bus, categoryId: 'cat-tram', bodyType: 'articulated' }, d)
+    await saveTrip({ ...bus, categoryId: 'cat-trolleybus', bodyType: 'articulated' }, d)
     const types = (await loadAll(d)).vehicleTypes
     expect(types.map((t) => t.bodyType).sort()).toEqual(['', 'Double decker', 'articulated', 'articulated', 'standard'])
   })
 })
 
 describe('HÉV details', () => {
-  it('keeps carriage and seat colour only for commuter trips', async () => {
-    const hev = { ...emptyDraft('city'), transitType: 'commuter' as const, carriage: '2', seatColor: 'mav' }
+  it('keeps carriage and seat colour when the trip is moved to another category', async () => {
+    const hev = { ...emptyDraft('transit'), categoryId: 'cat-hev' as const, carriage: '2', seatColor: 'mav' }
     const a = await saveTrip(hev, d)
-    const b = await saveTrip({ ...hev, transitType: 'bus' }, d)
+    const b = await saveTrip({ ...hev, categoryId: 'cat-bus' }, d)
     expect(a).toMatchObject({ carriage: '2', seatColor: 'mav' })
-    expect(b).toMatchObject({ carriage: '', seatColor: '' })
+    expect(b).toMatchObject({ carriage: '2', seatColor: 'mav' })
   })
   it('lists seat colours and carriages per reg. number', async () => {
-    const hev = { ...emptyDraft('city'), transitType: 'commuter' as const, manufacturer: 'MÁV', model: 'MIX', licence: '912' }
+    const hev = { ...emptyDraft('transit'), categoryId: 'cat-hev' as const, manufacturer: 'MÁV', model: 'MIX', licence: '912' }
     await saveTrip({ ...hev, seatColor: 'brown', carriage: '1' }, d)
     await saveTrip({ ...hev, seatColor: 'brown', carriage: '2' }, d)
     await saveTrip({ ...hev, seatColor: 'zöld' }, d)
@@ -108,8 +108,8 @@ describe('HÉV details', () => {
 
 describe('renames merge duplicates', () => {
   it('merges vehicle types and relinks trips', async () => {
-    const a = await saveTrip({ ...emptyDraft('city'), manufacturer: 'Ikarus', model: '280', licence: 'ABC-123' }, d)
-    const b = await saveTrip({ ...emptyDraft('city'), manufacturer: 'Ikarsu', model: '280', licence: 'ABC123' }, d)
+    const a = await saveTrip({ ...emptyDraft('transit'), manufacturer: 'Ikarus', model: '280', licence: 'ABC-123' }, d)
+    const b = await saveTrip({ ...emptyDraft('transit'), manufacturer: 'Ikarsu', model: '280', licence: 'ABC123' }, d)
     const ds = await loadAll(d)
     const typo = ds.vehicleTypes.find((t) => t.manufacturer === 'Ikarsu')!
     await updateVehicleType(typo.id, 'Ikarus', '280', '', d)
@@ -121,8 +121,8 @@ describe('renames merge duplicates', () => {
   })
 
   it('moves a licence to another type', async () => {
-    await saveTrip({ ...emptyDraft('city'), manufacturer: 'Solaris', model: 'Urbino', licence: 'X1' }, d)
-    await saveTrip({ ...emptyDraft('city'), manufacturer: 'Mercedes', model: 'Citaro', licence: 'Y1' }, d)
+    await saveTrip({ ...emptyDraft('transit'), manufacturer: 'Solaris', model: 'Urbino', licence: 'X1' }, d)
+    await saveTrip({ ...emptyDraft('transit'), manufacturer: 'Mercedes', model: 'Citaro', licence: 'Y1' }, d)
     const ds = await loadAll(d)
     const sol = ds.vehicleTypes.find((t) => t.manufacturer === 'Solaris')!
     const y1 = ds.vehicleUnits.find((u) => u.licence === 'Y1')!
@@ -132,7 +132,7 @@ describe('renames merge duplicates', () => {
   })
 
   it('merges people', async () => {
-    await saveTrip({ ...emptyDraft('city'), companions: ['Kati', 'Katalin'] }, d)
+    await saveTrip({ ...emptyDraft('transit'), companions: ['Kati', 'Katalin'] }, d)
     const ds = await loadAll(d)
     await renamePerson(ds.people.find((p) => p.name === 'Katalin')!.id, 'kati', d)
     const after = await loadAll(d)
@@ -143,10 +143,11 @@ describe('renames merge duplicates', () => {
 
 describe('sync merge', () => {
   it('keeps the newest version, honours tombstones and dedupes offline duplicates', async () => {
-    const local = await saveTrip({ ...emptyDraft('city'), line: '4', companions: ['Anna'] }, d)
+    const local = await saveTrip({ ...emptyDraft('transit'), line: '4', companions: ['Anna'] }, d)
     const remote: Dataset = {
+      categories: [],
       trips: [
-        { ...(local as CityTrip), line: '6', updatedAt: local.updatedAt + 1000, companionIds: ['remote-anna'] },
+        { ...(local as TransitTrip), line: '6', updatedAt: local.updatedAt + 1000, companionIds: ['remote-anna'] },
         { ...local, id: 'gone', deleted: true, updatedAt: 1 },
       ],
       vehicleTypes: [],
@@ -161,7 +162,7 @@ describe('sync merge', () => {
     await mergeIntoLocal(remote, d)
     const ds = await loadAll(d)
     const t = ds.trips.find((x) => x.id === local.id)!
-    expect(t.mode === 'city' && t.line).toBe('6')
+    expect(t.mode === 'transit' && t.line).toBe('6')
     expect(live(ds.people).map((p) => p.id)).toEqual(['remote-anna'])
     expect(t.companionIds).toEqual(['remote-anna'])
     expect(ds.trips.find((x) => x.id === 'gone')?.deleted).toBe(true)
@@ -197,11 +198,10 @@ describe('sync merge', () => {
 
 describe('long-distance trips', () => {
   const draft = () => ({
-    ...emptyDraft('long'),
-    longType: 'train' as const,
+    ...emptyDraft('transit'),
+    categoryId: 'cat-train',
     company: 'MÁV',
-    lineType: 'InterCity',
-    lineName: 'Hernád',
+    line: 'Hernád',
     number: '560',
     from: 'Budapest-Keleti',
     to: 'Miskolc-Tiszai',
@@ -217,21 +217,21 @@ describe('long-distance trips', () => {
 
   it('stores scheduled and actual durations and a signed delay', async () => {
     const t = await saveTrip(draft(), d)
-    expect(t).toMatchObject({ mode: 'long', durationMin: 50, actualDurationMin: 65, delayMin: 20 })
+    expect(t).toMatchObject({ mode: 'transit', durationMin: 50, actualDurationMin: 65, delayMin: 20 })
     const early = await saveTrip({ ...draft(), actualArrival: '23:46' }, d)
-    expect(early.mode === 'long' && early.delayMin).toBe(-4)
+    expect(early.mode === 'transit' && early.delayMin).toBe(-4)
     const manual = await saveTrip({ ...draft(), actualDurationMin: 70, actualDurationManual: true }, d)
-    expect(manual.mode === 'long' && manual.actualDurationMin).toBe(70)
+    expect(manual.mode === 'transit' && manual.actualDurationMin).toBe(70)
   })
 
   it('shares one physical vehicle between city and long-distance trips of the same pool', async () => {
     const flirt = { manufacturer: 'Stadler', model: 'FLIRT', licence: '415 001' }
     const ic = await saveTrip({ ...draft(), ...flirt }, d)
-    const hev = await saveTrip({ ...emptyDraft('city'), transitType: 'commuter', ...flirt }, d)
-    const metro = await saveTrip({ ...emptyDraft('city'), transitType: 'metro', ...flirt }, d)
-    const coach = await saveTrip({ ...draft(), longType: 'coach', manufacturer: 'Mercedes', model: 'Citaro', licence: 'ABC-123' }, d)
-    const bus = await saveTrip({ ...emptyDraft('city'), transitType: 'bus', manufacturer: 'Mercedes', model: 'Citaro', licence: 'abc 123' }, d)
-    await saveTrip({ ...emptyDraft('city'), transitType: 'tram', ...flirt }, d)
+    const hev = await saveTrip({ ...emptyDraft('transit'), categoryId: 'cat-hev', ...flirt }, d)
+    const metro = await saveTrip({ ...emptyDraft('transit'), categoryId: 'cat-metro', ...flirt }, d)
+    const coach = await saveTrip({ ...draft(), categoryId: 'cat-coach', manufacturer: 'Mercedes', model: 'Citaro', licence: 'ABC-123' }, d)
+    const bus = await saveTrip({ ...emptyDraft('transit'), categoryId: 'cat-bus', manufacturer: 'Mercedes', model: 'Citaro', licence: 'abc 123' }, d)
+    await saveTrip({ ...emptyDraft('transit'), categoryId: 'cat-tram', ...flirt }, d)
     expect(hev.vehicleUnitId).toBe(ic.vehicleUnitId)
     expect(metro.vehicleUnitId).toBe(ic.vehicleUnitId)
     expect(bus.vehicleUnitId).toBe(coach.vehicleUnitId)
@@ -243,10 +243,10 @@ describe('long-distance trips', () => {
     const t = await saveTrip(draft(), d)
     const ds = await loadAll(d)
     const back = tripToDraft(t, ds)
-    expect(back).toMatchObject({ lineType: 'InterCity', lineName: 'Hernád', number: '560', actualArrival: '00:10', licence: '470 001', distanceKm: 183 })
+    expect(back).toMatchObject({ categoryId: 'cat-train', line: 'Hernád', number: '560', actualArrival: '00:10', licence: '470 001', distanceKm: 183 })
     const again = await saveTrip({ ...back, actualArrival: '23:50' }, d)
     expect(again.id).toBe(t.id)
-    expect(again.mode === 'long' && again.delayMin).toBe(0)
+    expect(again.mode === 'transit' && again.delayMin).toBe(0)
   })
 
   it('is kept by JSON backup and exported to CSV', async () => {
@@ -255,6 +255,6 @@ describe('long-distance trips', () => {
     expect(parseBackup(exportJson(ds)).trips).toHaveLength(1)
     const csv = exportCsv(ds)
     expect(csv.split('\n')[0]).toContain('actual_arrival')
-    expect(csv).toContain('InterCity')
+    expect(csv).toContain('Hernád')
   })
 })

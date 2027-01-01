@@ -23,21 +23,21 @@ describe('sortAgg', () => {
 })
 
 describe('long-distance stats', () => {
-  const trip = (lineName: string, delayMin: number | null, actualDurationMin: number | null = null, number = '1') =>
-    ({ mode: 'long', longType: 'train', company: 'MÁV', lineType: 'IC', lineName, number, delayMin, durationMin: 60, actualDurationMin }) as Trip
+  const trip = (line: string, delayMin: number | null, actualDurationMin: number | null = null, number = '1') =>
+    ({ mode: 'transit', categoryId: 'cat-train', city: '', company: 'MÁV', line, number, delayMin, durationMin: 60, actualDurationMin }) as Trip
   it('uses the actual duration for elapsed time when known', () => {
     expect(elapsedMin(trip('1', null, 75))).toBe(75)
     expect(elapsedMin(trip('1', null))).toBe(60)
   })
   it('groups lines by company, type and line name, never by service number', () => {
     expect(lineKey(trip('Tokaj', 0, null, '236'))?.[0]).toEqual(lineKey(trip('Tokaj', 5, null, '238'))?.[0])
-    expect(lineKey(trip('Tokaj', 0))?.[0].label).toBe('MÁV IC Tokaj')
-    expect(lineKey(trip('', 0))?.[0].label).toBe('MÁV IC')
-    expect(lineKey({ ...trip('', 0), lineType: '' } as Trip)?.[0].label).toBe('MÁV')
+    expect(lineKey(trip('Tokaj', 0))?.[0].label).toBe('Tokaj')
+    expect(lineKey(trip('', 0))).toBeNull()
+    expect(lineKey({ ...trip('Tokaj', 0), categoryId: 'cat-coach' } as Trip)?.[0].key).not.toBe(lineKey(trip('Tokaj', 0))?.[0].key)
     expect(lineKey(trip('Tokaj', 0))?.[0].key).not.toBe(lineKey(trip('Hernád', 0))?.[0].key)
   })
   it('averages delays, counts on-time trips and ranks lines by average delay', () => {
-    const s = delayStats([trip('1', 10), trip('1', 20), trip('2', -2), trip('2', 5), trip('3', null)], (t) => (t.mode === 'long' ? t.lineName : ''))
+    const s = delayStats([trip('1', 10), trip('1', 20), trip('2', -2), trip('2', 5), trip('3', null)], (t) => (t.mode === 'transit' ? t.line : ''))
     expect(s).toMatchObject({ count: 4, avg: 8.25, onTime: 2, max: 20 })
     expect(s.byLine.map((l) => [l.label, l.avg])).toEqual([['1', 15], ['2', 1.5]])
   })
@@ -45,7 +45,7 @@ describe('long-distance stats', () => {
 
 describe('byWeekday', () => {
   it('buckets trips Monday first and keeps empty days', () => {
-    const d = (date: string) => ({ date, mode: 'city', durationMin: 10 }) as unknown as Trip
+    const d = (date: string) => ({ date, mode: 'transit', durationMin: 10 }) as unknown as Trip
     const w = byWeekday([d('2026-11-23'), d('2026-11-29'), d('2026-11-30'), d('2026-13-01'), d('')])
     expect(w.map((x) => x.count)).toEqual([2, 0, 0, 0, 0, 0, 1])
   })
@@ -53,7 +53,7 @@ describe('byWeekday', () => {
 
 describe('trip order', () => {
   const trip = (id: string, createdAt: number, x: Partial<Record<string, unknown>> = {}) =>
-    ({ id, mode: 'city', date: '2026-12-21', departureTime: '', arrivalTime: '', durationMin: null, createdAt, ...x }) as unknown as Trip
+    ({ id, mode: 'transit', date: '2026-12-21', departureTime: '', arrivalTime: '', durationMin: null, createdAt, ...x }) as unknown as Trip
   it('starts at the departure, else the arrival less the duration, else the arrival', () => {
     expect(startMin(trip('a', 1, { departureTime: '08:00', arrivalTime: '09:00' }))).toBe(480)
     expect(startMin(trip('a', 1, { arrivalTime: '09:00', durationMin: 30 }))).toBe(510)

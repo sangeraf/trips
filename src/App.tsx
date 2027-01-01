@@ -33,7 +33,7 @@ type TripsPage = 'list' | 'lines' | 'stops' | 'stats'
 type CarsPage = 'list' | 'places' | 'stats'
 type View = `trips:${TripsPage}` | `cars:${CarsPage}` | `flights:${Page}` | 'vehicles' | 'people' | 'settings'
 /** Car trips have their own tab and statistics, like flights. */
-const TRIP_MODES: Mode[] = ['city', 'long']
+const TRIP_MODES: Mode[] = ['transit']
 const CAR_MODES: Mode[] = ['car']
 
 /** Compact page switch that lives in the sticky top bar. */
@@ -73,7 +73,6 @@ export default function App() {
   const [flightsPage, setFlightsPage] = useState<Page>('list')
   const [tripsPage, setTripsPage] = useState<TripsPage>('list')
   const [carsPage, setCarsPage] = useState<CarsPage>('list')
-  const [chooser, setChooser] = useState(false)
   const [formKey, setFormKey] = useState(0)
   const textSize = useSettings((s) => s.textSize)
   useEffect(() => {
@@ -99,7 +98,6 @@ export default function App() {
   }
   useBackStep(!!draft, () => setDraft(null))
   useBackStep(!!flightDraft, () => setFlightDraft(null))
-  useBackStep(chooser, () => setChooser(false))
 
   useEffect(() => startAutoSync(), [])
   // Links city stops saved before 0.27 (or synced from an older version) to stop groups.
@@ -121,7 +119,6 @@ export default function App() {
   }, [])
 
   const openNew = (mode: Mode) => {
-    setChooser(false)
     setFormKey((k) => k + 1)
     setDraft(emptyDraft(mode))
     window.scrollTo(0, 0)
@@ -205,7 +202,6 @@ export default function App() {
               className={`-m-2 rounded-full p-2 ${tab === 'settings' ? 'bg-white/20' : 'active:bg-white/20'}`}
               onClick={() => {
                 go({ tab: 'settings' })
-                setChooser(false)
               }}
             >
               <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -280,20 +276,10 @@ export default function App() {
 
       {view === 'trips:list' && (
         <div className="fixed bottom-20 right-4 z-30 flex flex-col items-end gap-2 pb-[env(safe-area-inset-bottom)] sm:right-[max(1rem,calc(50%-20rem))]">
-          {chooser && (
-            <>
-              <button className="rounded-full bg-white px-4 py-2 font-medium text-teal-800 shadow-lg dark:bg-slate-700 dark:text-white" onClick={() => openNew('city')}>
-                {t('app.newCity')}
-              </button>
-              <button className="rounded-full bg-white px-4 py-2 font-medium text-teal-800 shadow-lg dark:bg-slate-700 dark:text-white" onClick={() => openNew('long')}>
-                {t('app.newLong')}
-              </button>
-            </>
-          )}
           <button
             aria-label={t('app.newTrip')}
-            className={`h-14 w-14 rounded-full bg-teal-700 text-3xl text-white shadow-lg transition-transform active:bg-teal-800 ${chooser ? 'rotate-45' : ''}`}
-            onClick={() => setChooser(!chooser)}
+            className="h-14 w-14 rounded-full bg-teal-700 text-3xl text-white shadow-lg active:bg-teal-800"
+            onClick={() => openNew('transit')}
           >
             +
           </button>
@@ -308,7 +294,6 @@ export default function App() {
                 key={x}
                 onClick={() => {
                   go({ tab: x })
-                  setChooser(false)
                 }}
                 className={`min-w-0 flex-1 px-0.5 py-3 text-xs font-medium leading-tight [hyphens:auto] ${tab === x ? 'text-teal-700 dark:text-teal-400' : 'text-slate-500'}`}
               >

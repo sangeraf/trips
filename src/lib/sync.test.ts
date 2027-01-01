@@ -41,10 +41,10 @@ describe('syncWithGitHub', () => {
   it('pushes local data, then pulls changes made on another device', async () => {
     const gh = fakeGitHub()
     vi.stubGlobal('fetch', gh.fetchMock)
-    await saveTrip({ ...emptyDraft('city'), date: '2026-03-01', line: '4', companions: ['Anna'] })
+    await saveTrip({ ...emptyDraft('transit'), date: '2026-03-01', line: '4', companions: ['Anna'] })
     await saveTrip({ ...emptyDraft('car'), date: '2025-12-31', driver: 'Béla', manufacturer: 'Skoda' })
-    expect((await syncWithGitHub(cfg)).pushed).toBe(4)
-    expect([...gh.files.keys()].sort()).toEqual(['cars/2025.json', 'people.json', 'trips/2026.json', 'vehicles.json'])
+    expect((await syncWithGitHub(cfg)).pushed).toBe(5)
+    expect([...gh.files.keys()].sort()).toEqual(['cars/2025.json', 'categories.json', 'people.json', 'trips/2026.json', 'vehicles.json'])
     expect((await syncWithGitHub(cfg)).pushed).toBe(0)
 
     const other = JSON.parse(gh.files.get('trips/2026.json')!.text)
@@ -53,7 +53,7 @@ describe('syncWithGitHub', () => {
     gh.files.set('trips/2026.json', { sha: 'other', text: JSON.stringify(other) })
     await syncWithGitHub(cfg)
     const trip = (await loadAll()).trips.find((t) => t.date === '2026-03-01')!
-    expect(trip.mode === 'city' && trip.line).toBe('6')
+    expect(trip.mode === 'transit' && trip.line).toBe('6')
   })
 
   it('moves 0.24 car trips into cars/ as addresses and empties their old file', async () => {
@@ -93,7 +93,7 @@ describe('syncWithGitHub', () => {
     vi.stubGlobal('fetch', gh.fetchMock)
     await saveFlight({ ...emptyFlightDraft(), date: '2026-05-01', from: 'BUD', to: 'LTN', companions: ['Anna'] }, 1450)
     await syncWithGitHub(cfg)
-    expect([...gh.files.keys()].sort()).toEqual(['flights/2026.json', 'people.json', 'vehicles.json'])
+    expect([...gh.files.keys()].sort()).toEqual(['categories.json', 'flights/2026.json', 'people.json', 'vehicles.json'])
     const remote = JSON.parse(gh.files.get('flights/2026.json')!.text)
     remote.flights[0].airline = 'Wizz Air'
     remote.flights[0].updatedAt += 10_000
@@ -113,7 +113,7 @@ describe('syncWithGitHub', () => {
       return gh.fetchMock(url, init)
     })
     vi.stubGlobal('fetch', racing)
-    await saveTrip({ ...emptyDraft('city'), companions: ['Anna'] })
+    await saveTrip({ ...emptyDraft('transit'), companions: ['Anna'] })
     await syncWithGitHub(cfg)
     expect(JSON.parse(gh.files.get('people.json')!.text).people).toHaveLength(1)
   })
@@ -122,7 +122,7 @@ describe('syncWithGitHub', () => {
     const gh = fakeGitHub()
     gh.setPrivate(false)
     vi.stubGlobal('fetch', gh.fetchMock)
-    await saveTrip(emptyDraft('city'))
+    await saveTrip(emptyDraft('transit'))
     await expect(syncWithGitHub(cfg)).rejects.toThrow(/public/)
     expect(gh.files.size).toBe(0)
   })
@@ -132,7 +132,7 @@ describe('syncWithGitHub', () => {
     vi.stubGlobal('fetch', gh.fetchMock)
     const newer = JSON.stringify({ format: FORMAT + 1, people: [{ id: 'p1', name: 'Anna', createdAt: 1, updatedAt: 1 }] })
     gh.files.set('people.json', { sha: 'old', text: newer })
-    await saveTrip(emptyDraft('city'))
+    await saveTrip(emptyDraft('transit'))
     await expect(syncWithGitHub(cfg)).rejects.toThrow()
     expect([...gh.files.keys()]).toEqual(['people.json'])
     expect(gh.files.get('people.json')?.text).toBe(newer)

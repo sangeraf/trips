@@ -1,3 +1,4 @@
+import type { Category } from '../db/types'
 import { avgMin, type Agg } from '../lib/stats'
 import { formatDuration } from '../lib/duration'
 import i18n from 'i18next'
@@ -55,16 +56,22 @@ export function seatColorFromText(text: string): string {
 }
 
 /** Numeric HÉV carriages read as "2. kocsi" / "Carriage 2"; custom values as typed. */
-export function subtypeLabel(mode: Mode, sub: string, short = false): string {
-  const group = mode === 'car' ? 'carType' : mode === 'city' ? (short ? 'cityTypeShort' : 'cityType') : short ? 'longTypeShort' : 'longType'
-  return i18n.t(`${group}.${sub}`)
+/** A car trip's car type, or a transit trip's category. */
+export function subtypeLabel(mode: Mode, sub: string, cats: Map<string, Category>): string {
+  return mode === 'car' ? i18n.t(`carType.${sub}`) : categoryLabel(cats.get(sub))
 }
 
-/** A line as shown in rankings: "Villamos 4 · Budapest", "InterCity 560 · MÁV". */
-export function lineLabel(t: Trip, tr: (key: string) => string = (k) => i18n.t(k)): string {
-  if (t.mode === 'city') return `${tr(`cityTypeShort.${t.transitType}`)} ${t.line}${t.city ? ` · ${t.city}` : ''}`
-  if (t.mode === 'long') return [t.company, t.lineType, t.lineName].filter(Boolean).join(' ')
-  return ''
+/** A category's own name, else the built-in one's in the app's language. */
+export function categoryLabel(c: Pick<Category, 'id' | 'name'> | undefined, tr: (key: string) => string = (k) => i18n.t(k)): string {
+  if (!c) return tr('category.unknown')
+  return c.name || tr(`category.${c.id}`)
+}
+
+/** A line as shown in rankings: "Villamos 4 · Budapest", "IC 560 · MÁV". */
+export function lineLabel(t: Trip, cats: Map<string, Category>, tr: (key: string) => string = (k) => i18n.t(k)): string {
+  if (t.mode !== 'transit') return ''
+  const where = [t.city, t.company].filter(Boolean).join(', ')
+  return `${categoryLabel(cats.get(t.categoryId), tr)} ${t.line}${where ? ` · ${where}` : ''}`
 }
 
 export function carriageLabel(stored: string, tr: (key: string, o: { n: string }) => string = (k, o) => i18n.t(k, o)): string {

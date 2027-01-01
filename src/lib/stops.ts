@@ -4,7 +4,7 @@ import { isJunction, isTwin, lineRoutes, sameText } from './lines'
 const low = (s: string) => s.trim().toLowerCase()
 
 /** FNV-1a, so ids of groups made from old data are the same on every device. */
-function hash(s: string): string {
+export function hash(s: string): string {
   let h = 0x811c9dc5
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0
   return h.toString(36)
@@ -99,7 +99,7 @@ export function linkStops(ds: Pick<Dataset, 'trips' | 'lines' | 'stops'>, findLi
   const lines: SavedLine[] = []
   const lineNow = new Map<string, SavedLine>()
   for (const l of ds.lines ?? []) {
-    if (l.deleted || l.mode !== 'city') continue
+    if (l.deleted) continue
     let refs = l.stopRefs
     for (const s of lineStopTexts(l)) {
       if (ok(refs?.[low(s)])) continue
@@ -113,7 +113,7 @@ export function linkStops(ds: Pick<Dataset, 'trips' | 'lines' | 'stops'>, findLi
   }
   const trips: Trip[] = []
   for (const t of ds.trips) {
-    if (t.deleted || t.mode !== 'city') continue
+    if (t.deleted || t.mode !== 'transit') continue
     let next = t
     for (const side of ['from', 'to'] as const) {
       const key = side === 'from' ? 'fromStop' : 'toStop'
@@ -172,14 +172,14 @@ export function withStopNames<D extends Pick<Dataset, 'trips' | 'lines' | 'stops
   if (!ds.stops?.length) return ds
   const groups = stopMap(ds.stops)
   const trips = ds.trips.map((t) => {
-    if (t.mode !== 'city') return t
+    if (t.mode !== 'transit') return t
     const from = stopText(groups, t.from, t.fromStop)
     const to = stopText(groups, t.to, t.toStop)
     const [fromStop, toStop] = [live(groups, t.fromStop), live(groups, t.toStop)]
     return from === t.from && to === t.to && fromStop === t.fromStop && toStop === t.toStop ? t : { ...t, from, to, fromStop, toStop }
   })
   const lines = ds.lines.map((l) => {
-    if (l.mode !== 'city' || !l.stopRefs) return l
+    if (!l.stopRefs) return l
     const r = renameLine(l, groups)
     return { ...r, stopRefs: Object.fromEntries(Object.entries(r.stopRefs!).map(([k, x]) => [k, live(groups, x)!])) }
   })
@@ -189,6 +189,6 @@ export function withStopNames<D extends Pick<Dataset, 'trips' | 'lines' | 'stops
 /** City trips per stop group. */
 export function stopUses(trips: Trip[]): Map<string, number> {
   const m = new Map<string, number>()
-  for (const x of trips) if (!x.deleted && x.mode === 'city') for (const r of [x.fromStop, x.toStop]) if (r) m.set(r.group, (m.get(r.group) ?? 0) + 1)
+  for (const x of trips) if (!x.deleted && x.mode === 'transit') for (const r of [x.fromStop, x.toStop]) if (r) m.set(r.group, (m.get(r.group) ?? 0) + 1)
   return m
 }

@@ -1,3 +1,5 @@
+import { CategoriesView } from './CategoriesView'
+import { useBackStep } from '../lib/back'
 import { useMemo, useRef, useState } from 'react'
 import { Autocomplete } from '../components/Autocomplete'
 import { useTranslation } from 'react-i18next'
@@ -23,7 +25,9 @@ export function SettingsView({ ds }: { ds: Dataset }) {
   const [showToken, setShowToken] = useState(false)
   const [importMsg, setImportMsg] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
-  const cities = useMemo(() => cityOptions(ds.trips, 'city'), [ds.trips])
+  const [catsOpen, setCatsOpen] = useState(false)
+  useBackStep(catsOpen, () => setCatsOpen(false))
+  const cities = useMemo(() => cityOptions(ds.trips, 'transit'), [ds.trips])
   const countries = useCountries()
 
   const test = async () => {
@@ -48,8 +52,14 @@ export function SettingsView({ ds }: { ds: Dataset }) {
     }
   }
 
+  if (catsOpen) return <CategoriesView ds={ds} onBack={() => setCatsOpen(false)} />
   return (
     <div className="space-y-6">
+      <Section title={t('categories.title')}>
+        <button type="button" className={`${btnGhostCls} w-full`} onClick={() => setCatsOpen(true)}>
+          {t('categories.title')} →
+        </button>
+      </Section>
       <Section title={t('settings.language')}>
         <Segmented<Lang>
           value={s.lang}
