@@ -1,4 +1,5 @@
-import type { ExtraField, SavedLine, Trip, VehicleType, VehicleUnit } from '../db/types'
+import { typeKey } from '../db/merge'
+import { hasBodyType, type ExtraField, type SavedLine, type Trip, type VehicleType, type VehiclePool, type VehicleUnit } from '../db/types'
 import { findLine, tripLineIdentity, type LineFields } from './lines'
 import { clean, normalize } from './text'
 
@@ -22,7 +23,7 @@ export function upgradeExtrasTrip(t: object, made: Set<string>): void {
     delete r[key]
     if (!v) continue
     const { id } = MIGRATED[key]
-    r.extras = { ...(r.extras as Record<string, string> | undefined), [id]: key === 'seatColor' ? (SEAT_COLOR_HU[v] ?? v) : v }
+    r.extras = { ...(r.extras as Record<string, string> | undefined), [id]: key === 'seatColor' && Object.hasOwn(SEAT_COLOR_HU, v) ? SEAT_COLOR_HU[v] : v }
     made.add(id)
   }
 }
@@ -64,12 +65,12 @@ export function tripTarget(t: Trip, units: Map<string, VehicleUnit>): FieldTarge
   return { ...t, vehicleTypeIds: type ? [type] : [] }
 }
 
-/** The types a vehicle typed in the form matches: same pool, manufacturer and model. */
-export function typedVehicleTypes(types: VehicleType[], pool: string, manufacturer: string, model: string): string[] {
-  const mf = normalize(manufacturer)
-  const md = normalize(model)
-  if (!mf && !md) return []
-  return types.filter((v) => !v.deleted && v.pool === pool && normalize(v.manufacturer) === mf && normalize(v.model) === md).map((v) => v.id)
+/** The type a vehicle typed in the form is saved as (see resolveVehicle). */
+export function typedVehicleTypes(types: VehicleType[], pool: VehiclePool, manufacturer: string, model: string, bodyType: string, licence: string): string[] {
+  const t = { pool, manufacturer: clean(manufacturer), model: clean(model), bodyType: hasBodyType(pool) ? clean(bodyType) : '' }
+  if (!t.manufacturer && !t.model && !t.bodyType && !clean(licence)) return []
+  const k = typeKey(t)
+  return types.filter((v) => !v.deleted && v.pool === pool && typeKey(v) === k).map((v) => v.id)
 }
 
 /** Values used before for a field, most used first. */

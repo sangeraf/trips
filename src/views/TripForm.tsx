@@ -123,7 +123,11 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const [kmFollow, setKmFollow] = useState(() => initial.mode === 'transit' && initial.distanceKm === lineKm)
   const followKm = d.mode === 'transit' && kmFollow
   const out = followKm ? { ...dc, distanceKm: defaultKm } : dc
-  const vehicleTypeIds = useMemo(() => typedVehicleTypes(ds.vehicleTypes, pool, d.manufacturer, d.model), [ds.vehicleTypes, pool, d.manufacturer, d.model])
+  const vehicleTypeIds = useMemo(
+    () =>
+      typedVehicleTypes(ds.vehicleTypes, pool, d.manufacturer, d.model, d.bodyType, d.licence),
+    [ds.vehicleTypes, pool, d.manufacturer, d.model, d.bodyType, d.licence],
+  )
   const shownFields =
     d.mode === 'transit' ? liveFields(ds.fields).filter((x) => keptFields.has(x.id) || fieldApplies(x, { ...cityDc, vehicleTypeIds }, ds.lines)) : []
 

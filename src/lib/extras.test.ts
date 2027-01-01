@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ExtraField, SavedLine } from '../db/types'
-import { cleanExtras, extraOptions, fieldApplies, missingFields, upgradeExtras } from './extras'
+import { cleanExtras, extraOptions, fieldApplies, missingFields, typedVehicleTypes, upgradeExtras } from './extras'
 
 const F = (p: Partial<ExtraField>): ExtraField => ({ id: 'f', name: 'F', all: false, vehicleTypeIds: [], categoryIds: [], lineIds: [], createdAt: 1, updatedAt: 1, ...p })
 
@@ -16,6 +16,11 @@ describe('upgradeExtras', () => {
     expect(trips[1]).toEqual({ id: 'b', mode: 'transit', extras: { 'field-seat-color': 'zöld csíkos' } })
     expect(trips[2]).toEqual({ id: 'c', mode: 'transit' })
     expect(made.map((f) => [f.id, f.name, f.all])).toEqual([['field-carriage', 'Kocsi', true], ['field-seat-color', 'Ülés színe', true]])
+  })
+  it('keeps custom seat colours that look like object keys', () => {
+    const trips: Record<string, unknown>[] = [{ id: 'a', mode: 'transit', seatColor: 'toString' }]
+    upgradeExtras(trips)
+    expect(trips[0].extras).toEqual({ 'field-seat-color': 'toString' })
   })
   it('makes no field without data, and never revives a deleted one', () => {
     expect(upgradeExtras([{ id: 'a', mode: 'transit' }])).toEqual([])
@@ -45,5 +50,15 @@ describe('extra values', () => {
   it('keeps only non-empty values of kept fields', () => {
     expect(cleanExtras({ a: '  x  y ', b: ' ', c: 'z' }, (k) => k !== 'c')).toEqual({ a: 'x y' })
     expect(cleanExtras({ a: '' }, () => true)).toBeUndefined()
+  })
+})
+
+describe('typedVehicleTypes', () => {
+  const v = (id: string, p: object) => ({ id, pool: 'bus', manufacturer: 'Mercedes', model: 'Citaro', bodyType: '', createdAt: 0, updatedAt: 0, ...p }) as never
+  const types = [v('std', { bodyType: 'standard' }), v('art', { bodyType: 'articulated' }), v('none', { manufacturer: '', model: '' })]
+  it('matches the type the vehicle is saved as', () => {
+    expect(typedVehicleTypes(types, 'bus', 'mercedes', 'Citaro', 'articulated', '')).toEqual(['art'])
+    expect(typedVehicleTypes(types, 'bus', '', '', '', 'NLE-123')).toEqual(['none'])
+    expect(typedVehicleTypes(types, 'bus', '', '', '', '')).toEqual([])
   })
 })
