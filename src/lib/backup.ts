@@ -18,13 +18,16 @@ export function parseBackup(text: string): Dataset {
   const j = JSON.parse(text) as Partial<Dataset> & { format?: unknown }
   checkFormat(j)
   if (!Array.isArray(j.trips)) throw new Error('Not a trips backup file')
+  const validExtras = (x: unknown) =>
+    x === undefined || (!!x && typeof x === 'object' && !Array.isArray(x) && Object.values(x).every((v) => typeof v === 'string'))
   const valid = (t: Partial<Trip>) =>
     typeof t.id === 'string' &&
     ['car', 'transit', 'city', 'long'].includes(t.mode as string) &&
     typeof t.date === 'string' &&
     /^\d{4}-\d{2}-\d{2}$/.test(t.date) &&
     Array.isArray(t.companionIds) &&
-    typeof t.updatedAt === 'number'
+    typeof t.updatedAt === 'number' &&
+    validExtras((t as { extras?: unknown }).extras)
   const validFlight = (f: Partial<Flight>) =>
     typeof f.id === 'string' &&
     typeof f.date === 'string' &&
@@ -126,7 +129,7 @@ export function exportCsv(ds: Dataset): string {
         t.notes,
       ].map(csvCell).join(',')
     })
-  return [header.join(','), ...rows].join('\n') + '\n'
+  return [header.map(csvCell).join(','), ...rows].join('\n') + '\n'
 }
 
 /** One row per flight; times are local at their airport, durations and delays in minutes as h:mm / signed minutes. */
@@ -156,7 +159,7 @@ export function exportFlightsCsv(ds: Dataset): string {
         f.companionIds.map((id) => people.get(id)).join(', '), f.notes,
       ].map(csvCell).join(',')
     })
-  return [header.join(','), ...rows].join('\n') + '\n'
+  return [header.map(csvCell).join(','), ...rows].join('\n') + '\n'
 }
 
 /** Downloads in the browser; on Android writes to the cache and opens the share sheet. */
