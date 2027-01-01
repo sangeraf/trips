@@ -30,8 +30,8 @@ export function mergeDatasets(a: Dataset, b: Dataset): Dataset {
   }
 }
 
-export const typeKey = (t: Pick<VehicleType, 'mode' | 'subtype' | 'manufacturer' | 'model' | 'bodyType'>) =>
-  [t.mode, t.subtype, normalize(t.manufacturer), normalize(t.model), normalize(t.bodyType ?? '')].join('|')
+export const typeKey = (t: Pick<VehicleType, 'pool' | 'manufacturer' | 'model' | 'bodyType'>) =>
+  [t.pool, normalize(t.manufacturer), normalize(t.model), normalize(t.bodyType ?? '')].join('|')
 export const unitKey = (u: Pick<VehicleUnit, 'vehicleTypeId' | 'licence'>) =>
   `${u.vehicleTypeId}|${normalize(u.licence).replace(/[\s-]/g, '')}`
 export const personKey = (p: Pick<Person, 'name'>) => normalize(p.name)

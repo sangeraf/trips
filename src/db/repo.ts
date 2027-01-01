@@ -4,10 +4,10 @@ import { addressOf, cleanAddress, emptyAddress } from '../lib/address'
 import { isJunction, isTwin, lineRoutes, sameText } from '../lib/lines'
 import { groupLabel, groupsWithName, nameIn, older, resolveGroup, resolveStop, stopMap, stopText } from '../lib/stops'
 import { clean, newId, normalize, todayIso } from '../lib/text'
-import { db, emitLocalChange, stripLegacyFlight, stripLegacyTrip, upgradeCarTrip, type TripsDb } from './db'
+import { db, emitLocalChange, stripLegacyFlight, stripLegacyTrip, upgradeCarTrip, upgradeVehicleType, type TripsDb } from './db'
 import { airportKey, dedupe, mergeDatasets, personKey, typeKey, unitKey } from './merge'
 import {
-  vehicleSubtype,
+  tripPool,
   type CarType,
   type CityType,
   type LongType,
@@ -25,7 +25,7 @@ import {
   type FlightTime,
   type Mode,
   type SeatType,
-  type VehicleMode,
+  type VehiclePool,
   type LineRoute,
   type Person,
   type SavedLine,
@@ -230,8 +230,7 @@ async function resolvePerson(d: TripsDb, rawName: string, now: number): Promise<
 
 async function resolveVehicle(
   d: TripsDb,
-  mode: VehicleMode,
-  subtype: string,
+  pool: VehiclePool,
   manufacturer: string,
   model: string,
   licence: string,
@@ -239,16 +238,15 @@ async function resolveVehicle(
   now: number,
 ): Promise<string | null> {
   const t = {
-    mode,
-    subtype,
+    pool,
     manufacturer: clean(manufacturer),
     model: clean(model),
-    bodyType: hasBodyType(subtype) ? clean(bodyType) : '',
+    bodyType: hasBodyType(pool) ? clean(bodyType) : '',
   }
   const lic = clean(licence).toUpperCase()
   if (!t.manufacturer && !t.model && !t.bodyType && !lic) return null
   const tk = typeKey(t)
-  let type = (await d.vehicleTypes.where('mode').equals(mode).toArray()).find((x) => !x.deleted && typeKey(x) === tk)
+  let type = (await d.vehicleTypes.where('pool').equals(pool).toArray()).find((x) => !x.deleted && typeKey(x) === tk)
   if (!type) {
     type = { id: newId(), ...t, createdAt: now, updatedAt: now }
     await d.vehicleTypes.add(type)
@@ -300,11 +298,9 @@ export async function saveTrip(draft: TripDraft, d: TripsDb = db): Promise<Trip>
     const city = draft.mode === 'city'
     const fromStop = city ? await resolveStopPick(d, draft.city, draft.from, draft.fromGroup, now) : null
     const toStop = city ? await resolveStopPick(d, draft.city, draft.to, draft.toGroup, now) : null
-    const subtype = vehicleSubtype(draft)
     const vehicleUnitId = await resolveVehicle(
       d,
-      draft.mode,
-      subtype,
+      tripPool(draft),
       draft.manufacturer,
       draft.model,
       draft.licence,
@@ -493,6 +489,7 @@ export async function deleteRecord(
 export async function mergeIntoLocal(remote: Dataset, d: TripsDb = db): Promise<Dataset> {
   remote.trips.forEach(stripLegacyTrip)
   remote.trips.forEach(upgradeCarTrip)
+  remote.vehicleTypes.forEach(upgradeVehicleType)
   remote.places ??= []
   remote.stops ??= []
   remote.flights.forEach(stripLegacyFlight)
@@ -634,7 +631,7 @@ export function flightToDraft(f: Flight, ds: Pick<Dataset, 'vehicleTypes' | 'veh
 export async function saveFlight(draft: FlightDraft, computedKm: number | null, d: TripsDb = db): Promise<Flight> {
   const now = Date.now()
   const flight = await d.transaction('rw', [d.flights, d.vehicleTypes, d.vehicleUnits, d.people], async () => {
-    const vehicleUnitId = await resolveVehicle(d, 'air', '', draft.manufacturer, draft.model, draft.licence, '', now)
+    const vehicleUnitId = await resolveVehicle(d, 'air', draft.manufacturer, draft.model, draft.licence, '', now)
     const companionIds: string[] = []
     for (const n of draft.companions) {
       const id = await resolvePerson(d, n, now)

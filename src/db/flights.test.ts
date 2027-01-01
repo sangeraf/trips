@@ -61,8 +61,8 @@ describe('saveFlight', () => {
     expect(f.distanceKm).toBe(1450)
     await saveTrip({ ...emptyDraft('city'), transitType: 'bus', manufacturer: 'Airbus', model: 'A321neo', licence: 'HA-LVB' }, d)
     const ds = await loadAll(d)
-    expect(ds.vehicleTypes.map((v) => v.mode).sort()).toEqual(['air', 'city'])
-    const air = vehicleStats(ds).find((v) => v.type.mode === 'air')!
+    expect(ds.vehicleTypes.map((v) => v.pool).sort()).toEqual(['air', 'bus'])
+    const air = vehicleStats(ds).find((v) => v.type.pool === 'air')!
     expect(air.count).toBe(1)
     expect(air.km).toBe(1450)
     expect(air.units[0].airlines[0].label).toBe('Wizz Air')

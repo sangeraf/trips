@@ -9,7 +9,7 @@ import { PeriodPicker } from '../components/PeriodPicker'
 import { Input } from '../components/Input'
 import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, Section, Segmented } from '../components/ui'
 import { deleteLine, emptyLine, noPick, saveLine, type LineDraft, type StopPick } from '../db/repo'
-import { CITY_TYPES, LONG_TYPES, plateKind, type Dataset, type LineRoute, type SavedLine, type StopDir, type Trip } from '../db/types'
+import { CITY_TYPES, LONG_TYPES, plateKind, poolOf, type Dataset, type LineRoute, type SavedLine, type StopDir, type Trip } from '../db/types'
 import { bodyTypeLabel, subtypeLabel, useFormat } from '../i18n'
 import { isJunction, isTwin, lineGraph, lineHas, lineLayout, lineLoad, drawnRoutes, lineRoutes, lineTrips, routeError, routeStops, sameText, served, type Branch, type GraphBlock, type Leg, type LineLoad, type Route } from '../lib/lines'
 import { avgMin, filterTrips, groupBy, one, summarize, type RankBy } from '../lib/stats'
@@ -154,7 +154,7 @@ function LineDetail({
       if (!v?.unit.licence) return null
       return one(v.unit.id, byType.length > 1 ? `${v.unit.licence} · ${typeName(v.type)}` : v.unit.licence)
     })
-    return { title: t(`lines.topUnits.${plateKind(line.mode, line.subtype)}`), items: byUnit }
+    return { title: t(`lines.topUnits.${plateKind(poolOf(line.mode, line.subtype))}`), items: byUnit }
   }, [trips, ds.vehicleUnits, ds.vehicleTypes, line.mode, line.subtype, t])
   const ranks: RankBy[] = line.mode === 'long' ? ['count', 'time', 'distance'] : ['count', 'time']
 

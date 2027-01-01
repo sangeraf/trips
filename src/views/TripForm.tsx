@@ -8,7 +8,7 @@ import { PeopleSelect } from '../components/PeopleSelect'
 import { TimeInput } from '../components/TimeInput'
 import { btnCls, btnDangerCls, btnGhostCls, Field, inputCls, Segmented } from '../components/ui'
 import { alive, deleteTrip, saveTrip, type StopPick, type TripDraft } from '../db/repo'
-import { CAR_TYPES, HEV_CARRIAGES, LONG_TYPES, SEAT_COLORS, hasBodyType, CITY_TYPES, plateKind, vehicleSubtype, type Address, type Dataset, type Place } from '../db/types'
+import { CAR_TYPES, HEV_CARRIAGES, LONG_TYPES, SEAT_COLORS, hasBodyType, CITY_TYPES, plateKind, tripPool, type Address, type Dataset, type Place } from '../db/types'
 import { bodyTypeFromText, bodyTypeLabel, carriageFromText, seatColorFromText, seatColorLabel, useFormat } from '../i18n'
 import { calcDelay, calcDuration, formatDuration, parseDuration, parseTime } from '../lib/duration'
 import type { FieldDefault } from '../lib/useFieldButton'
@@ -90,7 +90,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const computed = calcDuration(d.departureTime, d.arrivalTime)
   const computedActual = calcDuration(d.actualDeparture, d.actualArrival)
   const delay = calcDelay(d.arrivalTime, d.actualArrival)
-  const subtype = vehicleSubtype(d)
+  const pool = tripPool(d)
   const long = useMemo(
     () => ({
       companies: longOptions(trips, 'company', d.longType),
@@ -130,8 +130,8 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   )
 
   const vehicle = useMemo(
-    () => vehicleOptions(unitUsage(trips), ds.vehicleTypes, ds.vehicleUnits, d.mode, subtype, d.manufacturer, d.model),
-    [trips, ds.vehicleTypes, ds.vehicleUnits, d.mode, subtype, d.manufacturer, d.model],
+    () => vehicleOptions(unitUsage(trips), ds.vehicleTypes, ds.vehicleUnits, pool, d.manufacturer, d.model),
+    [trips, ds.vehicleTypes, ds.vehicleUnits, pool, d.manufacturer, d.model],
   )
 
   const onDuration = (text: string) => {
@@ -423,8 +423,8 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
             <Autocomplete value={d.model} onChange={(v) => set('model', v)} options={vehicle.models} />
           </Field>
         </div>
-        <div className={hasBodyType(subtype) ? 'grid grid-cols-2 gap-3' : ''}>
-          {hasBodyType(subtype) && (
+        <div className={hasBodyType(pool) ? 'grid grid-cols-2 gap-3' : ''}>
+          {hasBodyType(pool) && (
             <Field label={t('field.bodyType')}>
               <Autocomplete
                 value={bodyText}
@@ -436,7 +436,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
               />
             </Field>
           )}
-          <Field label={t(`field.${plateKind(d.mode, subtype)}`)}>
+          <Field label={t(`field.${plateKind(pool)}`)}>
             <Autocomplete
               value={d.licence}
               onChange={(v) => set('licence', v)}

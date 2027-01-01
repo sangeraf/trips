@@ -13,15 +13,25 @@ export const LONG_TYPES: LongType[] = ['train', 'coach']
 export const HEV_CARRIAGES = ['1', '2', '3']
 export const SEAT_COLORS = ['brown', 'red', 'blue', 'mav', 'new']
 export const BUS_BODY_TYPES = ['standard', 'articulated']
-export const hasBodyType = (subtype: string | null | undefined) => subtype === 'bus' || subtype === 'trolleybus'
+/** Takes a vehicle pool or a city transit type; both name buses and trolleybuses alike. */
+export const hasBodyType = (pool: string | null | undefined) => pool === 'bus' || pool === 'trolleybus'
 
-/** Vehicle pools: the trip modes plus aircraft, which only flights use. */
-export type VehicleMode = Mode | 'air'
+/** What physically ran, whatever the service: the same train or bus is one vehicle on a city, commuter or long-distance trip. */
+export type VehiclePool = 'rail' | 'tram' | 'trolleybus' | 'bus' | 'car' | 'air'
+export const TRANSIT_POOLS = ['rail', 'tram', 'trolleybus', 'bus'] as const satisfies VehiclePool[]
+
+/** The pool of a trip mode and its city or long-distance type. */
+export function poolOf(mode: string, subtype: string): VehiclePool {
+  if (mode === 'air' || mode === 'car') return mode
+  if (subtype === 'tram' || subtype === 'trolleybus') return subtype
+  if (subtype === 'bus' || subtype === 'coach') return 'bus'
+  if (subtype === 'metro' || subtype === 'commuter' || subtype === 'train') return 'rail'
+  return mode === 'long' ? 'rail' : 'bus'
+}
 
 /** Rail vehicles and trolleybuses carry a registration number ("pályaszám"), road vehicles a licence plate, aircraft a registration. */
-export function plateKind(mode: VehicleMode, subtype: string): 'licence' | 'reg' | 'registration' {
-  if (mode === 'air') return 'registration'
-  return (mode === 'city' && subtype !== 'bus') || (mode === 'long' && subtype === 'train') ? 'reg' : 'licence'
+export function plateKind(pool: VehiclePool): 'licence' | 'reg' | 'registration' {
+  return pool === 'air' ? 'registration' : pool === 'bus' || pool === 'car' ? 'licence' : 'reg'
 }
 
 /** Every synced record carries these fields; `deleted` records are tombstones kept so deletions sync. */
@@ -111,10 +121,8 @@ export interface LongTrip extends TripBase {
 
 export type Trip = CarTrip | CityTrip | LongTrip
 
-/** Car vehicles form one pool (subtype ''); city vehicles are grouped by transit type. */
 export interface VehicleType extends SyncRecord {
-  mode: VehicleMode
-  subtype: string
+  pool: VehiclePool
   manufacturer: string
   model: string
   /** Buses and trolleybuses only: a built-in key from BUS_BODY_TYPES or a custom name as typed. */
@@ -264,6 +272,6 @@ export interface Dataset {
   stops: StopGroup[]
 }
 
-export function vehicleSubtype(trip: Pick<Trip, 'mode'> & { transitType?: CityType; longType?: LongType }): string {
-  return trip.mode === 'city' ? (trip.transitType ?? '') : trip.mode === 'long' ? (trip.longType ?? '') : ''
+export function tripPool(trip: Pick<Trip, 'mode'> & { transitType?: CityType; longType?: LongType }): VehiclePool {
+  return poolOf(trip.mode, trip.mode === 'city' ? (trip.transitType ?? '') : trip.mode === 'long' ? (trip.longType ?? '') : '')
 }

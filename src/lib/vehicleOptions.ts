@@ -1,5 +1,5 @@
 import { alive } from '../db/repo'
-import { BUS_BODY_TYPES, type VehicleMode, type VehicleType, type VehicleUnit } from '../db/types'
+import { BUS_BODY_TYPES, type VehiclePool, type VehicleType, type VehicleUnit } from '../db/types'
 import { bodyTypeLabel } from '../i18n'
 import type { Option } from './suggest'
 import { normalize } from './text'
@@ -23,12 +23,11 @@ export function vehicleOptions(
   unitUse: Map<string, number>,
   vehicleTypes: VehicleType[],
   vehicleUnits: VehicleUnit[],
-  mode: VehicleMode,
-  subtype: string,
+  pool: VehiclePool,
   manufacturer: string,
   model: string,
 ) {
-  const types = vehicleTypes.filter((vt) => alive(vt) && vt.mode === mode && vt.subtype === subtype)
+  const types = vehicleTypes.filter((vt) => alive(vt) && vt.pool === pool)
   const units = vehicleUnits.filter((u) => alive(u))
   const typeUse = (id: string) => units.filter((u) => u.vehicleTypeId === id).reduce((n, u) => n + (unitUse.get(u.id) ?? 0), 0)
   const mf = normalize(manufacturer)
