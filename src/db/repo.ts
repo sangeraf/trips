@@ -6,7 +6,7 @@ import { groupLabel, groupsWithName, nameIn, older, resolveGroup, resolveStop, s
 import { clean, newId, normalize, todayIso } from '../lib/text'
 import { DEFAULT_CATEGORY, missingCategories, upgradeTransit } from '../lib/categories'
 import { db, emitLocalChange, stripLegacyFlight, stripLegacyTrip, upgradeCarTrip, upgradeVehicleType, type TripsDb } from './db'
-import { airportKey, dedupe, mergeDatasets, personKey, typeKey, unitKey } from './merge'
+import { airportKey, dedupe, lineKey, mergeDatasets, personKey, typeKey, unitKey } from './merge'
 import {
   type CarType,
   type Address,
@@ -854,8 +854,24 @@ export async function saveCategory(draft: CategoryDraft, d: TripsDb = db): Promi
 
 /** Moves the trips and lines of `fromIds` (or only those lines, and their trips) into category `to`. */
 async function moveToCategory(d: TripsDb, to: string, pick: (x: { categoryId: string }) => boolean, lineIds: Set<string> | null, now: number) {
-  const lines = (await d.lines.toArray()).filter((l) => !l.deleted && pick(l) && (!lineIds || lineIds.has(l.id)))
-  for (const l of lines) await d.lines.put({ ...l, categoryId: to, updatedAt: now })
+  const live = (await d.lines.toArray()).filter((l) => !l.deleted)
+  const lines = live.filter((l) => l.categoryId !== to && pick(l) && (!lineIds || lineIds.has(l.id)))
+  // A line that is already in `to` keeps its record and gets the moved line's numbers added after its own.
+  const into = new Map(live.filter((l) => l.categoryId === to).map((l) => [lineKey(l), l]))
+  for (const l of lines) {
+    const moved = { ...l, categoryId: to, updatedAt: now }
+    const k = lineKey(moved)
+    const there = into.get(k)
+    if (!there) {
+      into.set(k, moved)
+      await d.lines.put(moved)
+      continue
+    }
+    const joined = { ...there, more: [...(there.more ?? []), ...lineRoutes(l)], stopRefs: { ...l.stopRefs, ...there.stopRefs }, updatedAt: now }
+    into.set(k, joined)
+    await d.lines.put(joined)
+    await d.lines.put({ ...l, deleted: true, updatedAt: now })
+  }
   for (const t of await d.trips.toArray()) {
     if (t.deleted || t.mode !== 'transit' || !pick(t)) continue
     const id = tripLineIdentity(t)

@@ -3,6 +3,7 @@ import { TripsDb } from '../db/db'
 import { emptyDraft, loadAll, mergeCategory, moveLinesToCategory, saveCategory, saveLine, saveTrip } from '../db/repo'
 import type { TransitTrip } from '../db/types'
 import { missingCategories, upgradeTransit } from './categories'
+import { dedupe } from '../db/merge'
 
 let d: TripsDb
 let n = 0
@@ -73,7 +74,20 @@ describe('category editing', () => {
     expect(ds.categories.find((c) => c.id === a.id)?.deleted).toBe(true)
   })
 
-  it('moves only the picked lines and the trips on them', async () => {
+  it('adds the numbers of a moved line to the same line already in the category', async () => {
+    const a = await saveCategory({ name: 'Személy', pool: 'rail', level: 'long' }, d)
+    const old = await saveLine({ categoryId: 'cat-train', city: '', company: 'MÁV', line: 'Z72', stops: ['Keleti', 'Gödöllő'] }, d)
+    await saveLine({ categoryId: a.id, city: '', company: 'MÁV', line: 'Z72', stops: ['Keleti', 'Rákos', 'Gödöllő'] }, d)
+    await saveTrip({ ...emptyDraft('transit'), categoryId: a.id, company: 'MÁV', line: 'Z72' }, d)
+    await mergeCategory(a.id, 'cat-train', d)
+    const { dataset } = dedupe(await loadAll(d))
+    const live = dataset.lines.filter((l) => !l.deleted)
+    expect(live.map((l) => l.id)).toEqual([old.id])
+    expect(live[0].more?.map((r) => r.stops)).toEqual([['Keleti', 'Rákos', 'Gödöllő']])
+    expect(dataset.trips.map((x) => (x as TransitTrip).categoryId)).toEqual(['cat-train'])
+  })
+
+    it('moves only the picked lines and the trips on them', async () => {
     const sz = await saveCategory({ name: 'S/Z', pool: 'rail', level: 'suburban' }, d)
     const z = await saveLine({ categoryId: 'cat-train', city: '', company: 'MÁV', line: 'Z72', stops: ['Keleti', 'Gödöllő'] }, d)
     await saveTrip({ ...emptyDraft('transit'), categoryId: 'cat-train', company: 'MÁV', line: 'Z72' }, d)
