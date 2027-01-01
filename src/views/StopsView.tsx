@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Input } from '../components/Input'
 import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, inputCls, Section } from '../components/ui'
@@ -45,6 +45,26 @@ export function StopsView({ ds }: { ds: Dataset }) {
   const [q, setQ] = useState('')
   const [editing, setEditing] = useState<StopGroup | null>(null)
   useBackStep(!!editing, () => setEditing(null))
+  const back = useRef<{ id: string; y: number } | null>(null)
+  const open = (g: StopGroup) => {
+    back.current = { id: g.id, y: window.scrollY }
+    setEditing(g)
+    window.scrollTo(0, 0)
+  }
+  const close = (id?: string) => {
+    if (back.current && id) back.current.id = id
+    setEditing(null)
+  }
+  useLayoutEffect(() => {
+    if (editing || !back.current) return
+    const { id, y } = back.current
+    back.current = null
+    window.scrollTo(0, y)
+    const card = document.querySelector(`[data-stop="${CSS.escape(id)}"]`)
+    if (!card) return
+    const r = card.getBoundingClientRect()
+    if (r.top < 0 || r.bottom > window.innerHeight) card.scrollIntoView({ block: 'center' })
+  }, [editing])
   const uses = useMemo(() => nameUses(ds), [ds])
   const groupUses = (g: StopGroup) => g.names.reduce((n, x) => n + (uses.get(`${g.id}|${x.id}`)?.trips ?? 0), 0)
   const groups = useMemo(() => {
@@ -56,7 +76,7 @@ export function StopsView({ ds }: { ds: Dataset }) {
 
   if (editing) {
     const live = ds.stops.find((g) => g.id === editing.id && !g.deleted)
-    return <StopForm key={live?.updatedAt} ds={ds} group={live ?? editing} uses={uses} onClose={() => setEditing(null)} />
+    return <StopForm key={live?.updatedAt} ds={ds} group={live ?? editing} uses={uses} onClose={close} />
   }
 
   return (
@@ -67,9 +87,9 @@ export function StopsView({ ds }: { ds: Dataset }) {
         const head = !i || !sameText(groups[i - 1].city, g.city) ? g.city || '—' : null
         const others = g.names.filter((n) => n.kind !== 'main')
         return (
-          <div key={g.id} className="space-y-2">
+          <div key={g.id} data-stop={g.id} className="space-y-2">
             {head && <h2 className="pt-1 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{head}</h2>}
-            <Card onClick={() => setEditing(g)}>
+            <Card onClick={() => open(g)}>
               <div className="flex items-baseline justify-between gap-2">
                 <span className="min-w-0 break-words font-medium">{groupLabel(g)}</span>
                 <span className="shrink-0 text-xs text-slate-500">{t('stops.uses', { count: groupUses(g) })}</span>
@@ -87,7 +107,7 @@ export function StopsView({ ds }: { ds: Dataset }) {
   )
 }
 
-function StopForm({ ds, group, uses, onClose }: { ds: Dataset; group: StopGroup; uses: ReturnType<typeof nameUses>; onClose: () => void }) {
+function StopForm({ ds, group, uses, onClose }: { ds: Dataset; group: StopGroup; uses: ReturnType<typeof nameUses>; onClose: (id?: string) => void }) {
   const { t } = useTranslation()
   const [d, setD] = useState<StopGroupDraft>({ id: group.id, createdAt: group.createdAt, city: group.city, names: group.names })
   const [splitting, setSplitting] = useState<StopName | null>(null)
@@ -110,7 +130,7 @@ function StopForm({ ds, group, uses, onClose }: { ds: Dataset; group: StopGroup;
     const target = others.find((g) => g.id === into)
     if (target && confirm(t('stops.confirmMerge', { from: groupLabel(group), into: groupLabel(target) }))) {
       await mergeStopGroups(into, group.id)
-      onClose()
+      onClose(into)
     }
   }
   const split = async () => {
@@ -133,7 +153,7 @@ function StopForm({ ds, group, uses, onClose }: { ds: Dataset; group: StopGroup;
         if (valid) void save()
       }}
     >
-      <h1 className="text-xl font-semibold">{t('stops.edit')}</h1>
+      <h1 className="break-words text-xl font-semibold">{d.names.find((n) => n.kind === 'main')?.name.trim() || t('stops.edit')}</h1>
       <Field label={t('field.city')}>
         <Input value={d.city} onChange={(v) => setD((s) => ({ ...s, city: v }))} autoCapitalize="sentences" />
       </Field>
@@ -231,7 +251,7 @@ function StopForm({ ds, group, uses, onClose }: { ds: Dataset; group: StopGroup;
         <button type="submit" className={btnCls} disabled={!valid}>
           {t('common.save')}
         </button>
-        <button type="button" className={btnGhostCls} onClick={onClose}>
+        <button type="button" className={btnGhostCls} onClick={() => onClose()}>
           {t('common.cancel')}
         </button>
         {!total && (
