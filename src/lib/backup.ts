@@ -19,7 +19,7 @@ export function parseBackup(text: string): Dataset {
   checkFormat(j)
   if (!Array.isArray(j.trips)) throw new Error('Not a trips backup file')
   const validExtras = (x: unknown) =>
-    x === undefined || (!!x && typeof x === 'object' && !Array.isArray(x) && Object.values(x).every((v) => typeof v === 'string'))
+    x == null || (typeof x === 'object' && !Array.isArray(x) && Object.values(x).every((v) => typeof v === 'string'))
   const valid = (t: Partial<Trip>) =>
     typeof t.id === 'string' &&
     ['car', 'transit', 'city', 'long'].includes(t.mode as string) &&
