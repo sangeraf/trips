@@ -63,7 +63,9 @@ export function StopsView({ ds }: { ds: Dataset }) {
     const card = document.querySelector(`[data-stop="${CSS.escape(id)}"]`)
     if (!card) return
     const r = card.getBoundingClientRect()
-    if (r.top < 0 || r.bottom > window.innerHeight) card.scrollIntoView({ block: 'center' })
+    const top = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0
+    const bottom = document.querySelector('nav')?.getBoundingClientRect().top ?? window.innerHeight
+    if (r.top < top || r.bottom > bottom) window.scrollBy(0, (r.top + r.bottom - top - bottom) / 2)
   }, [editing])
   const uses = useMemo(() => nameUses(ds), [ds])
   const groupUses = (g: StopGroup) => g.names.reduce((n, x) => n + (uses.get(`${g.id}|${x.id}`)?.trips ?? 0), 0)
