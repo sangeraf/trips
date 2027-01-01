@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { lineLoad } from '../lib/lines'
 import { placeKeys, routeKey } from '../lib/stats'
-import { autoGroupId, groupLabel, linkStops, stopMap, storedTrip, withStopNames } from '../lib/stops'
+import { autoGroupId, freeTitle, groupLabel, linkStops, stopMap, storedTrip, tidyStops, upgradeStopGroup, withStopNames } from '../lib/stops'
 import { TripsDb } from './db'
 import { dedupe } from './merge'
 import { createStop, emptyDraft, loadAll, mergeStopGroups, runDedupe, saveLine, saveTrip, splitStopName, tripToDraft, type TripDraft } from './repo'
@@ -66,7 +66,7 @@ describe('linkStops', () => {
   })
 
   it('links a name of several groups to the group on the trip line', () => {
-    const g = (id: string, createdAt: number): StopGroup => ({ id, city: 'Budapest', names: [{ id: `${id}n`, name: 'Tímár utca', kind: 'main' }], createdAt, updatedAt: 1 })
+    const g = (id: string, createdAt: number): StopGroup => ({ id, city: 'Budapest', title: '', names: [{ id: `${id}n`, name: 'Tímár utca', kind: 'other' }], createdAt, updatedAt: 1 })
     const line = { id: 'l', categoryId: 'cat-tram', city: 'Budapest', line: '4', stops: ['Tímár utca'], company: '', createdAt: 1, updatedAt: 1, stopRefs: { 'tímár utca': { group: 'g2', name: 'g2n' } } } satisfies SavedLine
     const r = linkStops({ trips: [old('a', 'Tímár utca', '')], lines: [], stops: [g('g1', 1), g('g2', 2)] }, () => line)
     expect((r.trips[0] as TransitTrip).fromStop).toEqual({ group: 'g2', name: 'g2n' })
@@ -81,13 +81,12 @@ describe('saving city stops', () => {
     const ds = await loadAll(d)
     expect(t.fromStop!.group).toBe(astoria.id)
     expect(ds.stops.find((g) => g.id === astoria.id)!.names.map((x) => [x.name, x.kind])).toEqual([
-      ['Astoria', 'main'],
+      ['Astoria', 'other'],
       ['Astoria M', 'other'],
     ])
-    expect(ds.stops.find((g) => g.id === t.toStop!.group)!.names.map((x) => [x.name, x.kind])).toEqual([
-      ['Deák Ferenc tér', 'main'],
-      ['Deák', 'other'],
-    ])
+    const deak = ds.stops.find((g) => g.id === t.toStop!.group)!
+    expect(deak.title).toBe('Deák Ferenc tér')
+    expect(deak.names.map((x) => [x.name, x.kind])).toEqual([['Deák', 'other']])
     expect(live(ds.stops)).toHaveLength(3)
   })
 
@@ -159,7 +158,7 @@ describe('dedupe on start', () => {
 describe('linkStops keeps renamed auto groups', () => {
   it('an old name of a renamed auto group gets a group of its own', () => {
     const id = autoGroupId('Budapest', 'Moszkva tér')
-    const renamed: StopGroup = { id, city: 'Budapest', names: [{ id: 'n1', name: 'Széll Kálmán tér', kind: 'main' }], createdAt: 0, updatedAt: 5 }
+    const renamed: StopGroup = { id, city: 'Budapest', title: '', names: [{ id: 'n1', name: 'Széll Kálmán tér', kind: 'other' }], createdAt: 0, updatedAt: 5 }
     const r = linkStops({ trips: [old('t1', 'Moszkva tér', 'Astoria')], lines: [], stops: [renamed] }, () => undefined)
     expect(r.stops.find((g) => g.id === id)).toBeUndefined()
     expect(r.trips[0].mode === 'transit' && r.trips[0].fromStop?.group).not.toBe(id)
@@ -168,11 +167,11 @@ describe('linkStops keeps renamed auto groups', () => {
 
 describe('linkStops after a lost alias', () => {
   it('puts a name lost to a newer copy of its group back, keeping the trip in that group', () => {
-    const g: StopGroup = { id: 'g1', city: 'Budapest', names: [{ id: 'n1', name: 'Astoria', kind: 'main' }], createdAt: 1, updatedAt: 9 }
+    const g: StopGroup = { id: 'g1', city: 'Budapest', title: '', names: [{ id: 'n1', name: 'Astoria', kind: 'other' }], createdAt: 1, updatedAt: 9 }
     const t: TransitTrip = { ...old('t1', 'Astoria M', 'Blaha'), fromStop: { group: 'g1', name: 'n2' } }
     const r = linkStops({ trips: [t], lines: [], stops: [g] }, () => undefined)
     const back = r.stops.find((x) => x.id === 'g1')
-    expect(back?.names.map((x) => [x.id, x.name, x.kind])).toEqual([['n1', 'Astoria', 'main'], ['n2', 'Astoria M', 'other']])
+    expect(back?.names.map((x) => [x.id, x.name, x.kind])).toEqual([['n1', 'Astoria', 'other'], ['n2', 'Astoria M', 'other']])
     expect(r.trips[0].mode === 'transit' && r.trips[0].fromStop).toEqual({ group: 'g1', name: 'n2' })
   })
 })
@@ -203,8 +202,8 @@ describe('splitStopName on a line with several numbers', () => {
 
 describe('withStopNames on lines', () => {
   it('skips a rename onto another stop of the same line', () => {
-    const g1: StopGroup = { id: 'g1', city: 'Budapest', names: [{ id: 'n1', name: 'Tímár utca', kind: 'main' }], createdAt: 1, updatedAt: 1 }
-    const g2: StopGroup = { id: 'g2', city: 'Budapest', names: [{ id: 'n2', name: 'Tímár utca', kind: 'main' }], createdAt: 1, updatedAt: 1 }
+    const g1: StopGroup = { id: 'g1', city: 'Budapest', title: '', names: [{ id: 'n1', name: 'Tímár utca', kind: 'other' }], createdAt: 1, updatedAt: 1 }
+    const g2: StopGroup = { id: 'g2', city: 'Budapest', title: '', names: [{ id: 'n2', name: 'Tímár utca', kind: 'other' }], createdAt: 1, updatedAt: 1 }
     const l: SavedLine = {
       id: 'l1', categoryId: 'cat-bus', city: 'Budapest', company: '', line: '9', stops: ['Tímár utca', 'Kolosy tér', 'Tímár utca (H5)'],
       stopRefs: { 'tímár utca': { group: 'g1', name: 'n1' }, 'kolosy tér': { group: 'g3', name: 'n3' }, 'tímár utca (h5)': { group: 'g2', name: 'n2' } },
@@ -218,8 +217,8 @@ describe('withStopNames on lines', () => {
 
 describe('linkStops after a split', () => {
   it('a trip synced with the pre-split ref follows the name into its new group', () => {
-    const g: StopGroup = { id: 'g1', city: 'Budapest', names: [{ id: 'n1', name: 'Tímár utca', kind: 'main' }], createdAt: 1, updatedAt: 9 }
-    const h: StopGroup = { id: 'g2', city: 'Budapest', names: [{ id: 'n2', name: 'Tímár utca (H5)', kind: 'main' }], createdAt: 9, updatedAt: 9 }
+    const g: StopGroup = { id: 'g1', city: 'Budapest', title: '', names: [{ id: 'n1', name: 'Tímár utca', kind: 'other' }], createdAt: 1, updatedAt: 9 }
+    const h: StopGroup = { id: 'g2', city: 'Budapest', title: '', names: [{ id: 'n2', name: 'Tímár utca (H5)', kind: 'other' }], createdAt: 9, updatedAt: 9 }
     const t: TransitTrip = { ...old('t1', 'Tímár utca (H5)', 'Blaha'), fromStop: { group: 'g1', name: 'n2' } }
     const r = linkStops({ trips: [t], lines: [], stops: [g, h] }, () => undefined)
     expect(r.stops.find((x) => x.id === 'g1')).toBeUndefined()
@@ -229,7 +228,7 @@ describe('linkStops after a split', () => {
 
 describe('saveLine keeps untouched picks', () => {
   it('a stop shown with an old spelling keeps its picked name', async () => {
-    await d.stops.put({ id: 'g2', city: 'Budapest', names: [{ id: 'n2', name: 'Tímár utca', kind: 'main' }], createdAt: 1, updatedAt: 1 })
+    await d.stops.put({ id: 'g2', city: 'Budapest', title: '', names: [{ id: 'n2', name: 'Tímár utca', kind: 'other' }], createdAt: 1, updatedAt: 1 })
     const draft = {
       categoryId: 'cat-bus', city: 'Budapest', company: '', line: '9', stops: ['Kolosy tér', 'Tímár utca (H5)'],
       stopRefs: { 'tímár utca (h5)': { group: 'g2', name: 'n2' } },
@@ -243,7 +242,7 @@ describe('saveLine keeps untouched picks', () => {
 
 describe('saveLine in another city', () => {
   it('relinks untouched stops in the new city', async () => {
-    await d.stops.put({ id: 'g2', city: 'Budapest', names: [{ id: 'n2', name: 'Fő tér', kind: 'main' }], createdAt: 1, updatedAt: 1 })
+    await d.stops.put({ id: 'g2', city: 'Budapest', title: '', names: [{ id: 'n2', name: 'Fő tér', kind: 'other' }], createdAt: 1, updatedAt: 1 })
     const draft = {
       categoryId: 'cat-bus', city: 'Szeged', company: '', line: '9', stops: ['Fő tér', 'Dóm tér'],
       stopRefs: { 'fő tér': { group: 'g2', name: 'n2' } },
@@ -291,7 +290,7 @@ describe('only stop ids are stored (format 7)', () => {
   })
 
   it('links a stripped trip end by its stop and keeps it', () => {
-    const groups: StopGroup[] = [{ id: 'g', city: 'Budapest', names: [{ id: 'n', name: 'Blaha', kind: 'main' }], createdAt: 1, updatedAt: 1 }]
+    const groups: StopGroup[] = [{ id: 'g', city: 'Budapest', title: '', names: [{ id: 'n', name: 'Blaha', kind: 'other' }], createdAt: 1, updatedAt: 1 }]
     const trip = storedTrip({ ...old('x', 'Blaha', ''), fromStop: { group: 'g', name: 'n' } })
     expect(linkStops({ trips: [trip], lines: [], stops: groups }, () => undefined).trips).toEqual([])
     expect((withStopNames({ trips: [trip], lines: [], stops: groups }).trips[0] as TransitTrip).from).toBe('Blaha')
@@ -306,23 +305,79 @@ describe('createStop', () => {
     expect(g.city).toBe('Gödöllő')
     expect(b.group).toBe(a.group)
     expect(g.names.map((x) => [x.name, x.kind])).toEqual([
-      ['Szabadság tér', 'main'],
+      ['Szabadság tér', 'other'],
       ['Gödöllő, Szabadság tér', 'other'],
     ])
   })
 })
 
 describe('linkStops on trips with only a stop', () => {
-  const g = (id: string, names: [string, string, 'main' | 'other'][]): StopGroup => ({ id, city: 'Budapest', names: names.map(([nid, name, kind]) => ({ id: nid, name, kind })), createdAt: 1, updatedAt: 1 })
+  const g = (id: string, names: [string, string, 'other' | 'legacy'][]): StopGroup => ({ id, city: 'Budapest', title: '', names: names.map(([nid, name, kind]) => ({ id: nid, name, kind })), createdAt: 1, updatedAt: 1 })
   const trip = (name: string) => storedTrip({ ...old('x', '', ''), fromStop: { group: 'a', name } })
   it('follows a name moved to another group by its id', () => {
-    const stops = [g('a', [['a1', 'Astoria', 'main']]), g('b', [['b1', 'Astoria M', 'main']])]
+    const stops = [g('a', [['a1', 'Astoria', 'other']]), g('b', [['b1', 'Astoria M', 'other']])]
     expect((linkStops({ trips: [trip('b1')], lines: [], stops }, () => undefined).trips[0] as TransitTrip).fromStop).toEqual({ group: 'b', name: 'b1' })
   })
   it('keeps the stop under its main name when the picked name is gone', () => {
-    const stops = [g('a', [['a1', 'Astoria', 'main']])]
+    const stops = [g('a', [['a1', 'Astoria', 'other']])]
     const r = linkStops({ trips: [trip('gone')], lines: [], stops }, () => undefined)
     expect((r.trips[0] as TransitTrip).fromStop).toEqual({ group: 'a', name: 'a1' })
     expect((withStopNames({ trips: [trip('gone')], lines: [], stops }).trips[0] as TransitTrip).from).toBe('Astoria')
+  })
+})
+
+describe('stop group titles and tidying (0.30.1)', () => {
+  const g = (id: string, names: [string, string, 'other' | 'legacy'][], more: Partial<StopGroup> = {}): StopGroup => ({
+    id,
+    city: 'Budapest',
+    title: names[0]?.[1] ?? '',
+    names: names.map(([nid, name, kind]) => ({ id: nid, name, kind })),
+    createdAt: 1,
+    updatedAt: 1,
+    ...more,
+  })
+  const trip = (id: string, group: string, name: string) => storedTrip({ ...old(id, '', ''), fromStop: { group, name } })
+
+  it('turns the old main name into the title and an other name', () => {
+    const r = { id: 'a', city: 'Budapest', names: [{ id: 'a0', name: 'Astoria M', kind: 'other' }, { id: 'a1', name: 'Astoria', kind: 'main' }] }
+    upgradeStopGroup(r)
+    expect(r).toMatchObject({ title: 'Astoria', names: [{ kind: 'other' }, { kind: 'other' }] })
+  })
+
+  it('numbers a title already taken in the city, but not in another city', () => {
+    const stops = [g('a', [['a1', 'Astoria', 'other']]), g('b', [['b1', 'Astoria', 'other']], { city: 'Szeged' })]
+    expect(freeTitle(stops, 'Budapest', 'Astoria')).toBe('Astoria (2)')
+    expect(freeTitle(stops, 'Budapest', 'Astoria', 'a')).toBe('Astoria')
+    expect(freeTitle(stops, 'Gödöllő', 'Astoria')).toBe('Astoria')
+  })
+
+  it('drops unused names, deletes empty groups and numbers repeated titles', () => {
+    const stops = [
+      g('a', [['a1', 'Astoria', 'other'], ['a2', 'Astoria M', 'legacy']]),
+      g('b', [['b1', 'Blaha', 'other']]),
+      g('c', [['c1', 'Astoria', 'other']], { createdAt: 2 }),
+    ]
+    const line = { id: 'l', deleted: false, stopRefs: { astoria: { group: 'c', name: 'c1' } } } as unknown as SavedLine
+    const out = new Map(tidyStops({ trips: [trip('t', 'a', 'a1')], lines: [line], stops }, 10).map((x) => [x.id, x]))
+    expect(out.get('a')?.names.map((x) => x.id)).toEqual(['a1'])
+    expect(out.get('b')?.deleted).toBe(true)
+    expect(out.get('c')?.title).toBe('Astoria (2)')
+  })
+
+  it('brings back a group deleted as unused when a trip synced later uses it', () => {
+    const stops = [g('a', [['a1', 'Astoria', 'other']], { deleted: true, updatedAt: 5 })]
+    const r = linkStops({ trips: [trip('t', 'a', 'a1')], lines: [], stops }, () => undefined)
+    expect(r.stops.find((x) => x.id === 'a')).toMatchObject({ deleted: undefined, updatedAt: 6 })
+    expect((r.trips[0] ?? trip('t', 'a', 'a1')) as TransitTrip).toMatchObject({ fromStop: { group: 'a', name: 'a1' } })
+  })
+})
+
+describe('tidying after a save', () => {
+  it('deletes the stop a trip no longer uses once the trip is saved', async () => {
+    const a = (await saveTrip(city('Astoria', 'Blaha'), d)) as TransitTrip
+    const b = (await createStop('Budapest', 'Deák', { id: null, text: '' }, d))!
+    await saveTrip({ ...tripToDraft(a, await loadAll(d)), from: 'Deák', fromGroup: { id: b.group, text: '' } } as TripDraft, d)
+    const ds = await loadAll(d)
+    expect(live(ds.stops).map(groupLabel).sort()).toEqual(['Blaha', 'Deák'])
   })
 })

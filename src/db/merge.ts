@@ -1,6 +1,6 @@
 import { normalize } from '../lib/text'
 import { findLine, tripLineIdentity } from '../lib/lines'
-import { linkStops } from '../lib/stops'
+import { linkStops, tidyStops } from '../lib/stops'
 import { missingCategories } from '../lib/categories'
 import type { Category, CustomAirport, Dataset, Flight, Person, Place, SavedLine, StopGroup, SyncRecord, Trip, VehicleType, VehicleUnit } from './types'
 
@@ -168,6 +168,7 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
   const stops = new Map(linked.stops.map((g) => [g.id, g]))
   const allStops = [...(ds.stops ?? [])]
   for (const g of linked.stops) if (!allStops.some((x) => x.id === g.id)) allStops.push(g)
+  for (const g of tidyStops({ trips: apply(ds.trips, trips), lines: apply(ds.lines ?? [], lines), stops: apply(allStops, stops) }, now)) stops.set(g.id, g)
   return {
     dataset: {
       trips: apply(ds.trips, trips),

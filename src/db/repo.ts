@@ -2,7 +2,7 @@ import { calcDelay, calcDuration, formatDuration, parseDuration } from '../lib/d
 import { deriveFlight, resolveTimes } from '../lib/flights'
 import { addressOf, cleanAddress, emptyAddress } from '../lib/address'
 import { isJunction, isTwin, lineHas, lineRoutes, sameText, tripLineIdentity } from '../lib/lines'
-import { groupLabel, groupsWithName, nameIn, older, resolveGroup, resolveStop, stopMap, stopText } from '../lib/stops'
+import { freeTitle, groupLabel, groupsWithName, nameIn, older, resolveGroup, resolveStop, stopMap, stopText, upgradeStopGroup } from '../lib/stops'
 import { clean, newId, normalize, todayIso } from '../lib/text'
 import { DEFAULT_CATEGORY, missingCategories, upgradeTransit } from '../lib/categories'
 import { db, emitLocalChange, stripLegacyFlight, stripLegacyTrip, upgradeCarTrip, upgradeVehicleType, type TripsDb } from './db'
@@ -265,15 +265,13 @@ async function resolveStopPick(d: TripsDb, rawCity: string, rawText: string, pic
   if (g && !sameText(g.city.trim(), city)) g = undefined
   const gText = clean(pick.text)
   if (!g && gText) g = inCity.find((x) => sameText(groupLabel(x), gText)) ?? inCity.find((x) => nameIn(x, gText))
-  if (!g && gText) {
-    g = { id: newId(), city, names: [{ id: newId(), name: gText, kind: 'main' }], createdAt: now, updatedAt: now }
-    await d.stops.put(g)
-  }
+  // A new group is named as typed in the group field; it has only the stop's name.
+  if (!g && gText) g = { id: newId(), city, title: freeTitle(inCity, city, gText), names: [], createdAt: now, updatedAt: now }
   g ??= groupsWithName(inCity, city, text)[0]
   if (!g) {
-    const n: StopName = { id: newId(), name: text, kind: 'main' }
+    const n: StopName = { id: newId(), name: text, kind: 'other' }
     const id = newId()
-    await d.stops.put({ id, city, names: [n], createdAt: now, updatedAt: now })
+    await d.stops.put({ id, city, title: freeTitle(inCity, city, text), names: [n], createdAt: now, updatedAt: now })
     return { group: id, name: n.id }
   }
   let n = nameIn(g, text)
@@ -368,12 +366,14 @@ export async function saveTrip(draft: TripDraft, d: TripsDb = db): Promise<Trip>
     await d.trips.put(t)
     return t
   })
+  await tidyAfterSave(d)
   emitLocalChange()
   return trip
 }
 
 export async function deleteTrip(id: string, d: TripsDb = db): Promise<void> {
   await d.trips.update(id, { deleted: true, updatedAt: Date.now() })
+  await tidyAfterSave(d)
   emitLocalChange()
 }
 
@@ -395,6 +395,9 @@ export async function runDedupe(d: TripsDb = db): Promise<void> {
     ])
   })
 }
+
+/** Saving a trip, line or stop can leave stop names unused: they and emptied groups go right away. */
+const tidyAfterSave = (d: TripsDb) => runDedupe(d)
 
 /** Returns the live type that would be merged into if `id` were renamed. */
 export function findTypeCollision(
@@ -483,6 +486,7 @@ export async function mergeIntoLocal(remote: Dataset, d: TripsDb = db): Promise<
   remote.vehicleTypes.forEach(upgradeVehicleType)
   remote.places ??= []
   remote.stops ??= []
+  remote.stops.forEach(upgradeStopGroup)
   remote.categories ??= []
   remote.categories.push(...missingCategories(remote.categories, upgradeTransit(remote)))
   remote.flights.forEach(stripLegacyFlight)
@@ -769,30 +773,33 @@ export async function saveLine(draft: LineDraft, d: TripsDb = db): Promise<Saved
   await d.lines.put(rec)
   return rec
   })
+  await tidyAfterSave(d)
   emitLocalChange()
   return rec
 }
 
 export async function deleteLine(id: string, d: TripsDb = db): Promise<void> {
   await d.lines.update(id, { deleted: true, updatedAt: Date.now() })
+  await tidyAfterSave(d)
   emitLocalChange()
 }
 
-export type StopGroupDraft = Pick<StopGroup, 'city' | 'names'> & { id?: string; createdAt?: number }
+export type StopGroupDraft = Pick<StopGroup, 'city' | 'title' | 'names'> & { id?: string; createdAt?: number }
 
-/** Blank names are dropped; exactly one name is main. */
+/** Blank names are dropped; a blank title becomes the first name. */
 export async function saveStopGroup(draft: StopGroupDraft, d: TripsDb = db): Promise<StopGroup> {
   const now = Date.now()
   const names = draft.names.map((n) => ({ ...n, name: clean(n.name) })).filter((n) => n.name)
-  const main = Math.max(0, names.findIndex((n) => n.kind === 'main'))
   const rec: StopGroup = {
     id: draft.id ?? newId(),
     city: clean(draft.city),
-    names: names.map((n, i) => ({ ...n, kind: i === main ? 'main' : n.kind === 'main' ? 'other' : n.kind })),
+    title: clean(draft.title) || (names.find((n) => n.kind !== 'legacy') ?? names[0])?.name || '',
+    names,
     createdAt: draft.createdAt ?? now,
     updatedAt: now,
   }
   await d.stops.put(rec)
+  await tidyAfterSave(d)
   emitLocalChange()
   return rec
 }
@@ -802,16 +809,16 @@ export async function deleteStopGroup(id: string, d: TripsDb = db): Promise<void
   emitLocalChange()
 }
 
-/** `from`'s names move into `into` (its main one as an other name); trips and lines follow the merge without being rewritten. */
+/** `from`'s names move into `into`, also from another city; trips and lines follow the merge without being rewritten. */
 export async function mergeStopGroups(into: string, from: string, d: TripsDb = db): Promise<void> {
   const now = Date.now()
   await d.transaction('rw', [d.stops], async () => {
     const [a, b] = [await d.stops.get(into), await d.stops.get(from)]
     if (!a || !b || a.id === b.id) return
-    const moved = b.names.map((n): StopName => ({ ...n, kind: n.kind === 'main' ? 'other' : n.kind }))
-    await d.stops.put({ ...a, names: [...a.names, ...moved], updatedAt: now })
+    await d.stops.put({ ...a, names: [...a.names, ...b.names], updatedAt: now })
     await d.stops.put({ ...b, deleted: true, mergedInto: a.id, updatedAt: now })
   })
+  await tidyAfterSave(d)
   emitLocalChange()
 }
 
@@ -826,7 +833,14 @@ export async function splitStopName(groupId: string, nameId: string, onLines: st
     const n = g?.names.find((x) => x.id === nameId)
     if (!g || !n) return undefined
     // When the whole name moves it keeps its id, so a trip synced later with the old ref still finds it.
-    const to: StopGroup = { id: newId(), city: g.city, names: [{ id: onLines ? newId() : nameId, name: n.name, kind: 'main' }], createdAt: now, updatedAt: now }
+    const to: StopGroup = {
+      id: newId(),
+      city: g.city,
+      title: freeTitle(await d.stops.toArray(), g.city, n.name),
+      names: [{ id: onLines ? newId() : nameId, name: n.name, kind: 'other' }],
+      createdAt: now,
+      updatedAt: now,
+    }
     const ref: StopRef = { group: to.id, name: to.names[0].id }
     const on = onLines && new Set(onLines.map((x) => x.trim().toLowerCase()))
     const cityLines = (await d.lines.toArray()).filter((l) => !l.deleted)
@@ -848,11 +862,12 @@ export async function splitStopName(groupId: string, nameId: string, onLines: st
     await d.stops.put(to)
     if (!on) {
       const rest = g.names.filter((x) => x.id !== nameId)
-      if (rest.length) await d.stops.put({ ...g, names: n.kind === 'main' ? rest.map((x, i) => (i === 0 ? { ...x, kind: 'main' } : x)) : rest, updatedAt: now })
+      if (rest.length) await d.stops.put({ ...g, names: rest, updatedAt: now })
       else await d.stops.put({ ...g, deleted: true, mergedInto: to.id, updatedAt: now })
     }
     return to
   })
+  await tidyAfterSave(d)
   emitLocalChange()
   return res
 }

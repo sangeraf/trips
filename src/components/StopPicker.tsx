@@ -7,7 +7,6 @@ import { sameText } from '../lib/lines'
 import { groupLabel, groupsWithName } from '../lib/stops'
 import type { Option } from '../lib/suggest'
 import { Autocomplete } from './Autocomplete'
-import { Input } from './Input'
 import { btnCls, btnGhostCls, Field } from './ui'
 
 interface Props {
@@ -152,13 +151,26 @@ function NewStop({
     }
     return [...n.values()]
   }, [groups])
+  // Every stop name once, whatever its group or city, so a common street name needn't be typed again.
+  const nameOptions = useMemo(() => {
+    const n = new Map<string, Option>()
+    for (const g of groups) {
+      if (g.deleted) continue
+      for (const x of g.names) {
+        const o = n.get(low(x.name)) ?? { value: x.name.trim(), count: 0 }
+        o.count += uses?.get(g.id) ?? 0
+        n.set(low(x.name), o)
+      }
+    }
+    return [...n.values()]
+  }, [groups, uses])
   const inCity = useMemo(() => groups.filter((g) => sameText(g.city.trim(), city.trim())), [groups, city])
   const groupOptions = useMemo(
     () =>
       inCity
         .map((g): Option<string> => ({
           value: groupLabel(g),
-          label: g.names.filter((n) => n.kind !== 'main').map((n) => n.name).join(', ') || undefined,
+          label: g.names.filter((n) => low(n.name) !== low(groupLabel(g))).map((n) => n.name).join(', ') || undefined,
           count: uses?.get(g.id) ?? 0,
           data: g.id,
         }))
@@ -177,7 +189,7 @@ function NewStop({
 
   // Outside the trip form, so Enter or a click in the dialog doesn't reach the form or the field's label.
   return createPortal(
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 p-3 sm:items-center" onClick={onClose}>
+    <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/40 p-3" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
@@ -191,7 +203,7 @@ function NewStop({
         </Field>
         <Field label={t('stops.name')}>
           {/* Focus leaves the trip form, so Enter there no longer saves the trip. */}
-          <Input value={name} onChange={setName} autoCapitalize="sentences" autoFocus />
+          <Autocomplete value={name} onChange={setName} options={nameOptions} autoCapitalize="sentences" autoFocus />
         </Field>
         <Field label={t('stops.group')}>
           <Autocomplete<string>

@@ -1,12 +1,14 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Autocomplete } from '../components/Autocomplete'
 import { Input } from '../components/Input'
 import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, inputCls, Section } from '../components/ui'
 import { deleteStopGroup, mergeStopGroups, saveStopGroup, splitStopName, type StopGroupDraft } from '../db/repo'
 import { STOP_NAME_KINDS, type Dataset, type StopGroup, type StopName, type StopRef } from '../db/types'
 import { useBackStep } from '../lib/back'
 import { lineRoutes, sameText } from '../lib/lines'
-import { groupLabel } from '../lib/stops'
+import { freeTitle, groupLabel, resolveGroup, stopMap } from '../lib/stops'
+import type { Option } from '../lib/suggest'
 import { newId, normalize } from '../lib/text'
 
 /** Per name: how many trips and lines use it, and the line numbers they are on. */
@@ -39,6 +41,23 @@ function nameUses(ds: Dataset) {
   return m
 }
 
+/** Per group: how many saved lines and trips use it. */
+function groupCounts(ds: Dataset) {
+  const all = stopMap(ds.stops)
+  const m = new Map<string, { lines: number; trips: number }>()
+  const count = (refs: (StopRef | null | undefined)[], k: 'lines' | 'trips') => {
+    for (const id of new Set(refs.map((r) => resolveGroup(all, r?.group)?.id))) {
+      if (!id) continue
+      const c = m.get(id) ?? { lines: 0, trips: 0 }
+      c[k]++
+      m.set(id, c)
+    }
+  }
+  for (const t of ds.trips) if (!t.deleted && t.mode === 'transit') count([t.fromStop, t.toStop], 'trips')
+  for (const l of ds.lines) if (!l.deleted) count(Object.values(l.stopRefs ?? {}), 'lines')
+  return m
+}
+
 /** Megállók: city stop groups; the main name is used in statistics, trips and lines show the name picked on them. */
 export function StopsView({ ds }: { ds: Dataset }) {
   const { t } = useTranslation()
@@ -68,11 +87,11 @@ export function StopsView({ ds }: { ds: Dataset }) {
     if (r.top < top || r.bottom > bottom) window.scrollBy(0, (r.top + r.bottom - top - bottom) / 2)
   }, [editing])
   const uses = useMemo(() => nameUses(ds), [ds])
-  const groupUses = (g: StopGroup) => g.names.reduce((n, x) => n + (uses.get(`${g.id}|${x.id}`)?.trips ?? 0), 0)
+  const counts = useMemo(() => groupCounts(ds), [ds])
   const groups = useMemo(() => {
     const n = normalize(q)
     return ds.stops
-      .filter((g) => !g.deleted && (!n || normalize(g.city).includes(n) || g.names.some((x) => normalize(x.name).includes(n))))
+      .filter((g) => !g.deleted && (!n || [g.city, groupLabel(g), ...g.names.map((x) => x.name)].some((x) => normalize(x).includes(n))))
       .sort((a, b) => a.city.localeCompare(b.city) || groupLabel(a).localeCompare(groupLabel(b)))
   }, [ds.stops, q])
 
@@ -87,20 +106,22 @@ export function StopsView({ ds }: { ds: Dataset }) {
       {!groups.length && <Empty>{t('stops.empty')}</Empty>}
       {groups.map((g, i) => {
         const head = !i || !sameText(groups[i - 1].city, g.city) ? g.city || '—' : null
-        const others = g.names.filter((n) => n.kind !== 'main')
+        const c = counts.get(g.id)
         return (
           <div key={g.id} data-stop={g.id} className="space-y-2">
             {head && <h2 className="pt-1 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{head}</h2>}
             <Card onClick={() => open(g)}>
               <div className="flex items-baseline justify-between gap-2">
                 <span className="min-w-0 break-words font-medium">{groupLabel(g)}</span>
-                <span className="shrink-0 text-xs text-slate-500">{t('stops.uses', { count: groupUses(g) })}</span>
+                <span className="shrink-0 text-xs text-slate-500">
+                  {t('stops.lineCount', { count: c?.lines ?? 0 })} · {t('stops.tripCount', { count: c?.trips ?? 0 })}
+                </span>
               </div>
-              {others.length > 0 && (
-                <div className="break-words text-sm text-slate-600 dark:text-slate-300">
-                  {others.map((n) => (n.kind === 'legacy' ? `${n.name} (${t('stops.legacy').toLowerCase()})` : n.name)).join(', ')}
+              {g.names.map((n) => (
+                <div key={n.id} className={`break-words text-sm ${n.kind === 'legacy' ? 'text-slate-400 line-through' : 'text-slate-600 dark:text-slate-300'}`}>
+                  {n.name}
                 </div>
-              )}
+              ))}
             </Card>
           </div>
         )
@@ -111,18 +132,29 @@ export function StopsView({ ds }: { ds: Dataset }) {
 
 function StopForm({ ds, group, uses, onClose }: { ds: Dataset; group: StopGroup; uses: ReturnType<typeof nameUses>; onClose: (id?: string) => void }) {
   const { t } = useTranslation()
-  const [d, setD] = useState<StopGroupDraft>({ id: group.id, createdAt: group.createdAt, city: group.city, names: group.names })
+  const [d, setD] = useState<StopGroupDraft>({ id: group.id, createdAt: group.createdAt, city: group.city, title: groupLabel(group), names: group.names })
   const [splitting, setSplitting] = useState<StopName | null>(null)
   const [splitLines, setSplitLines] = useState<string[]>([])
   const use = (n: StopName) => uses.get(`${group.id}|${n.id}`)
   const total = group.names.reduce((s, n) => s + (use(n)?.trips ?? 0), 0)
-  const others = ds.stops.filter((g) => !g.deleted && g.id !== group.id && sameText(g.city.trim(), group.city.trim())).sort((a, b) => groupLabel(a).localeCompare(groupLabel(b)))
-  const setName = (id: string, patch: Partial<StopName>) =>
-    setD((s) => ({
-      ...s,
-      names: s.names.map((n) => (n.id === id ? { ...n, ...patch } : patch.kind === 'main' && n.kind === 'main' ? { ...n, kind: 'other' } : n)),
-    }))
-  const valid = d.names.some((n) => n.name.trim())
+  const others = ds.stops
+    .filter((g) => !g.deleted && g.id !== group.id)
+    .sort((a, b) => Number(!sameText(a.city, group.city)) - Number(!sameText(b.city, group.city)) || a.city.localeCompare(b.city) || groupLabel(a).localeCompare(groupLabel(b)))
+  const cities = useMemo(() => {
+    const n = new Map<string, Option>()
+    for (const g of ds.stops) {
+      const c = g.city.trim()
+      if (g.deleted || !c) continue
+      const o = n.get(c.toLowerCase()) ?? { value: c, count: 0 }
+      o.count++
+      n.set(c.toLowerCase(), o)
+    }
+    return [...n.values()]
+  }, [ds.stops])
+  const setName = (id: string, patch: Partial<StopName>) => setD((s) => ({ ...s, names: s.names.map((n) => (n.id === id ? { ...n, ...patch } : n)) }))
+  const title = d.title.trim() || d.names.find((n) => n.name.trim())?.name.trim() || ''
+  const taken = !!title && freeTitle(ds.stops, d.city, title, group.id) !== title
+  const valid = d.names.some((n) => n.name.trim()) && !taken
 
   const save = async () => {
     await saveStopGroup(d)
@@ -155,9 +187,13 @@ function StopForm({ ds, group, uses, onClose }: { ds: Dataset; group: StopGroup;
         if (valid) void save()
       }}
     >
-      <h1 className="break-words text-xl font-semibold">{d.names.find((n) => n.kind === 'main')?.name.trim() || t('stops.edit')}</h1>
+      <h1 className="break-words text-xl font-semibold">{title || t('stops.edit')}</h1>
+      <Field label={t('stops.title')}>
+        <Input value={d.title} onChange={(v) => setD((s) => ({ ...s, title: v }))} autoCapitalize="sentences" />
+        {taken && <p className="mt-1 text-xs text-red-600">{t('stops.titleTaken')}</p>}
+      </Field>
       <Field label={t('field.city')}>
-        <Input value={d.city} onChange={(v) => setD((s) => ({ ...s, city: v }))} autoCapitalize="sentences" />
+        <Autocomplete value={d.city} onChange={(v) => setD((s) => ({ ...s, city: v }))} options={cities} autoCapitalize="sentences" />
       </Field>
       <Section title={t('stops.names')}>
         <p className="text-xs text-slate-500 dark:text-slate-400">{t('stops.kindHint')}</p>
@@ -243,6 +279,7 @@ function StopForm({ ds, group, uses, onClose }: { ds: Dataset; group: StopGroup;
             {others.map((g) => (
               <option key={g.id} value={g.id}>
                 {groupLabel(g)}
+                {sameText(g.city, group.city) ? '' : ` · ${g.city || '—'}`}
               </option>
             ))}
           </select>
