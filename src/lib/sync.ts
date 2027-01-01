@@ -1,10 +1,11 @@
 import i18n from 'i18next'
 import { mergeIntoLocal } from '../db/repo'
 import type { Dataset, Flight, SyncRecord, Trip } from '../db/types'
+import { storedTrip } from './stops'
 import { ConflictError, getFile, listDir, putFile, repoInfo, type GhConfig } from './github'
 
 /** Version of the saved data's structure, written as `format` in every synced file and backup. Raise it when the structure changes. */
-export const FORMAT = 6
+export const FORMAT = 7
 
 /** Refuses data written by an app with a newer structure, so an older app never merges or overwrites it. */
 export function checkFormat(j: { format?: unknown }) {
@@ -47,8 +48,8 @@ export function serialize(ds: Dataset): Map<string, string> {
   if (ds.stops.length) files.set('stops.json', stableStringify({ format: FORMAT, stops: byId(ds.stops) }))
   if (ds.categories.length) files.set('categories.json', stableStringify({ format: FORMAT, categories: byId(ds.categories) }))
   // Car files go first, so an interrupted sync never removes car trips from trips/ before they exist in cars/.
-  for (const [y, list] of byYear(ds.trips.filter((t) => t.mode === 'car'))) files.set(`cars/${y}.json`, stableStringify({ format: FORMAT, cars: byId(list) }))
-  for (const [y, trips] of byYear(ds.trips.filter((t) => t.mode !== 'car'))) files.set(`trips/${y}.json`, stableStringify({ format: FORMAT, trips: byId(trips) }))
+  for (const [y, list] of byYear(ds.trips.filter((t) => t.mode === 'car'))) files.set(`cars/${y}.json`, stableStringify({ format: FORMAT, cars: byId(list.map(storedTrip)) }))
+  for (const [y, trips] of byYear(ds.trips.filter((t) => t.mode !== 'car'))) files.set(`trips/${y}.json`, stableStringify({ format: FORMAT, trips: byId(trips.map(storedTrip)) }))
   for (const [y, flights] of byYear(ds.flights)) files.set(`flights/${y}.json`, stableStringify({ format: FORMAT, flights: byId(flights) }))
   return files
 }

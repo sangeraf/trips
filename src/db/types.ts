@@ -103,6 +103,7 @@ export interface TransitTrip extends TripBase {
   /** Service number, e.g. 1235; never grouped on. */
   number: string
   /** The picked stop name as saved; `fromStop`/`toStop` link it to a stop group, whose current name is shown. */
+  /** The stop names; filled from fromStop/toStop on load and not stored where those are set. */
   from: string
   to: string
   fromStop?: StopRef | null

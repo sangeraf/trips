@@ -1,4 +1,4 @@
-import type { Mode, Trip } from '../db/types'
+import type { Mode, SavedLine, Trip } from '../db/types'
 import { normalize } from './text'
 
 export interface Option<T = unknown> {
@@ -97,4 +97,24 @@ export function companyOptions(trips: Trip[]): Option[] {
       t.mode === 'car' && t.carType === 'taxi' ? [{ value: t.company }] : [],
     ),
   )
+}
+
+export const HIERARCHY = ['city', 'company', 'line', 'number'] as const
+export type HierField = (typeof HIERARCHY)[number]
+export type HierScope = { categoryId: string } & Record<HierField, string>
+
+/** City, company, line or service number of transit trips and saved lines, limited by every earlier field that is filled in. */
+export function hierOptions(trips: Trip[], lines: SavedLine[], field: HierField, scope: HierScope): Option[] {
+  const earlier = HIERARCHY.slice(0, HIERARCHY.indexOf(field)).filter((k) => scope[k].trim())
+  const fits = (r: Partial<Record<HierField, string>>) => earlier.every((k) => normalize(r[k] ?? '') === normalize(scope[k]))
+  const boost = (categoryId: string) => (categoryId === scope.categoryId ? 2 : 0)
+  const fromTrips = sameMode(trips, 'transit').flatMap((t) => (t.mode === 'transit' && fits(t) ? [{ value: t[field], boost: boost(t.categoryId) }] : []))
+  const fromLines =
+    field === 'number'
+      ? []
+      : lines
+          .filter((l) => !l.deleted)
+          .flatMap((l) => [l, ...(l.more ?? []).map((r) => ({ ...l, line: r.line }))])
+          .flatMap((l) => (fits(l) ? [{ value: l[field], boost: boost(l.categoryId) }] : []))
+  return countValues([...fromTrips, ...fromLines])
 }

@@ -117,12 +117,12 @@ export function linkStops(ds: Pick<Dataset, 'trips' | 'lines' | 'stops'>, findLi
     let next = t
     for (const side of ['from', 'to'] as const) {
       const key = side === 'from' ? 'fromStop' : 'toStop'
-      const text = t[side]
+      const text = t[side] ?? ''
+      if (ok(next[key])) continue
       if (!text.trim()) {
         if (next[key]) next = { ...next, [key]: null }
         continue
       }
-      if (ok(next[key])) continue
       const line = findLineFor(t)
       const onLine = line && (lineNow.get(line.id) ?? line).stopRefs?.[low(text)]
       next = { ...next, [key]: restore(next[key], text) ?? pick(t.city, text, onLine) }
@@ -173,8 +173,8 @@ export function withStopNames<D extends Pick<Dataset, 'trips' | 'lines' | 'stops
   const groups = stopMap(ds.stops)
   const trips = ds.trips.map((t) => {
     if (t.mode !== 'transit') return t
-    const from = stopText(groups, t.from, t.fromStop)
-    const to = stopText(groups, t.to, t.toStop)
+    const from = stopText(groups, t.from ?? '', t.fromStop)
+    const to = stopText(groups, t.to ?? '', t.toStop)
     const [fromStop, toStop] = [live(groups, t.fromStop), live(groups, t.toStop)]
     return from === t.from && to === t.to && fromStop === t.fromStop && toStop === t.toStop ? t : { ...t, from, to, fromStop, toStop }
   })
@@ -191,4 +191,17 @@ export function stopUses(trips: Trip[]): Map<string, number> {
   const m = new Map<string, number>()
   for (const x of trips) if (!x.deleted && x.mode === 'transit') for (const r of [x.fromStop, x.toStop]) if (r) m.set(r.group, (m.get(r.group) ?? 0) + 1)
   return m
+}
+
+/** A trip end with a stop stores only the stop: its name comes from the stop group. */
+export function stripStopText(t: object) {
+  const r = t as Record<string, unknown>
+  if (r.mode !== 'transit') return
+  if (r.fromStop) delete r.from
+  if (r.toStop) delete r.to
+}
+export function storedTrip<T extends object>(t: T): T {
+  const r = { ...t }
+  stripStopText(r)
+  return r
 }

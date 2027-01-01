@@ -115,7 +115,7 @@ export function emptyDraft(mode: Mode): TripDraft {
     endPlaceId: null,
     distanceKm: null,
     company: '',
-    categoryId: DEFAULT_CATEGORY,
+    categoryId: mode === 'transit' ? '' : DEFAULT_CATEGORY,
     city: '',
     line: '',
     from: '',
@@ -282,6 +282,13 @@ async function resolveStopPick(d: TripsDb, rawCity: string, rawText: string, pic
     await d.stops.put({ ...g, names: [...g.names, n], updatedAt: now })
   }
   return { group: g.id, name: n.id }
+}
+
+/** Creates a stop name right away, in the given group or a new one, for picking it on a trip. */
+export async function createStop(city: string, name: string, group: StopPick, d: TripsDb = db): Promise<StopRef | null> {
+  const ref = await d.transaction('rw', d.stops, () => resolveStopPick(d, city, name, { ...group, city: clean(city) }, Date.now()))
+  emitLocalChange()
+  return ref
 }
 
 export async function saveTrip(draft: TripDraft, d: TripsDb = db): Promise<Trip> {
