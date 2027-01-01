@@ -64,19 +64,27 @@ export function StopsView({ ds, onOpenTrip }: { ds: Dataset; onOpenTrip: (t: Tri
   const { t } = useTranslation()
   const [q, setQ] = useState('')
   const [editing, setEditing] = useState<StopGroup | null>(null)
-  useBackStep(!!editing, () => setEditing(null))
+  // Kept here, so the trip list stays open when the editor remounts on a change to its group.
+  const [listing, setListing] = useState(false)
+  // Cleanup deletes a group once nothing uses it, e.g. after its last trip is deleted from the list: the editor then closes.
+  const live = editing ? resolveGroup(stopMap(ds.stops), editing.id) : undefined
+  const isOpen = !!live
+  useBackStep(isOpen, () => setEditing(null))
+  useBackStep(isOpen && listing, () => setListing(false))
   const back = useRef<{ id: string; y: number } | null>(null)
   const open = (g: StopGroup) => {
     back.current = { id: g.id, y: window.scrollY }
     setEditing(g)
+    setListing(false)
     window.scrollTo(0, 0)
   }
   const close = (id?: string) => {
     if (back.current && id) back.current.id = id
     setEditing(null)
+    setListing(false)
   }
   useLayoutEffect(() => {
-    if (editing || !back.current) return
+    if (isOpen || !back.current) return
     const { id, y } = back.current
     back.current = null
     window.scrollTo(0, y)
@@ -86,7 +94,7 @@ export function StopsView({ ds, onOpenTrip }: { ds: Dataset; onOpenTrip: (t: Tri
     const top = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0
     const bottom = document.querySelector('nav')?.getBoundingClientRect().top ?? window.innerHeight
     if (r.top < top || r.bottom > bottom) window.scrollBy(0, (r.top + r.bottom - top - bottom) / 2)
-  }, [editing])
+  }, [isOpen])
   const uses = useMemo(() => nameUses(ds), [ds])
   const counts = useMemo(() => groupCounts(ds), [ds])
   const groups = useMemo(() => {
@@ -96,9 +104,8 @@ export function StopsView({ ds, onOpenTrip }: { ds: Dataset; onOpenTrip: (t: Tri
       .sort((a, b) => a.city.localeCompare(b.city) || groupLabel(a).localeCompare(groupLabel(b)))
   }, [ds.stops, q])
 
-  if (editing) {
-    const live = ds.stops.find((g) => g.id === editing.id && !g.deleted)
-    return <StopForm key={live?.updatedAt} ds={ds} group={live ?? editing} uses={uses} trips={counts.get(editing.id)?.trips ?? 0} onClose={close} onOpenTrip={onOpenTrip} />
+  if (live) {
+    return <StopForm key={live.updatedAt} ds={ds} group={live} listing={listing} setListing={setListing} uses={uses} trips={counts.get(live.id)?.trips ?? 0} onClose={close} onOpenTrip={onOpenTrip} />
   }
 
   return (
@@ -134,6 +141,8 @@ export function StopsView({ ds, onOpenTrip }: { ds: Dataset; onOpenTrip: (t: Tri
 function StopForm({
   ds,
   group,
+  listing,
+  setListing,
   uses,
   trips,
   onClose,
@@ -141,6 +150,8 @@ function StopForm({
 }: {
   ds: Dataset
   group: StopGroup
+  listing: boolean
+  setListing: (v: boolean) => void
   uses: ReturnType<typeof nameUses>
   trips: number
   onClose: (id?: string) => void
@@ -150,8 +161,6 @@ function StopForm({
   const [d, setD] = useState<StopGroupDraft>({ id: group.id, createdAt: group.createdAt, city: group.city, title: groupLabel(group), names: group.names })
   const [splitting, setSplitting] = useState<StopName | null>(null)
   const [splitLines, setSplitLines] = useState<string[]>([])
-  const [listing, setListing] = useState(false)
-  useBackStep(listing, () => setListing(false))
   const use = (n: StopName) => uses.get(`${group.id}|${n.id}`)
   const others = ds.stops
     .filter((g) => !g.deleted && g.id !== group.id)
