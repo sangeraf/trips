@@ -1,7 +1,7 @@
 import { calcDelay, calcDuration, formatDuration, parseDuration } from '../lib/duration'
 import { deriveFlight, resolveTimes } from '../lib/flights'
 import { addressOf, cleanAddress, emptyAddress } from '../lib/address'
-import { isJunction, isTwin, lineRoutes, sameText } from '../lib/lines'
+import { isJunction, isTwin, lineHas, lineRoutes, sameText, tripLineIdentity } from '../lib/lines'
 import { groupLabel, groupsWithName, nameIn, older, resolveGroup, resolveStop, stopMap, stopText } from '../lib/stops'
 import { clean, newId, normalize, todayIso } from '../lib/text'
 import { DEFAULT_CATEGORY, HEV_CATEGORY, missingCategories, upgradeTransit } from '../lib/categories'
@@ -14,6 +14,7 @@ import {
   type Place,
   type StopGroup,
   type TransitTrip,
+  type Category,
   type StopName,
   type StopRef,
   type Dataset,
@@ -839,4 +840,53 @@ export async function splitStopName(groupId: string, nameId: string, onLines: st
   })
   emitLocalChange()
   return res
+}
+
+export type CategoryDraft = Pick<Category, 'name' | 'pool' | 'level'> & { id?: string; createdAt?: number }
+
+export async function saveCategory(draft: CategoryDraft, d: TripsDb = db): Promise<Category> {
+  const now = Date.now()
+  const rec: Category = { ...draft, id: draft.id ?? newId(), name: clean(draft.name), createdAt: draft.createdAt ?? now, updatedAt: now }
+  await d.categories.put(rec)
+  emitLocalChange()
+  return rec
+}
+
+/** Moves the trips and lines of `fromIds` (or only those lines, and their trips) into category `to`. */
+async function moveToCategory(d: TripsDb, to: string, pick: (x: { categoryId: string }) => boolean, lineIds: Set<string> | null, now: number) {
+  const lines = (await d.lines.toArray()).filter((l) => !l.deleted && pick(l) && (!lineIds || lineIds.has(l.id)))
+  for (const l of lines) await d.lines.put({ ...l, categoryId: to, updatedAt: now })
+  for (const t of await d.trips.toArray()) {
+    if (t.deleted || t.mode !== 'transit' || !pick(t)) continue
+    const id = tripLineIdentity(t)
+    if (lineIds && (!id || !lines.some((l) => lineHas(l, id)))) continue
+    await d.trips.put({ ...t, categoryId: to, updatedAt: now } as TransitTrip)
+  }
+}
+
+/** All trips and lines of `from` move to `to`, and `from` is deleted. */
+export async function mergeCategory(from: string, to: string, d: TripsDb = db): Promise<void> {
+  if (from === to) return
+  const now = Date.now()
+  await d.transaction('rw', [d.trips, d.lines, d.categories], async () => {
+    await moveToCategory(d, to, (x) => x.categoryId === from, null, now)
+    await d.categories.update(from, { deleted: true, updatedAt: now })
+  })
+  emitLocalChange()
+}
+
+/** The given saved lines and the trips on them move to category `to`. */
+export async function moveLinesToCategory(lineIds: string[], to: string, d: TripsDb = db): Promise<void> {
+  const now = Date.now()
+  const ids = new Set(lineIds)
+  await d.transaction('rw', [d.trips, d.lines], async () => {
+    const from = new Set((await d.lines.bulkGet(lineIds)).flatMap((l) => (l ? [l.categoryId] : [])))
+    await moveToCategory(d, to, (x) => from.has(x.categoryId), ids, now)
+  })
+  emitLocalChange()
+}
+
+export async function deleteCategory(id: string, d: TripsDb = db): Promise<void> {
+  await d.categories.update(id, { deleted: true, updatedAt: Date.now() })
+  emitLocalChange()
 }
