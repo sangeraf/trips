@@ -364,6 +364,12 @@ describe('stop group titles and tidying (0.30.1)', () => {
     expect(out.get('c')?.title).toBe('Astoria (2)')
   })
 
+  it('brings back the group a merged group went into when a trip synced later still uses the merged one', () => {
+    const stops = [g('a', [], { deleted: true, mergedInto: 'b' }), g('b', [['a1', 'Astoria', 'other']], { deleted: true, updatedAt: 5 })]
+    const r = linkStops({ trips: [trip('t', 'a', 'a1')], lines: [], stops }, () => undefined)
+    expect(r.stops.find((x) => x.id === 'b')).toMatchObject({ deleted: undefined })
+  })
+
   it('brings back a group deleted as unused when a trip synced later uses it', () => {
     const stops = [g('a', [['a1', 'Astoria', 'other']], { deleted: true, updatedAt: 5 })]
     const r = linkStops({ trips: [trip('t', 'a', 'a1')], lines: [], stops }, () => undefined)

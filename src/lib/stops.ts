@@ -116,7 +116,8 @@ export function linkStops(ds: Pick<Dataset, 'trips' | 'lines' | 'stops'>, findLi
     ...(ds.lines ?? []).flatMap((l) => (l.deleted ? [] : Object.values(l.stopRefs ?? {}))),
   ]
   for (const r of refs) {
-    const g = r && all.get(r.group)
+    let g = r ? all.get(r.group) : undefined
+    for (let n = 0; g?.deleted && g.mergedInto && n < 50; n++) g = all.get(g.mergedInto)
     if (g?.deleted && !g.mergedInto) {
       const rec = { ...g, deleted: undefined, updatedAt: g.updatedAt + 1 }
       all.set(g.id, rec)
