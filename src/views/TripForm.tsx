@@ -420,14 +420,14 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
       )}
 
       {d.mode === 'transit' && (!actualOpen || !(kmOpen || d.distanceKm != null || defaultKm != null)) && (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid gap-3">
           {!actualOpen && (
             <button type="button" className={btnGhostCls} onClick={() => setActualOpen(true)}>
               {t('form.addActual')}
             </button>
           )}
           {!(kmOpen || d.distanceKm != null || defaultKm != null) && (
-            <button type="button" className={`${btnGhostCls} col-start-2`} onClick={() => setKmOpen(true)}>
+            <button type="button" className={btnGhostCls} onClick={() => setKmOpen(true)}>
               {t('form.addDistance')}
             </button>
           )}
