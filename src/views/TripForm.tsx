@@ -47,7 +47,8 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const set = <K extends keyof TripDraft>(k: K, v: TripDraft[K]) => setD((s) => ({ ...s, [k]: v }))
   const defaultCity = useSettings((s) => s.defaultCity.trim())
   // The default city shows greyed and is used unless another city is typed. A saved trip shows it only if its city is the default.
-  const cityHint = d.mode === 'transit' ? defaultCity : ''
+  const longLevel = d.mode === 'transit' && ds.categories.find((c) => c.id === d.categoryId)?.level === 'long'
+  const cityHint = d.mode === 'transit' && !longLevel ? defaultCity : ''
   const [cityOff, setCityOff] = useState(() => (initial.id ? !sameText(initial.city.trim(), defaultCity) : !!initial.city.trim()))
   const cityDc = cityHint && !cityOff ? { ...d, city: cityHint } : d
 
@@ -455,7 +456,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
         </div>
       </fieldset>
 
-      {d.mode === 'transit' && d.categoryId === HEV_CATEGORY && (
+      {d.mode === 'transit' && (d.categoryId === HEV_CATEGORY || !!d.carriage || !!d.seatColor) && (
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('field.carriage')}>
             <Autocomplete
