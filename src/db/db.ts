@@ -1,7 +1,8 @@
 import Dexie, { type DBCoreMutateRequest, type EntityTable } from 'dexie'
 import { BUILTIN_CATEGORIES, missingCategories, upgradeTransit } from '../lib/categories'
 import { storedTrip, stripStopText, upgradeStopGroup } from '../lib/stops'
-import { poolOf, type Category, type CustomAirport, type Flight, type Person, type Place, type SavedLine, type StopGroup, type Trip, type VehicleType, type VehicleUnit } from './types'
+import { upgradeExtras } from '../lib/extras'
+import { poolOf, type Category, type CustomAirport, type ExtraField, type Flight, type Person, type Place, type SavedLine, type StopGroup, type Trip, type VehicleType, type VehicleUnit } from './types'
 
 export class TripsDb extends Dexie {
   trips!: EntityTable<Trip, 'id'>
@@ -14,6 +15,7 @@ export class TripsDb extends Dexie {
   places!: EntityTable<Place, 'id'>
   stops!: EntityTable<StopGroup, 'id'>
   categories!: EntityTable<Category, 'id'>
+  fields!: EntityTable<ExtraField, 'id'>
 
   constructor(name = 'trips') {
     super(name)
@@ -72,6 +74,14 @@ export class TripsDb extends Dexie {
       .stores({})
       .upgrade(async (tx) => {
         await tx.table('stops').toCollection().modify(upgradeStopGroup)
+      })
+    this.version(12)
+      .stores({ fields: 'id, updatedAt' })
+      .upgrade(async (tx) => {
+        const trips = await tx.table('trips').toArray()
+        const made = upgradeExtras(trips)
+        await tx.table('trips').bulkPut(trips)
+        await tx.table('fields').bulkPut(made)
       })
     // Stop names of trips are never written where the trip has the stop.
     this.use({

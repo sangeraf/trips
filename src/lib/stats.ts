@@ -235,11 +235,18 @@ export function peopleStats(trips: Trip[], people: Person[], flights: Flight[] =
   return [...byId.values()].sort((a, b) => b.count - a.count || b.minutes - a.minutes || a.label.localeCompare(b.label))
 }
 
+/** Values per extra field, over the trips that have one. */
+export function extraStats(list: Trip[], ids?: string[]): { id: string; items: Agg[] }[] {
+  const all = ids ?? [...new Set(list.flatMap((t) => (t.mode === 'transit' ? Object.keys(t.extras ?? {}) : [])))].sort()
+  return all
+    .map((id) => ({ id, items: groupBy(list, (t) => (t.mode === 'transit' && t.extras?.[id] ? one(normalize(t.extras[id]), t.extras[id]) : null)) }))
+    .filter((x) => x.items.length > 0)
+}
+
 export interface UnitStats extends Agg {
   unit: VehicleUnit
-  /** HÉV only, labels are the stored values. */
-  carriages: Agg[]
-  seatColors: Agg[]
+  /** Values per extra field id. */
+  extras: { id: string; items: Agg[] }[]
   /** Aircraft only. */
   airlines: Agg[]
   routes: Agg[]
@@ -282,8 +289,7 @@ export function vehicleStats(ds: Pick<Dataset, 'trips' | 'vehicleTypes' | 'vehic
             key: unit.id,
             label: unit.licence,
             unit,
-            carriages: groupBy(list, (t) => (t.mode === 'transit' && t.carriage ? one(normalize(t.carriage), t.carriage) : null)),
-            seatColors: groupBy(list, (t) => (t.mode === 'transit' && t.seatColor ? one(normalize(t.seatColor), t.seatColor) : null)),
+            extras: extraStats(list),
             airlines: groupFlights(flights, airlineKey),
             routes: groupFlights(flights, flightRouteKey),
           }

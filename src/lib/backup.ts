@@ -2,11 +2,12 @@ import { Capacitor } from '@capacitor/core'
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
 import { FLIGHT_CLASS_LABEL, type CustomAirport, type Dataset, type SavedLine, type LineRoute, type Flight, type Place,
-  type StopGroup, type Trip, type Category } from '../db/types'
+  type StopGroup, type Trip, type Category, type ExtraField } from '../db/types'
 import { formatDuration } from './duration'
 import { addressText } from './address'
 import { categoryLabel } from '../i18n'
 import { storedTrip } from './stops'
+import { liveFields } from './extras'
 import { checkFormat, FORMAT } from './sync'
 
 export function exportJson(ds: Dataset): string {
@@ -17,13 +18,16 @@ export function parseBackup(text: string): Dataset {
   const j = JSON.parse(text) as Partial<Dataset> & { format?: unknown }
   checkFormat(j)
   if (!Array.isArray(j.trips)) throw new Error('Not a trips backup file')
+  const validExtras = (x: unknown) =>
+    x == null || (typeof x === 'object' && !Array.isArray(x) && Object.values(x).every((v) => typeof v === 'string'))
   const valid = (t: Partial<Trip>) =>
     typeof t.id === 'string' &&
     ['car', 'transit', 'city', 'long'].includes(t.mode as string) &&
     typeof t.date === 'string' &&
     /^\d{4}-\d{2}-\d{2}$/.test(t.date) &&
     Array.isArray(t.companionIds) &&
-    typeof t.updatedAt === 'number'
+    typeof t.updatedAt === 'number' &&
+    validExtras((t as { extras?: unknown }).extras)
   const validFlight = (f: Partial<Flight>) =>
     typeof f.id === 'string' &&
     typeof f.date === 'string' &&
@@ -43,6 +47,9 @@ export function parseBackup(text: string): Dataset {
   const validPlace = (p: Partial<Place>) => typeof p.id === 'string' && typeof p.name === 'string' && typeof p.updatedAt === 'number'
   const validStop = (g: Partial<StopGroup>) =>
     typeof g.id === 'string' && typeof g.city === 'string' && Array.isArray(g.names) && g.names.every((n) => typeof n?.id === 'string' && typeof n.name === 'string') && typeof g.updatedAt === 'number'
+  const validField = (f: Partial<ExtraField>) =>
+    typeof f.id === 'string' && typeof f.name === 'string' && typeof f.all === 'boolean' && typeof f.updatedAt === 'number' &&
+    [f.vehicleTypeIds, f.categoryIds, f.lineIds].every((xs) => Array.isArray(xs) && xs.every((x) => typeof x === 'string'))
   const validCategory = (c: Partial<Category>) =>
     typeof c.id === 'string' && typeof c.name === 'string' && typeof c.pool === 'string' && typeof c.level === 'string' && typeof c.updatedAt === 'number'
   const validLine = (l: Partial<SavedLine>) =>
@@ -62,6 +69,7 @@ export function parseBackup(text: string): Dataset {
     places: (Array.isArray(j.places) ? j.places : []).filter(validPlace),
     stops: (Array.isArray(j.stops) ? j.stops : []).filter(validStop),
     categories: (Array.isArray(j.categories) ? j.categories : []).filter(validCategory),
+    fields: (Array.isArray(j.fields) ? j.fields : []).filter(validField),
   }
 }
 
@@ -78,9 +86,10 @@ export function exportCsv(ds: Dataset): string {
   const people = new Map(ds.people.map((p) => [p.id, p.name]))
   const units = new Map(ds.vehicleUnits.map((u) => [u.id, u]))
   const types = new Map(ds.vehicleTypes.map((t) => [t.id, t]))
+  const fields = liveFields(ds.fields ?? [])
   const header = [
     'date', 'mode', 'subtype', 'city', 'line', 'company', 'driver', 'from', 'to', 'departure', 'arrival',
-    'duration', 'distance_km', 'manufacturer', 'model', 'body_type', 'licence', 'carriage', 'seat_color', 'level', 'number', 'actual_departure', 'actual_arrival', 'actual_duration', 'delay_min',
+    'duration', 'distance_km', 'manufacturer', 'model', 'body_type', 'licence', ...fields.map((x) => x.name), 'level', 'number', 'actual_departure', 'actual_arrival', 'actual_duration', 'delay_min',
     'companions', 'notes',
   ]
   const rows = ds.trips
@@ -109,8 +118,7 @@ export function exportCsv(ds: Dataset): string {
         type?.model,
         type?.bodyType,
         unit?.licence,
-        car ? '' : t.carriage,
-        car ? '' : t.seatColor,
+        ...fields.map((x) => (car ? '' : (t.extras?.[x.id] ?? ''))),
         cat?.level ?? '',
         car ? '' : t.number,
         car ? '' : t.actualDeparture,
@@ -121,7 +129,7 @@ export function exportCsv(ds: Dataset): string {
         t.notes,
       ].map(csvCell).join(',')
     })
-  return [header.join(','), ...rows].join('\n') + '\n'
+  return [header.map(csvCell).join(','), ...rows].join('\n') + '\n'
 }
 
 /** One row per flight; times are local at their airport, durations and delays in minutes as h:mm / signed minutes. */
@@ -151,7 +159,7 @@ export function exportFlightsCsv(ds: Dataset): string {
         f.companionIds.map((id) => people.get(id)).join(', '), f.notes,
       ].map(csvCell).join(',')
     })
-  return [header.join(','), ...rows].join('\n') + '\n'
+  return [header.map(csvCell).join(','), ...rows].join('\n') + '\n'
 }
 
 /** Downloads in the browser; on Android writes to the cache and opens the share sheet. */

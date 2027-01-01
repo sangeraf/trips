@@ -4,7 +4,7 @@ import { formatDuration } from '../lib/duration'
 import i18n from 'i18next'
 import { useMemo } from 'react'
 import { initReactI18next, useTranslation } from 'react-i18next'
-import { BUS_BODY_TYPES, SEAT_COLORS, type Mode, type Trip } from '../db/types'
+import { BUS_BODY_TYPES, type Mode, type Trip } from '../db/types'
 import { clean, normalize } from '../lib/text'
 import { COUNTRY_CODES } from '../data/continents'
 import { useSettings } from '../store/settings'
@@ -42,20 +42,6 @@ export function bodyTypeFromText(text: string): string {
   return builtIn ?? clean(text)
 }
 
-/** HÉV seat colours: built-in keys show translated, custom values as typed. */
-export function seatColorLabel(stored: string, tr: (key: string) => string = (k) => i18n.t(k)): string {
-  return SEAT_COLORS.includes(stored) ? tr(`seatColor.${stored}`) : stored
-}
-
-export function seatColorFromText(text: string): string {
-  const n = normalize(text)
-  const builtIn = SEAT_COLORS.find(
-    (k) => n === k || n === normalize(en.seatColor[k as keyof typeof en.seatColor]) || n === normalize(hu.seatColor[k as keyof typeof hu.seatColor]),
-  )
-  return builtIn ?? clean(text)
-}
-
-/** Numeric HÉV carriages read as "2. kocsi" / "Carriage 2"; custom values as typed. */
 /** A car trip's car type, or a transit trip's category. */
 export function subtypeLabel(mode: Mode, sub: string, cats: Map<string, Category>): string {
   return mode === 'car' ? i18n.t(`carType.${sub}`) : categoryLabel(cats.get(sub))
@@ -72,16 +58,6 @@ export function lineLabel(t: Trip, cats: Map<string, Category>, tr: (key: string
   if (t.mode !== 'transit') return ''
   const where = [t.city, t.company].filter(Boolean).join(', ')
   return `${categoryLabel(cats.get(t.categoryId), tr)} ${t.line}${where ? ` · ${where}` : ''}`
-}
-
-export function carriageLabel(stored: string, tr: (key: string, o: { n: string }) => string = (k, o) => i18n.t(k, o)): string {
-  return /^\d+$/.test(stored) ? tr('carriageN', { n: stored }) : stored
-}
-
-/** "2", "2. kocsi", "Carriage 2" → "2"; anything else is kept as typed. */
-export function carriageFromText(text: string): string {
-  const m = normalize(text).match(/^(?:carriage|kocsi)?\s*(\d+)\.?\s*(?:kocsi)?$/)
-  return m ? String(Number(m[1])) : clean(text)
 }
 
 export function useFormat() {

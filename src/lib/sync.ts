@@ -5,7 +5,7 @@ import { storedTrip } from './stops'
 import { ConflictError, getFile, listDir, putFile, repoInfo, type GhConfig } from './github'
 
 /** Version of the saved data's structure, written as `format` in every synced file and backup. Raise it when the structure changes. */
-export const FORMAT = 8
+export const FORMAT = 9
 
 /** Refuses data written by an app with a newer structure, so an older app never merges or overwrites it. */
 export function checkFormat(j: { format?: unknown }) {
@@ -47,6 +47,7 @@ export function serialize(ds: Dataset): Map<string, string> {
   if (ds.places.length) files.set('places.json', stableStringify({ format: FORMAT, places: byId(ds.places) }))
   if (ds.stops.length) files.set('stops.json', stableStringify({ format: FORMAT, stops: byId(ds.stops) }))
   if (ds.categories.length) files.set('categories.json', stableStringify({ format: FORMAT, categories: byId(ds.categories) }))
+  if (ds.fields.length) files.set('fields.json', stableStringify({ format: FORMAT, fields: byId(ds.fields) }))
   // Car files go first, so an interrupted sync never removes car trips from trips/ before they exist in cars/.
   for (const [y, list] of byYear(ds.trips.filter((t) => t.mode === 'car'))) files.set(`cars/${y}.json`, stableStringify({ format: FORMAT, cars: byId(list.map(storedTrip)) }))
   for (const [y, trips] of byYear(ds.trips.filter((t) => t.mode !== 'car'))) files.set(`trips/${y}.json`, stableStringify({ format: FORMAT, trips: byId(trips.map(storedTrip)) }))
@@ -55,7 +56,7 @@ export function serialize(ds: Dataset): Map<string, string> {
 }
 
 export function parse(files: Map<string, string>): Dataset {
-  const ds: Dataset = { trips: [], vehicleTypes: [], vehicleUnits: [], people: [], flights: [], airports: [], lines: [], places: [], stops: [], categories: [] }
+  const ds: Dataset = { trips: [], vehicleTypes: [], vehicleUnits: [], people: [], flights: [], airports: [], lines: [], places: [], stops: [], categories: [], fields: [] }
   for (const [path, text] of files) {
     const j = JSON.parse(text) as Partial<Dataset> & { format?: unknown; cars?: Trip[] }
     checkFormat(j)
@@ -68,6 +69,7 @@ export function parse(files: Map<string, string>): Dataset {
     else if (path === 'places.json') ds.places.push(...(j.places ?? []))
     else if (path === 'stops.json') ds.stops.push(...(j.stops ?? []))
     else if (path === 'categories.json') ds.categories.push(...(j.categories ?? []))
+    else if (path === 'fields.json') ds.fields.push(...(j.fields ?? []))
     else if (path.startsWith('cars/')) ds.trips.push(...(j.cars ?? []))
     else if (path.startsWith('flights/')) ds.flights.push(...(j.flights ?? []))
     else ds.trips.push(...(j.trips ?? []))
@@ -101,6 +103,7 @@ export async function syncWithGitHub(cfg: GhConfig, deviceName = 'device'): Prom
       'places.json',
       'stops.json',
       'categories.json',
+      'fields.json',
       ...tripFiles.map((n) => `trips/${n}`),
       ...carFiles.map((n) => `cars/${n}`),
       ...flightFiles.map((n) => `flights/${n}`),

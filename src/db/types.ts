@@ -8,8 +8,6 @@ export const CAR_TYPES: CarType[] = ['taxi', 'personal']
 export type Level = 'city' | 'suburban' | 'long'
 export const LEVELS: Level[] = ['city', 'suburban', 'long']
 
-export const HEV_CARRIAGES = ['1', '2', '3']
-export const SEAT_COLORS = ['brown', 'red', 'blue', 'mav', 'new']
 export const BUS_BODY_TYPES = ['standard', 'articulated']
 /** Takes a vehicle pool or a city transit type; both name buses and trolleybuses alike. */
 export const hasBodyType = (pool: string | null | undefined) => pool === 'bus' || pool === 'trolleybus'
@@ -108,10 +106,8 @@ export interface TransitTrip extends TripBase {
   to: string
   fromStop?: StopRef | null
   toStop?: StopRef | null
-  /** HÉV only: carriage position (HEV_CARRIAGES) or ''. */
-  carriage?: string
-  /** HÉV only: a SEAT_COLORS key or ''. */
-  seatColor?: string
+  /** Values of extra fields (Kocsi, Ülés színe…) by field id; empty ones are left out. */
+  extras?: Record<string, string>
   distanceKm: number | null
   /** TripBase times and duration are the scheduled ones; these the actual ones, '' when not given. */
   actualDeparture: string
@@ -259,6 +255,16 @@ export type LineRoute = Pick<SavedLine, 'line' | 'stops' | 'dirs' | 'skip' | 'co
 /** 'down': from the first stop towards the last; 'up': back towards the first. */
 export type StopDir = 'both' | 'down' | 'up'
 
+/** A statistic of the user's own (Kocsi, Ülés színe…): free text logged on the transit trips it is attached to. */
+export interface ExtraField extends SyncRecord {
+  name: string
+  /** Shown on every transit trip; otherwise where a vehicle type, category or saved line below matches. */
+  all: boolean
+  vehicleTypeIds: string[]
+  categoryIds: string[]
+  lineIds: string[]
+}
+
 export interface Dataset {
   trips: Trip[]
   vehicleTypes: VehicleType[]
@@ -270,4 +276,5 @@ export interface Dataset {
   places: Place[]
   stops: StopGroup[]
   categories: Category[]
+  fields: ExtraField[]
 }

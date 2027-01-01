@@ -6,7 +6,7 @@ import { withStopNames } from './stops'
 /** Live view of the whole database, including tombstones. */
 export function useDataset(): Dataset | undefined {
   return useLiveQuery(async () => {
-    const [trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places, stops, categories] = await Promise.all([
+    const [trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places, stops, categories, fields] = await Promise.all([
       db.trips.toArray(),
       db.vehicleTypes.toArray(),
       db.vehicleUnits.toArray(),
@@ -17,7 +17,8 @@ export function useDataset(): Dataset | undefined {
       db.places.toArray(),
       db.stops.toArray(),
       db.categories.toArray(),
+      db.fields.toArray(),
     ])
-    return withStopNames({ trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places, stops, categories })
+    return withStopNames({ trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places, stops, categories, fields })
   })
 }

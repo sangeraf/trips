@@ -4,10 +4,13 @@ import { exportCsv, exportJson, parseBackup } from '../lib/backup'
 import { TripsDb } from './db'
 import { dedupe } from './merge'
 import {
+  deleteField,
   emptyDraft,
+  emptyField,
   loadAll,
   mergeIntoLocal,
   renamePerson,
+  saveField,
   saveTrip,
   tripToDraft,
   updateVehicleType,
@@ -69,7 +72,7 @@ describe('saveTrip', () => {
 
   it('drops the old manual flags of synced records', async () => {
     const t = { ...(await saveTrip({ ...emptyDraft('transit'), departureTime: '10:00', arrivalTime: '10:30' }, d)), durationManual: true, updatedAt: Date.now() + 1000 }
-    await mergeIntoLocal({ trips: [t], vehicleTypes: [], vehicleUnits: [], people: [], flights: [], airports: [], lines: [], places: [], stops: [], categories: [] }, d)
+    await mergeIntoLocal({ trips: [t], vehicleTypes: [], vehicleUnits: [], people: [], flights: [], airports: [], lines: [], places: [], stops: [], categories: [], fields: [] }, d)
     expect((await loadAll(d)).trips[0]).not.toHaveProperty('durationManual')
   })
 })
@@ -87,22 +90,37 @@ describe('bus body types', () => {
   })
 })
 
-describe('HÉV details', () => {
-  it('keeps carriage and seat colour when the trip is moved to another category', async () => {
-    const hev = { ...emptyDraft('transit'), categoryId: 'cat-hev' as const, carriage: '2', seatColor: 'mav' }
-    const a = await saveTrip(hev, d)
-    const b = await saveTrip({ ...hev, categoryId: 'cat-bus' }, d)
-    expect(a).toMatchObject({ carriage: '2', seatColor: 'mav' })
-    expect(b).toMatchObject({ carriage: '2', seatColor: 'mav' })
+describe('extra fields', () => {
+  it('saves trimmed values and drops empty ones', async () => {
+    const t = await saveTrip({ ...emptyDraft('transit'), categoryId: 'cat-hev', extras: { a: ' 2 ', b: '' } }, d)
+    expect((t as TransitTrip).extras).toEqual({ a: '2' })
+    const none = await saveTrip({ ...emptyDraft('transit'), categoryId: 'cat-hev', extras: { b: ' ' } }, d)
+    expect((none as TransitTrip).extras).toBeUndefined()
   })
-  it('lists seat colours and carriages per reg. number', async () => {
+  it('lists values per reg. number', async () => {
     const hev = { ...emptyDraft('transit'), categoryId: 'cat-hev' as const, manufacturer: 'MÁV', model: 'MIX', licence: '912' }
-    await saveTrip({ ...hev, seatColor: 'brown', carriage: '1' }, d)
-    await saveTrip({ ...hev, seatColor: 'brown', carriage: '2' }, d)
-    await saveTrip({ ...hev, seatColor: 'zöld' }, d)
+    await saveTrip({ ...hev, extras: { seat: 'Barna', car: '1' } }, d)
+    await saveTrip({ ...hev, extras: { seat: 'Barna', car: '2' } }, d)
+    await saveTrip({ ...hev, extras: { seat: 'zöld' } }, d)
     const unit = vehicleStats(await loadAll(d))[0].units[0]
-    expect(unit.seatColors.map((a) => [a.label, a.count])).toEqual([['brown', 2], ['zöld', 1]])
-    expect(unit.carriages.map((a) => a.label).sort()).toEqual(['1', '2'])
+    const by = new Map(unit.extras.map((x) => [x.id, x.items]))
+    expect(by.get('seat')!.map((a) => [a.label, a.count])).toEqual([['Barna', 2], ['zöld', 1]])
+    expect(by.get('car')!.map((a) => a.label).sort()).toEqual(['1', '2'])
+  })
+  it('deleting a field removes its values from trips', async () => {
+    const f = await saveField({ ...emptyField(), name: 'Kocsi', all: true }, d)
+    await saveTrip({ ...emptyDraft('transit'), categoryId: 'cat-hev', extras: { [f.id]: '2', other: 'x' } }, d)
+    await deleteField(f.id, d)
+    const ds = await loadAll(d)
+    expect((ds.trips[0] as TransitTrip).extras).toEqual({ other: 'x' })
+    expect(ds.fields[0].deleted).toBe(true)
+  })
+  it('upgrades HÉV values synced from 0.30.1', async () => {
+    const old = { ...(await saveTrip({ ...emptyDraft('transit'), categoryId: 'cat-hev' }, d)), id: 'old', carriage: '2', seatColor: 'brown' } as unknown as TransitTrip
+    const merged = await mergeIntoLocal({ trips: [old], vehicleTypes: [], vehicleUnits: [], people: [], flights: [], airports: [], lines: [], places: [], stops: [], categories: [] } as unknown as Dataset, d)
+    expect(merged.trips.find((t) => t.id === 'old')).toMatchObject({ extras: { 'field-carriage': '2', 'field-seat-color': 'Barna' } })
+    expect(merged.trips.find((t) => t.id === 'old')).not.toHaveProperty('carriage')
+    expect(live(merged.fields).map((f) => [f.name, f.all])).toEqual([['Kocsi', true], ['Ülés színe', true]])
   })
 })
 
@@ -146,6 +164,7 @@ describe('sync merge', () => {
     const local = await saveTrip({ ...emptyDraft('transit'), line: '4', companions: ['Anna'] }, d)
     const remote: Dataset = {
       categories: [],
+      fields: [],
       trips: [
         { ...(local as TransitTrip), line: '6', updatedAt: local.updatedAt + 1000, companionIds: ['remote-anna'] },
         { ...local, id: 'gone', deleted: true, updatedAt: 1 },
