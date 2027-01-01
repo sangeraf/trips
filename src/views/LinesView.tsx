@@ -810,7 +810,7 @@ function LineEditor({
   const cats = useMemo(() => categoryMap(ds.categories), [ds.categories])
   const categories = useMemo(() => sortedCategories(ds.categories, trips, (c) => categoryLabel(c, t)), [ds.categories, trips, t])
   const level = cats.get(d.categoryId)?.level ?? 'city'
-  const kmOn = level !== 'city' || (initial.kms ?? []).some((x) => x != null)
+  const kmOn = level !== 'city' || lineRoutes(initial).some((r) => (r.kms ?? []).some((x) => x != null))
   const cities = useMemo(() => cityOptions(trips, 'transit'), [trips])
   const companies = useMemo(() => transitOptions(trips, 'company', d.categoryId), [trips, d.categoryId])
   const lineNames = useMemo(
