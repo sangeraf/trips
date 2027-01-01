@@ -9,25 +9,23 @@ import { PeriodPicker } from '../components/PeriodPicker'
 import { Input } from '../components/Input'
 import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, Section, Segmented } from '../components/ui'
 import { deleteLine, emptyLine, noPick, saveLine, type LineDraft, type StopPick } from '../db/repo'
-import { CITY_TYPES, LONG_TYPES, plateKind, poolOf, type Dataset, type LineRoute, type SavedLine, type StopDir, type Trip } from '../db/types'
-import { bodyTypeLabel, subtypeLabel, useFormat } from '../i18n'
+import { plateKind, type Category, type Dataset, type LineRoute, type SavedLine, type StopDir, type Trip } from '../db/types'
+import { bodyTypeLabel, categoryLabel, useFormat } from '../i18n'
+import { categoryMap, sortedCategories } from '../lib/categories'
 import { isJunction, isTwin, lineGraph, lineHas, lineLayout, lineLoad, drawnRoutes, lineRoutes, lineTrips, routeError, routeStops, sameText, served, type Branch, type GraphBlock, type Leg, type LineLoad, type Route } from '../lib/lines'
 import { avgMin, filterTrips, groupBy, one, summarize, type RankBy } from '../lib/stats'
 import { clean } from '../lib/text'
-import { cityOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
+import { cityOptions, lineOptions, placeOptions, transitOptions } from '../lib/suggest'
 import { usePeriod } from '../lib/usePeriod'
 import { useBackStep } from '../lib/back'
 import { useSettings } from '../store/settings'
 
-const SUBTYPES = [...CITY_TYPES.map((s) => ['city', s] as const), ...LONG_TYPES.map((s) => ['long', s] as const)]
-
-const savedLineLabel = (l: SavedLine) => {
+const savedLineLabel = (l: SavedLine, cats: Map<string, Category>) => {
   const numbers = lineRoutes(l)
     .map((r) => r.line)
     .join(', ')
-  return l.mode === 'city'
-    ? `${subtypeLabel('city', l.subtype, true)} ${numbers}${l.city ? ` · ${l.city}` : ''}`
-    : [l.company, l.lineType, numbers].filter(Boolean).join(' ')
+  const where = [l.city, l.company].filter(Boolean).join(', ')
+  return `${categoryLabel(cats.get(l.categoryId))} ${numbers}${where ? ` · ${where}` : ''}`
 }
 
 const PALETTE = [
@@ -44,6 +42,7 @@ const routeColor = (r: Pick<LineRoute, 'color'>, i: number) => PALETTE[(r.color 
 const stopCount = (l: SavedLine) => new Set(lineRoutes(l).flatMap((r) => r.stops.map((x) => x.toLowerCase()))).size
 
 export function LinesView({ ds, onOpenTrip }: { ds: Dataset; onOpenTrip: (t: Trip) => void }) {
+  const cats = useMemo(() => categoryMap(ds.categories), [ds.categories])
   const { t } = useTranslation()
   const [openId, setOpenId] = useState<string | null>(null)
   const [editing, setEditing] = useState<LineDraft | null>(null)
@@ -73,12 +72,11 @@ export function LinesView({ ds, onOpenTrip }: { ds: Dataset; onOpenTrip: (t: Tri
   const open = lines.find((l) => l.id === openId)
   if (open) return <LineDetail line={open} ds={ds} onOpenTrip={onOpenTrip} onBack={() => setOpenId(null)} onEdit={() => setEditing({ ...open })} />
 
-  const groups = SUBTYPES.map(([mode, sub]) => ({
-    mode,
-    sub,
+  const groups = sortedCategories(ds.categories, ds.trips, (c) => categoryLabel(c, t)).map((c) => ({
+    cat: c,
     items: lines
-      .filter((l) => l.mode === mode && l.subtype === sub)
-      .sort((a, b) => a.line.localeCompare(b.line, undefined, { numeric: true }) || a.city.localeCompare(b.city) || a.company.localeCompare(b.company) || (a.lineType ?? '').localeCompare(b.lineType ?? '')),
+      .filter((l) => l.categoryId === c.id)
+      .sort((a, b) => a.line.localeCompare(b.line, undefined, { numeric: true }) || a.city.localeCompare(b.city) || a.company.localeCompare(b.company)),
   })).filter((g) => g.items.length)
 
   return (
@@ -88,13 +86,13 @@ export function LinesView({ ds, onOpenTrip }: { ds: Dataset; onOpenTrip: (t: Tri
       </button>
       {!groups.length && <Empty>{t('lines.empty')}</Empty>}
       {groups.map((g) => (
-        <Section key={`${g.mode}:${g.sub}`} title={subtypeLabel(g.mode, g.sub)}>
+        <Section key={g.cat.id} title={categoryLabel(g.cat, t)}>
           <div className="space-y-2">
             {g.items.map((l) => (
               <Card key={l.id} onClick={() => setOpenId(l.id)}>
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="break-words font-semibold">{savedLineLabel(l)}</div>
+                    <div className="break-words font-semibold">{savedLineLabel(l, cats)}</div>
                     <div className="mt-0.5 break-words text-xs text-slate-500 dark:text-slate-400">
                       {l.stops[0]} – {l.stops[l.stops.length - 1]} · {t('lines.stopCount', { count: stopCount(l) })}
                     </div>
@@ -123,6 +121,7 @@ function LineDetail({
   onEdit: () => void
   onOpenTrip: (t: Trip) => void
 }) {
+  const cat = ds.categories.find((c) => c.id === line.categoryId)
   const { t } = useTranslation()
   const f = useFormat()
   const all = useMemo(() => lineTrips(line, ds.trips), [line, ds.trips])
@@ -154,9 +153,9 @@ function LineDetail({
       if (!v?.unit.licence) return null
       return one(v.unit.id, byType.length > 1 ? `${v.unit.licence} · ${typeName(v.type)}` : v.unit.licence)
     })
-    return { title: t(`lines.topUnits.${plateKind(poolOf(line.mode, line.subtype))}`), items: byUnit }
-  }, [trips, ds.vehicleUnits, ds.vehicleTypes, line.mode, line.subtype, t])
-  const ranks: RankBy[] = line.mode === 'long' ? ['count', 'time', 'distance'] : ['count', 'time']
+    return { title: t(`lines.topUnits.${plateKind(cat?.pool ?? 'bus')}`), items: byUnit }
+  }, [trips, ds.vehicleUnits, ds.vehicleTypes, cat, t])
+  const ranks: RankBy[] = trips.some((x) => x.distanceKm) ? ['count', 'time', 'distance'] : ['count', 'time']
 
   return (
     <div className="space-y-5">
@@ -169,7 +168,7 @@ function LineDetail({
             {t('common.edit')}
           </button>
         </div>
-        <h2 className="break-words text-xl font-semibold">{savedLineLabel(line)}</h2>
+        <h2 className="break-words text-xl font-semibold">{savedLineLabel(line, categoryMap(ds.categories))}</h2>
         <PeriodPicker period={period} />
       </div>
       <StatTiles
@@ -808,14 +807,17 @@ function LineEditor({
   const set = <K extends keyof LineDraft>(k: K, v: LineDraft[K]) => setD((s) => ({ ...s, [k]: v }))
   const trips = ds.trips
 
-  const cities = useMemo(() => cityOptions(trips, 'city'), [trips])
-  const companies = useMemo(() => longOptions(trips, 'company', d.subtype), [trips, d.subtype])
-  const lineTypes = useMemo(() => longOptions(trips, 'lineType', d.subtype, d.company), [trips, d.subtype, d.company])
+  const cats = useMemo(() => categoryMap(ds.categories), [ds.categories])
+  const categories = useMemo(() => sortedCategories(ds.categories, trips, (c) => categoryLabel(c, t)), [ds.categories, trips, t])
+  const level = cats.get(d.categoryId)?.level ?? 'city'
+  const kmOn = level !== 'city' || (initial.kms ?? []).some((x) => x != null)
+  const cities = useMemo(() => cityOptions(trips, 'transit'), [trips])
+  const companies = useMemo(() => transitOptions(trips, 'company', d.categoryId), [trips, d.categoryId])
   const lineNames = useMemo(
-    () => (d.mode === 'city' ? lineOptions(trips, d.city, d.subtype) : longOptions(trips, 'lineName', d.subtype, d.company)),
-    [trips, d.mode, d.city, d.company, d.subtype],
+    () => (level === 'long' ? transitOptions(trips, 'line', d.categoryId, d.company) : lineOptions(trips, d.city, d.categoryId)),
+    [trips, level, d.city, d.company, d.categoryId],
   )
-  const places = useMemo(() => placeOptions(trips, d.mode, d.mode === 'city' ? d.city : ''), [trips, d.mode, d.city])
+  const places = useMemo(() => placeOptions(trips, 'transit', d.city), [trips, d.city])
   const uses = useMemo(() => stopUses(trips), [trips])
 
   const itemOf = new Map(items.map((x) => [x.k, x]))
@@ -830,17 +832,12 @@ function LineEditor({
       dirs: keys.map((k) => itemOf.get(k)!.dir),
       skip: keys.flatMap((k, i) => (r.skip.includes(k) ? [i] : [])),
       color: r.color,
-      kms: d.mode === 'long' && keys.some((k) => itemOf.get(k)!.km != null) ? keys.map((k) => itemOf.get(k)!.km ?? null) : undefined,
+      kms: kmOn && keys.some((k) => itemOf.get(k)!.km != null) ? keys.map((k) => itemOf.get(k)!.km ?? null) : undefined,
       stubs: r.stubs?.length ? r.stubs : undefined,
     }
   }
   const lr = routes.map(toRoute)
-  const id = {
-    ...d,
-    city: d.mode === 'city' ? clean(d.city) : '',
-    company: d.mode === 'long' ? clean(d.company) : '',
-    lineType: d.mode === 'long' ? clean(d.lineType ?? '') : '',
-  }
+  const id = { ...d, city: clean(d.city), company: clean(d.company) }
   const numbers = lr.map((r) => r.line)
   const duplicate = numbers.some((n) => n && ds.lines.some((l) => !l.deleted && l.id !== d.id && lineHas(l, { ...id, line: n })))
   const duplicateNumber = numbers.some((n, i) => n && numbers.findIndex((m) => sameText(m, n)) !== i)
@@ -1137,7 +1134,7 @@ function LineEditor({
       value={cur.line}
       onChange={(v) => setCur((r) => ({ ...r, line: v }))}
       options={lineNames}
-      autoCapitalize={d.mode === 'city' ? 'characters' : 'sentences'}
+      autoCapitalize={level === 'long' ? 'sentences' : 'characters'}
     />
   )
   const ends2 = (top: boolean) => {
@@ -1192,33 +1189,17 @@ function LineEditor({
   return (
     <div className="space-y-4">
       <h2 className="text-xl font-semibold">{t(d.id ? 'lines.edit' : 'lines.new')}</h2>
-      <Segmented
-        value={d.mode}
-        onChange={(m) => setD((s) => ({ ...s, mode: m, subtype: m === 'city' ? CITY_TYPES[1] : LONG_TYPES[0] }))}
-        options={[
-          { value: 'city', label: t('app.newCity') },
-          { value: 'long', label: t('app.newLong') },
-        ]}
-      />
-      <Segmented
-        value={d.subtype}
-        onChange={(v) => set('subtype', v)}
-        options={(d.mode === 'city' ? CITY_TYPES : LONG_TYPES).map((s) => ({ value: s as string, label: subtypeLabel(d.mode, s, true) }))}
-      />
-      {d.mode === 'city' ? (
+      <Field label={t('field.category')} group>
+        <Segmented value={d.categoryId} onChange={(v) => set('categoryId', v)} options={categories.map((c) => ({ value: c.id, label: categoryLabel(c, t) }))} />
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
         <Field label={t('field.city')}>
-          <Autocomplete value={d.city} onChange={(v) => set('city', v)} options={cities} />
+          <Autocomplete value={d.city} onChange={(v) => set('city', v)} options={cities} autoCapitalize="sentences" />
         </Field>
-      ) : (
-        <div className="grid grid-cols-2 gap-3">
-          <Field label={t('field.company')}>
-            <Autocomplete value={d.company} onChange={(v) => set('company', v)} options={companies} autoCapitalize="sentences" />
-          </Field>
-          <Field label={t('field.lineType')}>
-            <Autocomplete value={d.lineType ?? ''} onChange={(v) => set('lineType', v)} options={lineTypes} autoCapitalize="sentences" />
-          </Field>
-        </div>
-      )}
+        <Field label={t('field.company')}>
+          <Autocomplete value={d.company} onChange={(v) => set('company', v)} options={companies} autoCapitalize="sentences" />
+        </Field>
+      </div>
 
       <div className="space-y-3">
         <div className="flex flex-wrap gap-2" role="tablist">
@@ -1241,7 +1222,7 @@ function LineEditor({
             + {t('lines.addNumber')}
           </button>
         </div>
-        <Field label={t(d.mode === 'city' ? 'field.line' : 'field.lineName')}>{numberField}</Field>
+        <Field label={t('field.line')}>{numberField}</Field>
         <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-slate-500 dark:text-slate-400">{t('lines.color')}</span>
             {PALETTE.map((c, ci) => (
@@ -1266,7 +1247,7 @@ function LineEditor({
         <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.dirHint')}</p>
         <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.numbersHint')}</p>
         {(forks.top || forks.bottom) && <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.forkHint')}</p>}
-        {d.mode === 'long' && <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.kmHint')}</p>}
+        {kmOn && <p className="text-xs text-slate-500 dark:text-slate-400">{t('lines.kmHint')}</p>}
         {ends2(true)}
         <ol ref={listRef} className="space-y-2">
           {cur.keys.map((k, i) => {
@@ -1302,8 +1283,7 @@ function LineEditor({
                   ∅
                 </button>
                 <div className={`min-w-0 flex-1 ${skipped ? 'opacity-50' : ''}`} aria-label={t('lines.stopN', { n: i + 1 })}>
-                  {d.mode === 'city' ? (
-                    <StopField
+                                      <StopField
                       city={d.city}
                       value={it.v}
                       onChange={(v) => update(k, { v })}
@@ -1313,11 +1293,8 @@ function LineEditor({
                       groups={ds.stops}
                       uses={uses}
                     />
-                  ) : (
-                    <Autocomplete value={it.v} onChange={(v) => update(k, { v })} options={places} />
-                  )}
                 </div>
-                {d.mode === 'long' && (
+                {kmOn && (
                   <Input
                     wrapCls={`w-20 shrink-0 ${skipped ? 'opacity-50' : ''}`}
                     type="number"
