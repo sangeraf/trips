@@ -1,3 +1,4 @@
+import { stopMap } from '../lib/stops'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BarList, StatTiles, type RankBy } from '../components/BarList'
@@ -97,6 +98,7 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
     setName(s.person.name)
   }
   const [rank, setRank] = useState<RankBy>('count')
+  const stopGroups = useMemo(() => stopMap(ds.stops), [ds.stops])
   const top = useMemo(() => {
     const trips = ds.trips.filter((x) => !x.deleted && x.mode !== 'car' && x.companionIds.includes(s.person.id))
     return {
@@ -104,9 +106,9 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
         const k = lineKey(x)
         return k ? one(k[0].key, lineLabel(x, t)) : null
       }),
-      routes: groupBy(trips, routeKey),
+      routes: groupBy(trips, (t) => routeKey(t, stopGroups)),
     }
-  }, [ds.trips, s.person.id, t])
+  }, [ds.trips, s.person.id, t, stopGroups])
   const cars = useMemo(() => {
     const list = ds.trips.filter(
       (x) => !x.deleted && x.mode === 'car' && (x.companionIds.includes(s.person.id) || (x.carType === 'personal' && x.driverId === s.person.id)),
@@ -114,7 +116,7 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
     const units = new Map(ds.vehicleUnits.map((u) => [u.id, u]))
     const types = new Map(ds.vehicleTypes.map((v) => [v.id, v]))
     return {
-      routes: groupBy(list, routeKey),
+      routes: groupBy(list, (t) => routeKey(t, stopGroups)),
       vehicles: groupBy(list, (x) => {
         const unit = x.vehicleUnitId ? units.get(x.vehicleUnitId) : undefined
         const type = unit ? types.get(unit.vehicleTypeId) : undefined
@@ -122,7 +124,7 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
         return unit && label ? one(unit.id, label) : null
       }),
     }
-  }, [ds.trips, ds.vehicleUnits, ds.vehicleTypes, s.person.id])
+  }, [ds.trips, ds.vehicleUnits, ds.vehicleTypes, s.person.id, stopGroups])
   const flights = useMemo(() => {
     const list = ds.flights.filter((x) => !x.deleted && x.companionIds.includes(s.person.id))
     return { routes: groupFlights(list, flightRouteKey), airlines: groupFlights(list, airlineKey) }

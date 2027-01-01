@@ -1,11 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import type { Dataset } from '../db/types'
+import { withStopNames } from './stops'
 
 /** Live view of the whole database, including tombstones. */
 export function useDataset(): Dataset | undefined {
   return useLiveQuery(async () => {
-    const [trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places] = await Promise.all([
+    const [trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places, stops] = await Promise.all([
       db.trips.toArray(),
       db.vehicleTypes.toArray(),
       db.vehicleUnits.toArray(),
@@ -14,7 +15,8 @@ export function useDataset(): Dataset | undefined {
       db.airports.toArray(),
       db.lines.toArray(),
       db.places.toArray(),
+      db.stops.toArray(),
     ])
-    return { trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places }
+    return withStopNames({ trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places, stops })
   })
 }

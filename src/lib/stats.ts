@@ -1,3 +1,5 @@
+import { stopKey } from './stops'
+import type { StopGroup } from '../db/types'
 import { addressPlain } from './address'
 import type { Dataset, Flight, Mode, Person, Trip, VehicleType, VehicleUnit } from '../db/types'
 import { flightElapsed, routeOf } from './flights'
@@ -158,17 +160,25 @@ export function delayStats(trips: Trip[], label: (t: Trip) => string): DelayStat
   }
 }
 
-const tripEnds = (t: Trip) => (t.mode === 'car' ? [addressPlain(t.start), addressPlain(t.end)] : [t.from, t.to])
+const NO_STOPS = new Map<string, StopGroup>()
 
-export function routeKey(t: Trip) {
-  const [a, b] = tripEnds(t)
-  if (!a && !b) return null
-  return one(`${t.mode}|${a.toLowerCase()}|${b.toLowerCase()}`, `${a || '?'} → ${b || '?'}`)
+/** Trip ends as statistics keys: city stops by their group, under its main name. */
+function tripEnds(t: Trip, groups: Map<string, StopGroup>) {
+  if (t.mode === 'car') return [addressPlain(t.start), addressPlain(t.end)].map((x) => ({ key: x.toLowerCase(), label: x }))
+  if (t.mode === 'long') return [t.from, t.to].map((x) => ({ key: x.toLowerCase(), label: x }))
+  return [stopKey(groups, t.from, t.fromStop), stopKey(groups, t.to, t.toStop)]
 }
 
-export function placeKeys(t: Trip) {
-  const places = tripEnds(t)
-  return places.filter(Boolean).map((p) => ({ key: `${t.mode}|${p.toLowerCase()}`, label: p }))
+export function routeKey(t: Trip, groups = NO_STOPS) {
+  const [a, b] = tripEnds(t, groups)
+  if (!a.label && !b.label) return null
+  return one(`${t.mode}|${a.key}|${b.key}`, `${a.label || '?'} → ${b.label || '?'}`)
+}
+
+export function placeKeys(t: Trip, groups = NO_STOPS) {
+  return tripEnds(t, groups)
+    .filter((p) => p.label)
+    .map((p) => ({ key: `${t.mode}|${p.key}`, label: p.label }))
 }
 
 export function byMonth(trips: Trip[]): Agg[] {

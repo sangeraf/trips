@@ -1,0 +1,174 @@
+import type { Dataset, SavedLine, StopGroup, StopName, StopRef, Trip } from '../db/types'
+import { isJunction, isTwin, lineRoutes, sameText } from './lines'
+
+const low = (s: string) => s.trim().toLowerCase()
+
+/** FNV-1a, so ids of groups made from old data are the same on every device. */
+function hash(s: string): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0
+  return h.toString(36)
+}
+export const autoGroupId = (city: string, name: string) => `st-${hash(`${low(city)}|${low(name)}`)}`
+
+export const mainName = (g: StopGroup): StopName | undefined => g.names.find((n) => n.kind === 'main') ?? g.names[0]
+export const groupLabel = (g: StopGroup) => mainName(g)?.name ?? ''
+export const stopMap = (groups: StopGroup[]) => new Map(groups.map((g) => [g.id, g]))
+
+/** The live group, following merges. */
+export function resolveGroup(groups: Map<string, StopGroup>, id: string | null | undefined): StopGroup | undefined {
+  for (let g = id ? groups.get(id) : undefined, n = 0; g && n < 50; g = g.mergedInto ? groups.get(g.mergedInto) : undefined, n++) {
+    if (!g.deleted) return g
+    if (!g.mergedInto) return undefined
+  }
+  return undefined
+}
+
+export function resolveStop(groups: Map<string, StopGroup>, ref: StopRef | null | undefined): { group: StopGroup; name: StopName | undefined } | undefined {
+  const group = resolveGroup(groups, ref?.group)
+  return group && { group, name: group.names.find((n) => n.id === ref!.name) }
+}
+
+/** The name shown for a trip or line stop: its picked name as currently spelled, else the saved text. */
+export const stopText = (groups: Map<string, StopGroup>, text: string, ref: StopRef | null | undefined) =>
+  resolveStop(groups, ref)?.name?.name ?? text
+
+/** Live groups of a city that have this name. */
+export const groupsWithName = (groups: StopGroup[], city: string, name: string) =>
+  groups.filter((g) => !g.deleted && sameText(g.city.trim(), city.trim()) && g.names.some((n) => sameText(n.name.trim(), name.trim())))
+
+export const nameIn = (g: StopGroup, name: string) => g.names.find((n) => sameText(n.name.trim(), name.trim()))
+
+export const older = (a: StopGroup, b: StopGroup) => (a.createdAt !== b.createdAt ? a.createdAt - b.createdAt : a.id < b.id ? -1 : 1)
+
+/** Stop texts of a city line, without the markers of junctions and one-way twins. */
+export const lineStopTexts = (l: SavedLine) =>
+  [...new Set(lineRoutes(l).flatMap((r) => r.stops).filter((s) => s.trim() && !isJunction(s) && !isTwin(s) && s !== '\u0000'))]
+
+export interface LinkResult {
+  trips: Trip[]
+  lines: SavedLine[]
+  stops: StopGroup[]
+}
+
+/**
+ * Links every city stop that has no (live) group: to a group of the city with that name, the one on the trip's saved line first,
+ * else to a group made from the name. Deterministic, so every device links alike; timestamps are kept so it never beats a real edit.
+ */
+export function linkStops(ds: Pick<Dataset, 'trips' | 'lines' | 'stops'>, findLineFor: (t: Trip) => SavedLine | undefined): LinkResult {
+  const all = new Map((ds.stops ?? []).map((g) => [g.id, g]))
+  const changed = new Map<string, StopGroup>()
+  const live = () => [...all.values()]
+  const pick = (city: string, text: string, prefer?: StopRef | null): StopRef => {
+    const found = groupsWithName(live(), city, text).sort(older)
+    const pref = prefer && resolveGroup(all, prefer.group)
+    const g = (pref && found.find((x) => x.id === pref.id)) ?? found[0]
+    if (g) return { group: g.id, name: nameIn(g, text)!.id }
+    const id = autoGroupId(city, text)
+    const cur = all.get(id)
+    const via = resolveGroup(all, id)
+    if (via) {
+      const n = nameIn(via, text)
+      if (n) return { group: via.id, name: n.id }
+    }
+    const nameId = `sn-${id.slice(3)}`
+    const rec: StopGroup = cur
+      ? { ...cur, deleted: undefined, mergedInto: undefined, names: [{ id: nameId, name: text.trim(), kind: 'main' }], updatedAt: cur.updatedAt + 1 }
+      : { id, city: city.trim(), names: [{ id: nameId, name: text.trim(), kind: 'main' }], createdAt: 0, updatedAt: 0 }
+    all.set(id, rec)
+    changed.set(id, rec)
+    return { group: id, name: nameId }
+  }
+  const ok = (ref: StopRef | null | undefined) => !!resolveStop(all, ref)?.name
+
+  const lines: SavedLine[] = []
+  const lineNow = new Map<string, SavedLine>()
+  for (const l of ds.lines ?? []) {
+    if (l.deleted || l.mode !== 'city') continue
+    let refs = l.stopRefs
+    for (const s of lineStopTexts(l)) {
+      if (ok(refs?.[low(s)])) continue
+      refs = { ...refs, [low(s)]: pick(l.city, s) }
+    }
+    if (refs !== l.stopRefs) {
+      const nl = { ...l, stopRefs: refs }
+      lines.push(nl)
+      lineNow.set(l.id, nl)
+    }
+  }
+  const trips: Trip[] = []
+  for (const t of ds.trips) {
+    if (t.deleted || t.mode !== 'city') continue
+    let next = t
+    for (const side of ['from', 'to'] as const) {
+      const key = side === 'from' ? 'fromStop' : 'toStop'
+      const text = t[side]
+      if (!text.trim()) {
+        if (next[key]) next = { ...next, [key]: null }
+        continue
+      }
+      if (ok(next[key])) continue
+      const line = findLineFor(t)
+      const onLine = line && (lineNow.get(line.id) ?? line).stopRefs?.[low(text)]
+      next = { ...next, [key]: pick(t.city, text, onLine) }
+    }
+    if (next !== t) trips.push(next)
+  }
+  return { trips, lines, stops: [...changed.values()] }
+}
+
+/** Statistics key of a trip end: its group, else the text. */
+export function stopKey(groups: Map<string, StopGroup>, text: string, ref: StopRef | null | undefined): { key: string; label: string } {
+  const g = resolveGroup(groups, ref?.group)
+  return g ? { key: `g:${g.id}`, label: groupLabel(g) } : { key: low(text), label: text }
+}
+
+/** Lines with their stops renamed in a group; stops are matched by text, so this is done once for the whole dataset. */
+function renameLine(l: SavedLine, groups: Map<string, StopGroup>): SavedLine {
+  const to = new Map<string, string>()
+  for (const [k, ref] of Object.entries(l.stopRefs ?? {})) {
+    const n = resolveStop(groups, ref)?.name?.name
+    if (n && low(n) !== k) to.set(k, n)
+  }
+  if (!to.size) return l
+  const ren = (s: string) => to.get(low(s)) ?? s
+  const route = <R extends { stops: string[] }>(r: R): R => ({ ...r, stops: r.stops.map(ren) })
+  return {
+    ...route(l),
+    more: l.more?.map(route),
+    stopRefs: Object.fromEntries(Object.entries(l.stopRefs!).map(([k, r]) => [low(ren(k)), r])),
+  }
+}
+
+/** A ref pointing at its live group, so merged groups compare equal. */
+function live(groups: Map<string, StopGroup>, ref: StopRef | null | undefined) {
+  const g = ref && resolveGroup(groups, ref.group)
+  return !ref || !g || g.id === ref.group ? ref : { ...ref, group: g.id }
+}
+
+/** City trips and lines show the current spelling of their picked stop names. */
+/** Also points every ref at its live group. */
+export function withStopNames<D extends Pick<Dataset, 'trips' | 'lines' | 'stops'>>(ds: D): D {
+  if (!ds.stops?.length) return ds
+  const groups = stopMap(ds.stops)
+  const trips = ds.trips.map((t) => {
+    if (t.mode !== 'city') return t
+    const from = stopText(groups, t.from, t.fromStop)
+    const to = stopText(groups, t.to, t.toStop)
+    const [fromStop, toStop] = [live(groups, t.fromStop), live(groups, t.toStop)]
+    return from === t.from && to === t.to && fromStop === t.fromStop && toStop === t.toStop ? t : { ...t, from, to, fromStop, toStop }
+  })
+  const lines = ds.lines.map((l) => {
+    if (l.mode !== 'city' || !l.stopRefs) return l
+    const r = renameLine(l, groups)
+    return { ...r, stopRefs: Object.fromEntries(Object.entries(r.stopRefs!).map(([k, x]) => [k, live(groups, x)!])) }
+  })
+  return { ...ds, trips, lines }
+}
+
+/** City trips per stop group. */
+export function stopUses(trips: Trip[]): Map<string, number> {
+  const m = new Map<string, number>()
+  for (const x of trips) if (!x.deleted && x.mode === 'city') for (const r of [x.fromStop, x.toStop]) if (r) m.set(r.group, (m.get(r.group) ?? 0) + 1)
+  return m
+}

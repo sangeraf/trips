@@ -1,7 +1,8 @@
 import { Capacitor } from '@capacitor/core'
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
-import { FLIGHT_CLASS_LABEL, type CustomAirport, type Dataset, type SavedLine, type LineRoute, type Flight, type Place, type Trip } from '../db/types'
+import { FLIGHT_CLASS_LABEL, type CustomAirport, type Dataset, type SavedLine, type LineRoute, type Flight, type Place,
+  type StopGroup, type Trip } from '../db/types'
 import { formatDuration } from './duration'
 import { addressText } from './address'
 import { checkFormat, FORMAT } from './sync'
@@ -38,6 +39,8 @@ export function parseBackup(text: string): Dataset {
     (l.skip === undefined || (Array.isArray(l.skip) && l.skip.every((i) => Number.isInteger(i)))) &&
     (l.color === undefined || Number.isInteger(l.color))
   const validPlace = (p: Partial<Place>) => typeof p.id === 'string' && typeof p.name === 'string' && typeof p.updatedAt === 'number'
+  const validStop = (g: Partial<StopGroup>) =>
+    typeof g.id === 'string' && typeof g.city === 'string' && Array.isArray(g.names) && g.names.every((n) => typeof n?.id === 'string' && typeof n.name === 'string') && typeof g.updatedAt === 'number'
   const validLine = (l: Partial<SavedLine>) =>
     typeof l.id === 'string' &&
     (l.mode === 'city' || l.mode === 'long') &&
@@ -53,6 +56,7 @@ export function parseBackup(text: string): Dataset {
     airports: (Array.isArray(j.airports) ? j.airports : []).filter(validAirport),
     lines: (Array.isArray(j.lines) ? j.lines : []).filter(validLine),
     places: (Array.isArray(j.places) ? j.places : []).filter(validPlace),
+    stops: (Array.isArray(j.stops) ? j.stops : []).filter(validStop),
   }
 }
 

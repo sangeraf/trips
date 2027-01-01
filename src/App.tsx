@@ -2,7 +2,7 @@ import { App as CapApp } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { emptyDraft, emptyFlightDraft, flightToDraft, tripToDraft, type FlightDraft, type TripDraft } from './db/repo'
+import { emptyDraft, runDedupe, emptyFlightDraft, flightToDraft, tripToDraft, type FlightDraft, type TripDraft } from './db/repo'
 import type { Mode } from './db/types'
 import { startAutoSync, useSyncState } from './lib/autosync'
 import { goBack, pushBack, useBackStep } from './lib/back'
@@ -22,13 +22,14 @@ import { SettingsView } from './views/SettingsView'
 import { StatsView } from './views/StatsView'
 import { TripForm } from './views/TripForm'
 import { TripList } from './views/TripList'
+import { StopsView } from './views/StopsView'
 import { VehiclesView } from './views/VehiclesView'
 
 type Tab = 'trips' | 'cars' | 'flights' | 'vehicles' | 'people' | 'settings'
 /** Settings opens from the gear in the top bar. */
 const TABS: Tab[] = ['trips', 'cars', 'flights', 'vehicles', 'people']
 type Page = 'list' | 'stats'
-type TripsPage = 'list' | 'lines' | 'stats'
+type TripsPage = 'list' | 'lines' | 'stops' | 'stats'
 type CarsPage = 'list' | 'places' | 'stats'
 type View = `trips:${TripsPage}` | `cars:${CarsPage}` | `flights:${Page}` | 'vehicles' | 'people' | 'settings'
 /** Car trips have their own tab and statistics, like flights. */
@@ -37,9 +38,9 @@ const CAR_MODES: Mode[] = ['car']
 
 /** Compact page switch that lives in the sticky top bar. */
 function HeaderSwitch<P extends string>({ value, onChange, options }: { value: P; onChange: (p: P) => void; options: [P, string][] }) {
-  const pad = options.length > 2 ? 'px-2.5' : 'px-3'
+  const pad = options.length > 3 ? 'px-1.5' : options.length > 2 ? 'px-2.5' : 'px-3'
   return (
-    <div className="flex min-w-0 rounded-full bg-black/20 p-0.5 text-sm font-medium" role="group">
+    <div className={`flex min-w-0 rounded-full bg-black/20 p-0.5 font-medium ${options.length > 3 ? 'text-xs' : 'text-sm'}`} role="group">
       {options.map(([p, label]) => (
         <button
           key={p}
@@ -101,6 +102,8 @@ export default function App() {
   useBackStep(chooser, () => setChooser(false))
 
   useEffect(() => startAutoSync(), [])
+  // Links city stops saved before 0.27 (or synced from an older version) to stop groups.
+  useEffect(() => void runDedupe(), [])
   const [update, setUpdate] = useState<string | null>(null)
   useEffect(() => void checkApkUpdate().then(setUpdate), [])
   useBackStep(!!update, () => setUpdate(null))
@@ -167,6 +170,7 @@ export default function App() {
             value={tripsPage} onChange={(p) => go({ tripsPage: p })} options={[
               ['list', t('nav.trips')],
               ['lines', t('nav.lines')],
+              ['stops', t('nav.stops')],
               ['stats', t('nav.stats')],
             ]}
           />
@@ -238,6 +242,7 @@ export default function App() {
         )}
         {pane('trips:list', () => <TripList ds={ds!} modes={TRIP_MODES} onOpen={openTrip} />)}
         {pane('trips:lines', () => <LinesView ds={ds!} onOpenTrip={openTrip} />)}
+        {pane('trips:stops', () => <StopsView ds={ds!} />)}
         {pane('trips:stats', () => <StatsView ds={ds!} modes={TRIP_MODES} />)}
         {pane('cars:list', () => <TripList ds={ds!} modes={CAR_MODES} onOpen={openTrip} />)}
         {pane('cars:places', () => <PlacesView ds={ds!} />)}

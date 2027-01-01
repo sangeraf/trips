@@ -1,3 +1,4 @@
+import { stopMap } from '../lib/stops'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BarList, StatTiles, type RankBy } from '../components/BarList'
@@ -39,6 +40,7 @@ export function StatsView({ ds, modes }: { ds: Dataset; modes: Mode[] }) {
     }
   }
 
+  const stopGroups = useMemo(() => stopMap(ds.stops), [ds.stops])
   const s = useMemo(() => {
     const trips = filterTrips(ds.trips, { from, to, mode }).filter((x) => modes.includes(x.mode) && (!sub || subtypeOf(x) === sub))
     const city = trips.filter((x) => x.mode === 'city')
@@ -52,7 +54,7 @@ export function StatsView({ ds, modes }: { ds: Dataset; modes: Mode[] }) {
         ? groupBy(trips, (x) => one(`${x.mode}|${subtypeOf(x)}`, subtypeLabel(x.mode, subtypeOf(x))))
         : groupBy(trips, (x) => one(x.mode, t(`mode.${x.mode}`))),
       cities: groupBy(city, (x) => (x.mode === 'city' && x.city ? one(x.city.toLowerCase(), x.city) : null)),
-      places: groupBy(trips, placeKeys),
+      places: groupBy(trips, (t) => placeKeys(t, stopGroups)),
       companies: groupBy(trips, (x) =>
         x.mode === 'car' && x.carType === 'taxi' && x.company
           ? one(`car|${normalize(x.company)}`, x.company)
@@ -69,7 +71,7 @@ export function StatsView({ ds, modes }: { ds: Dataset; modes: Mode[] }) {
         const k = lineKey(x)
         return k ? one(k[0].key, lineLabel(x, t)) : null
       }),
-      routes: groupBy(trips, routeKey),
+      routes: groupBy(trips, (t) => routeKey(t, stopGroups)),
       bodyTypes: groupBy(city, (x) => {
         if (x.mode !== 'city' || !hasBodyType(x.transitType) || !x.vehicleUnitId) return null
         const vt = types.get(unitType.get(x.vehicleUnitId) ?? '')
@@ -88,7 +90,7 @@ export function StatsView({ ds, modes }: { ds: Dataset; modes: Mode[] }) {
         (x) => lineLabel(x, t),
       ),
     }
-  }, [ds.trips, ds.vehicleUnits, ds.vehicleTypes, modes, from, to, mode, sub, t])
+  }, [ds.trips, ds.vehicleUnits, ds.vehicleTypes, modes, from, to, mode, sub, t, stopGroups])
 
   const none = <p className="text-sm text-slate-500">{t('stats.none')}</p>
   const distFormat = (v: number) => (dist === 'count' ? String(v) : dist === 'time' ? f.hours(v) : f.km(v))

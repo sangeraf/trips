@@ -1,7 +1,8 @@
 import { calcDelay, calcDuration, formatDuration, parseDuration } from '../lib/duration'
 import { deriveFlight, resolveTimes } from '../lib/flights'
 import { addressOf, cleanAddress, emptyAddress } from '../lib/address'
-import { lineRoutes } from '../lib/lines'
+import { isJunction, isTwin, lineRoutes, sameText } from '../lib/lines'
+import { groupLabel, groupsWithName, nameIn, older, resolveGroup, stopMap, stopText } from '../lib/stops'
 import { clean, newId, normalize, todayIso } from '../lib/text'
 import { db, emitLocalChange, stripLegacyFlight, stripLegacyTrip, upgradeCarTrip, type TripsDb } from './db'
 import { airportKey, dedupe, mergeDatasets, personKey, typeKey, unitKey } from './merge'
@@ -13,6 +14,10 @@ import {
   type Address,
   type CustomAirport,
   type Place,
+  type StopGroup,
+  type CityTrip,
+  type StopName,
+  type StopRef,
   type Dataset,
   type Flight,
   type FlightClass,
@@ -63,6 +68,9 @@ export interface TripDraft {
   line: string
   from: string
   to: string
+  /** City trips: the stop group picked for From/To, or a new group's main name typed in the group field. */
+  fromGroup: StopPick
+  toGroup: StopPick
   carriage: string
   seatColor: string
   longType: LongType
@@ -74,6 +82,12 @@ export interface TripDraft {
   actualDurationMin: number | null
   actualDurationManual: boolean
 }
+
+export interface StopPick {
+  id: string | null
+  text: string
+}
+export const noPick = (): StopPick => ({ id: null, text: '' })
 
 export function emptyDraft(mode: Mode): TripDraft {
   return {
@@ -102,6 +116,8 @@ export function emptyDraft(mode: Mode): TripDraft {
     line: '',
     from: '',
     to: '',
+    fromGroup: noPick(),
+    toGroup: noPick(),
     carriage: '',
     seatColor: '',
     longType: 'train',
@@ -118,7 +134,7 @@ export function emptyDraft(mode: Mode): TripDraft {
 export const alive = <T extends SyncRecord>(r: T | undefined): T | undefined => (r && !r.deleted ? r : undefined)
 
 export async function loadAll(d: TripsDb = db): Promise<Dataset> {
-  const [trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places] = await Promise.all([
+  const [trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places, stops] = await Promise.all([
     d.trips.toArray(),
     d.vehicleTypes.toArray(),
     d.vehicleUnits.toArray(),
@@ -127,18 +143,20 @@ export async function loadAll(d: TripsDb = db): Promise<Dataset> {
     d.airports.toArray(),
     d.lines.toArray(),
     d.places.toArray(),
+    d.stops.toArray(),
   ])
-  return { trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places }
+  return { trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places, stops }
 }
 
-const ALL_TABLES = (d: TripsDb) => [d.trips, d.vehicleTypes, d.vehicleUnits, d.people, d.flights, d.airports, d.lines, d.places]
+const ALL_TABLES = (d: TripsDb) => [d.trips, d.vehicleTypes, d.vehicleUnits, d.people, d.flights, d.airports, d.lines, d.places, d.stops]
 
-export function tripToDraft(trip: Trip, ds: Pick<Dataset, 'vehicleTypes' | 'vehicleUnits' | 'people'>): TripDraft {
+export function tripToDraft(trip: Trip, ds: Pick<Dataset, 'vehicleTypes' | 'vehicleUnits' | 'people'> & Partial<Pick<Dataset, 'stops'>>): TripDraft {
   const unit = ds.vehicleUnits.find((u) => u.id === trip.vehicleUnitId)
   const type = unit && ds.vehicleTypes.find((t) => t.id === unit.vehicleTypeId)
   const name = (id: string) => ds.people.find((p) => p.id === id)?.name ?? ''
   const driverId = trip.mode === 'car' && trip.carType === 'personal' ? trip.driverId : null
   const base = emptyDraft(trip.mode)
+  const groups = stopMap(ds.stops ?? [])
   const common = {
     ...base,
     id: trip.id,
@@ -190,8 +208,10 @@ export function tripToDraft(trip: Trip, ds: Pick<Dataset, 'vehicleTypes' | 'vehi
     transitType: trip.transitType,
     city: trip.city,
     line: trip.line,
-    from: trip.from,
-    to: trip.to,
+    from: stopText(groups, trip.from, trip.fromStop),
+    to: stopText(groups, trip.to, trip.toStop),
+    fromGroup: { id: resolveGroup(groups, trip.fromStop?.group)?.id ?? null, text: '' },
+    toGroup: { id: resolveGroup(groups, trip.toStop?.group)?.id ?? null, text: '' },
     carriage: trip.carriage ?? '',
     seatColor: trip.seatColor ?? '',
   }
@@ -244,9 +264,42 @@ async function resolveVehicle(
   return unit.id
 }
 
+/** The stop group of a typed city stop: the picked one, a new one named in the group field, else one with that name; the name is added to it if new. */
+async function resolveStopPick(d: TripsDb, rawCity: string, rawText: string, pick: StopPick, now: number): Promise<StopRef | null> {
+  const text = clean(rawText)
+  const city = clean(rawCity)
+  if (!text) return null
+  const groups = await d.stops.toArray()
+  const inCity = groups.filter((g) => !g.deleted && sameText(g.city.trim(), city)).sort(older)
+  let g = resolveGroup(stopMap(groups), pick.id)
+  if (g && !sameText(g.city.trim(), city)) g = undefined
+  const gText = clean(pick.text)
+  if (!g && gText) g = inCity.find((x) => sameText(groupLabel(x), gText)) ?? inCity.find((x) => nameIn(x, gText))
+  if (!g && gText) {
+    g = { id: newId(), city, names: [{ id: newId(), name: gText, kind: 'main' }], createdAt: now, updatedAt: now }
+    await d.stops.put(g)
+  }
+  g ??= groupsWithName(inCity, city, text)[0]
+  if (!g) {
+    const n: StopName = { id: newId(), name: text, kind: 'main' }
+    const id = newId()
+    await d.stops.put({ id, city, names: [n], createdAt: now, updatedAt: now })
+    return { group: id, name: n.id }
+  }
+  let n = nameIn(g, text)
+  if (!n) {
+    n = { id: newId(), name: text, kind: 'other' }
+    await d.stops.put({ ...g, names: [...g.names, n], updatedAt: now })
+  }
+  return { group: g.id, name: n.id }
+}
+
 export async function saveTrip(draft: TripDraft, d: TripsDb = db): Promise<Trip> {
   const now = Date.now()
-  const trip = await d.transaction('rw', [d.trips, d.vehicleTypes, d.vehicleUnits, d.people], async () => {
+  const trip = await d.transaction('rw', [d.trips, d.vehicleTypes, d.vehicleUnits, d.people, d.stops], async () => {
+    const city = draft.mode === 'city'
+    const fromStop = city ? await resolveStopPick(d, draft.city, draft.from, draft.fromGroup, now) : null
+    const toStop = city ? await resolveStopPick(d, draft.city, draft.to, draft.toGroup, now) : null
     const subtype = vehicleSubtype(draft)
     const vehicleUnitId = await resolveVehicle(
       d,
@@ -321,6 +374,8 @@ export async function saveTrip(draft: TripDraft, d: TripsDb = db): Promise<Trip>
             line: clean(draft.line),
             from: clean(draft.from),
             to: clean(draft.to),
+            fromStop,
+            toStop,
             carriage: draft.transitType === 'commuter' ? clean(draft.carriage) : '',
             seatColor: draft.transitType === 'commuter' ? clean(draft.seatColor) : '',
           }
@@ -349,6 +404,7 @@ export async function runDedupe(d: TripsDb = db): Promise<void> {
       d.airports.bulkPut(changed.airports),
       d.lines.bulkPut(changed.lines),
       d.places.bulkPut(changed.places),
+      d.stops.bulkPut(changed.stops),
     ])
   })
 }
@@ -438,6 +494,7 @@ export async function mergeIntoLocal(remote: Dataset, d: TripsDb = db): Promise<
   remote.trips.forEach(stripLegacyTrip)
   remote.trips.forEach(upgradeCarTrip)
   remote.places ??= []
+  remote.stops ??= []
   remote.flights.forEach(stripLegacyFlight)
   return d.transaction('rw', ALL_TABLES(d), async () => {
     const local = await loadAll(d)
@@ -461,6 +518,7 @@ export async function mergeIntoLocal(remote: Dataset, d: TripsDb = db): Promise<
       d.airports.bulkPut(toWrite(dataset.airports, local.airports, changed.airports)),
       d.lines.bulkPut(toWrite(dataset.lines, local.lines, changed.lines)),
       d.places.bulkPut(toWrite(dataset.places, local.places, changed.places)),
+      d.stops.bulkPut(toWrite(dataset.stops, local.stops, changed.stops)),
     ])
     return dataset
   })
@@ -665,7 +723,7 @@ export async function deletePlace(id: string, d: TripsDb = db): Promise<void> {
   emitLocalChange()
 }
 
-export type LineDraft = Omit<SavedLine, keyof SyncRecord> & { id?: string; createdAt?: number }
+export type LineDraft = Omit<SavedLine, keyof SyncRecord> & { id?: string; createdAt?: number; stopPicks?: Record<string, StopPick> }
 
 export const emptyLine = (): LineDraft => ({ mode: 'city', subtype: 'tram', city: '', company: '', lineType: '', line: '', stops: ['', ''] })
 
@@ -689,19 +747,34 @@ function cleanRoute(r: LineRoute): LineRoute {
 export async function saveLine(draft: LineDraft, d: TripsDb = db): Promise<SavedLine> {
   const now = Date.now()
   const [first, ...more] = lineRoutes(draft).map(cleanRoute)
+  const rec = await d.transaction('rw', [d.lines, d.stops], async () => {
+  const city = draft.mode === 'city' ? clean(draft.city) : ''
+  let stopRefs: Record<string, StopRef> | undefined
+  if (draft.mode === 'city') {
+    stopRefs = {}
+    const texts = [...new Set([first, ...more].flatMap((r) => r.stops).filter((x) => !isJunction(x) && !isTwin(x) && x !== '\u0000'))]
+    for (const x of texts) {
+      const k = x.toLowerCase()
+      const ref = await resolveStopPick(d, city, x, draft.stopPicks?.[k] ?? { id: draft.stopRefs?.[k]?.group ?? null, text: '' }, now)
+      if (ref) stopRefs[k] = ref
+    }
+  }
   const rec: SavedLine = {
     mode: draft.mode,
     subtype: draft.subtype,
-    city: draft.mode === 'city' ? clean(draft.city) : '',
+    city,
     company: draft.mode === 'long' ? clean(draft.company) : '',
     lineType: draft.mode === 'long' ? clean(draft.lineType ?? '') : '',
     ...first,
     more: more.length ? more : undefined,
+    stopRefs,
     id: draft.id ?? newId(),
     createdAt: draft.createdAt ?? now,
     updatedAt: now,
   }
   await d.lines.put(rec)
+  return rec
+  })
   emitLocalChange()
   return rec
 }
@@ -709,4 +782,78 @@ export async function saveLine(draft: LineDraft, d: TripsDb = db): Promise<Saved
 export async function deleteLine(id: string, d: TripsDb = db): Promise<void> {
   await d.lines.update(id, { deleted: true, updatedAt: Date.now() })
   emitLocalChange()
+}
+
+export type StopGroupDraft = Pick<StopGroup, 'city' | 'names'> & { id?: string; createdAt?: number }
+
+/** Blank names are dropped; exactly one name is main. */
+export async function saveStopGroup(draft: StopGroupDraft, d: TripsDb = db): Promise<StopGroup> {
+  const now = Date.now()
+  const names = draft.names.map((n) => ({ ...n, name: clean(n.name) })).filter((n) => n.name)
+  const main = Math.max(0, names.findIndex((n) => n.kind === 'main'))
+  const rec: StopGroup = {
+    id: draft.id ?? newId(),
+    city: clean(draft.city),
+    names: names.map((n, i) => ({ ...n, kind: i === main ? 'main' : n.kind === 'main' ? 'other' : n.kind })),
+    createdAt: draft.createdAt ?? now,
+    updatedAt: now,
+  }
+  await d.stops.put(rec)
+  emitLocalChange()
+  return rec
+}
+
+export async function deleteStopGroup(id: string, d: TripsDb = db): Promise<void> {
+  await d.stops.update(id, { deleted: true, updatedAt: Date.now() })
+  emitLocalChange()
+}
+
+/** `from`'s names move into `into` (its main one as an other name); trips and lines follow the merge without being rewritten. */
+export async function mergeStopGroups(into: string, from: string, d: TripsDb = db): Promise<void> {
+  const now = Date.now()
+  await d.transaction('rw', [d.stops], async () => {
+    const [a, b] = [await d.stops.get(into), await d.stops.get(from)]
+    if (!a || !b || a.id === b.id) return
+    const moved = b.names.map((n): StopName => ({ ...n, kind: n.kind === 'main' ? 'other' : n.kind }))
+    await d.stops.put({ ...a, names: [...a.names, ...moved], updatedAt: now })
+    await d.stops.put({ ...b, deleted: true, mergedInto: a.id, updatedAt: now })
+  })
+  emitLocalChange()
+}
+
+/**
+ * A name becomes its own stop group (as main), taking the trips and lines that use it — only those on the given lines, if any.
+ * When every use moves, the name leaves the old group.
+ */
+export async function splitStopName(groupId: string, nameId: string, onLines: string[] | null, d: TripsDb = db): Promise<StopGroup | undefined> {
+  const now = Date.now()
+  const res = await d.transaction('rw', [d.stops, d.trips, d.lines], async () => {
+    const g = await d.stops.get(groupId)
+    const n = g?.names.find((x) => x.id === nameId)
+    if (!g || !n) return undefined
+    const to: StopGroup = { id: newId(), city: g.city, names: [{ id: newId(), name: n.name, kind: 'main' }], createdAt: now, updatedAt: now }
+    const ref: StopRef = { group: to.id, name: to.names[0].id }
+    const on = onLines && new Set(onLines.map((x) => x.trim().toLowerCase()))
+    const picked = (line: string) => !on || on.has(line.trim().toLowerCase())
+    const uses = (r: StopRef | null | undefined) => r?.group === groupId && r.name === nameId
+    for (const t of await d.trips.toArray()) {
+      if (t.deleted || t.mode !== 'city' || !picked(t.line) || !(uses(t.fromStop) || uses(t.toStop))) continue
+      const next: CityTrip = { ...t, fromStop: uses(t.fromStop) ? ref : t.fromStop, toStop: uses(t.toStop) ? ref : t.toStop, updatedAt: now }
+      await d.trips.put(next)
+    }
+    for (const l of await d.lines.toArray()) {
+      if (l.deleted || l.mode !== 'city' || !l.stopRefs || !lineRoutes(l).some((r) => picked(r.line))) continue
+      const refs = Object.fromEntries(Object.entries(l.stopRefs).map(([k, r]) => [k, uses(r) ? ref : r]))
+      if (Object.values(l.stopRefs).some(uses)) await d.lines.put({ ...l, stopRefs: refs, updatedAt: now })
+    }
+    await d.stops.put(to)
+    if (!on) {
+      const rest = g.names.filter((x) => x.id !== nameId)
+      if (rest.length) await d.stops.put({ ...g, names: n.kind === 'main' ? rest.map((x, i) => (i === 0 ? { ...x, kind: 'main' } : x)) : rest, updatedAt: now })
+      else await d.stops.put({ ...g, deleted: true, mergedInto: to.id, updatedAt: now })
+    }
+    return to
+  })
+  emitLocalChange()
+  return res
 }
