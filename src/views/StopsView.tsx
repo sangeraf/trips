@@ -144,12 +144,12 @@ function StopForm({ ds, group, uses, onClose }: { ds: Dataset; group: StopGroup;
           const saved = group.names.some((x) => x.id === n.id)
           return (
             <div key={n.id} className="space-y-1">
-              <div className="flex items-center gap-1">
-                <div className="min-w-0 flex-1">
+              <div className="grid grid-cols-[minmax(0,1fr)_5.5rem_auto] items-center gap-1">
+                <div className="min-w-0">
                   <Input value={n.name} onChange={(v) => setName(n.id, { name: v })} autoCapitalize="sentences" aria-label={t('stops.names')} />
                 </div>
                 <select
-                  className={`${inputCls} w-auto shrink-0`}
+                  className={`${inputCls} min-w-0 !px-2`}
                   value={n.kind}
                   onChange={(e) => setName(n.id, { kind: e.target.value as StopName['kind'] })}
                   aria-label={n.name}
