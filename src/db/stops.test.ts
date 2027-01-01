@@ -373,6 +373,15 @@ describe('stop group titles and tidying (0.30.1)', () => {
 })
 
 describe('tidying after a save', () => {
+  it('brings back a stop made in the new-stop window and cleaned up before the trip was saved', async () => {
+    const b = (await createStop('Budapest', 'Deák', { id: null, text: 'Deák tér' }, d))!
+    await runDedupe(d)
+    expect((await d.stops.get(b.group))?.deleted).toBe(true)
+    const t = (await saveTrip({ ...city('Deák', 'Blaha'), fromGroup: { id: b.group, text: '' } }, d)) as TransitTrip
+    expect(t.fromStop).toEqual(b)
+    expect(await d.stops.get(b.group)).toMatchObject({ deleted: undefined, title: 'Deák tér' })
+  })
+
   it('deletes the stop a trip no longer uses once the trip is saved', async () => {
     const a = (await saveTrip(city('Astoria', 'Blaha'), d)) as TransitTrip
     const b = (await createStop('Budapest', 'Deák', { id: null, text: '' }, d))!

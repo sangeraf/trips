@@ -261,7 +261,9 @@ async function resolveStopPick(d: TripsDb, rawCity: string, rawText: string, pic
   if (!text) return null
   const groups = await d.stops.toArray()
   const inCity = groups.filter((g) => !g.deleted && sameText(g.city.trim(), city)).sort(older)
-  let g = resolveGroup(stopMap(groups), pick.id)
+  // A stop made in the Új megálló window may have been cleaned up (by a sync) before the trip or line was saved.
+  const gone = groups.find((x) => x.id === pick.id && x.deleted && !x.mergedInto)
+  let g = gone ? { ...gone, deleted: undefined } : resolveGroup(stopMap(groups), pick.id)
   if (g && !sameText(g.city.trim(), city)) g = undefined
   const gText = clean(pick.text)
   if (!g && gText) g = inCity.find((x) => sameText(groupLabel(x), gText)) ?? inCity.find((x) => nameIn(x, gText))
@@ -278,7 +280,7 @@ async function resolveStopPick(d: TripsDb, rawCity: string, rawText: string, pic
   if (!n) {
     n = { id: newId(), name: text, kind: 'other' }
     await d.stops.put({ ...g, names: [...g.names, n], updatedAt: now })
-  }
+  } else if (gone && g.id === gone.id) await d.stops.put({ ...g, updatedAt: Math.max(now, g.updatedAt + 1) })
   return { group: g.id, name: n.id }
 }
 
