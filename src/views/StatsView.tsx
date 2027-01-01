@@ -7,8 +7,9 @@ import { PeriodPicker } from '../components/PeriodPicker'
 import { PieChart } from '../components/PieChart'
 import { Pair, Tile } from '../components/StatBlocks'
 import { Card, Section, Segmented } from '../components/ui'
-import { CAR_TYPES, CITY_TYPES, hasBodyType, LONG_TYPES, type Dataset, type Mode } from '../db/types'
-import { bodyTypeLabel, carriageLabel, lineLabel, seatColorLabel, subtypeLabel, useFormat } from '../i18n'
+import { CAR_TYPES, hasBodyType, LEVELS, type Dataset, type Level, type Mode } from '../db/types'
+import { bodyTypeLabel, carriageLabel, categoryLabel, lineLabel, seatColorLabel, subtypeLabel, useFormat } from '../i18n'
+import { categoryMap, HEV_CATEGORY, matchesCategory, sortedCategories } from '../lib/categories'
 import { avgMin, byMonth, byWeekday, delayStats, ON_TIME_MIN, filterTrips, groupBy, lineKey, one, placeKeys, rankValue, routeKey, STATS_RANKS, subtypeOf, summarize, type Agg } from '../lib/stats'
 import { normalize } from '../lib/text'
 import { usePeriod } from '../lib/usePeriod'
@@ -16,7 +17,6 @@ import { usePeriod } from '../lib/usePeriod'
 const DIST_RANKS = ['count', 'time', 'distance'] as const satisfies readonly RankBy[]
 type DistRank = (typeof DIST_RANKS)[number]
 const OTHER_RANKS = ['count', 'time'] as const satisfies readonly RankBy[]
-const SUBTYPES: Record<Mode, readonly string[]> = { city: CITY_TYPES, car: CAR_TYPES, long: LONG_TYPES }
 
 /** Statistics of the trips of `modes`; with several, a picker narrows them to one. */
 export function StatsView({ ds, modes }: { ds: Dataset; modes: Mode[] }) {
@@ -25,72 +25,84 @@ export function StatsView({ ds, modes }: { ds: Dataset; modes: Mode[] }) {
   const period = usePeriod(useMemo(() => ds.trips.filter((x) => !x.deleted && modes.includes(x.mode)).map((x) => x.date), [ds.trips, modes]))
   const { from, to } = period
   const [mode, setMode] = useState<Mode | ''>(modes.length === 1 ? modes[0] : '')
+  /** A car type, or a transit category. */
   const [sub, setSub] = useState('')
+  const [level, setLevel] = useState<Level | ''>('')
   const [dist, setDist] = useState<DistRank>('count')
   const [rank, setRank] = useState<RankBy>('count')
   const [otherBy, setOtherBy] = useState<(typeof OTHER_RANKS)[number]>('count')
-  const hasKm = mode !== 'city'
+  const cats = useMemo(() => categoryMap(ds.categories), [ds.categories])
+  const transit = mode === 'transit'
 
   const chooseMode = (m: Mode | '') => {
-    if (m !== mode) setSub('')
-    setMode(m)
-    if (m === 'city') {
-      if (dist === 'distance') setDist('count')
-      if (rank === 'distance') setRank('count')
+    if (m !== mode) {
+      setSub('')
+      setLevel('')
     }
+    setMode(m)
   }
+  const chooseLevel = (l: Level | '') => {
+    setLevel(l)
+    setSub('')
+  }
+  const levelCats = useMemo(
+    () => sortedCategories(ds.categories, ds.trips, (c) => categoryLabel(c, t)).filter((c) => c.level === level),
+    [ds.categories, ds.trips, level, t],
+  )
 
   const stopGroups = useMemo(() => stopMap(ds.stops), [ds.stops])
   const s = useMemo(() => {
-    const trips = filterTrips(ds.trips, { from, to, mode }).filter((x) => modes.includes(x.mode) && (!sub || subtypeOf(x) === sub))
-    const city = trips.filter((x) => x.mode === 'city')
+    const trips = filterTrips(ds.trips, { from, to, mode }).filter(
+      (x) => modes.includes(x.mode) && (x.mode === 'car' ? !sub || x.carType === sub : matchesCategory({ level, category: sub }, cats, x.categoryId)),
+    )
+    const city = trips.filter((x) => x.mode === 'transit')
     const unitType = new Map(ds.vehicleUnits.map((u) => [u.id, u.vehicleTypeId]))
     const types = new Map(ds.vehicleTypes.map((v) => [v.id, v]))
     return {
       total: summarize(trips),
       months: byMonth(trips),
       weekdays: byWeekday(trips),
-      types: mode
-        ? groupBy(trips, (x) => one(`${x.mode}|${subtypeOf(x)}`, subtypeLabel(x.mode, subtypeOf(x))))
-        : groupBy(trips, (x) => one(x.mode, t(`mode.${x.mode}`))),
-      cities: groupBy(city, (x) => (x.mode === 'city' && x.city ? one(x.city.toLowerCase(), x.city) : null)),
+      types: !mode
+        ? groupBy(trips, (x) => one(x.mode, t(`mode.${x.mode}`)))
+        : transit && !level
+          ? groupBy(trips, (x) => (x.mode === 'transit' ? one(cats.get(x.categoryId)?.level ?? '?', t(`level.${cats.get(x.categoryId)?.level ?? 'city'}`)) : null))
+          : groupBy(trips, (x) => one(`${x.mode}|${subtypeOf(x)}`, subtypeLabel(x.mode, subtypeOf(x), cats))),
+      cities: groupBy(city, (x) => (x.mode === 'transit' && x.city ? one(x.city.toLowerCase(), x.city) : null)),
       places: groupBy(trips, (t) => placeKeys(t, stopGroups)),
       companies: groupBy(trips, (x) =>
         x.mode === 'car' && x.carType === 'taxi' && x.company
           ? one(`car|${normalize(x.company)}`, x.company)
-          : x.mode === 'long' && x.company
-            ? one(`long|${normalize(x.company)}`, x.company)
+          : x.mode === 'transit' && x.company
+            ? one(`transit|${normalize(x.company)}`, x.company)
             : null,
-      ),
-      lineTypes: groupBy(trips, (x) =>
-        x.mode === 'long' && x.lineType
-          ? one(`${x.longType}|${normalize(x.company)}|${normalize(x.lineType)}`, [x.company, x.lineType].filter(Boolean).join(' '))
-          : null,
       ),
       lines: groupBy(trips, (x) => {
         const k = lineKey(x)
-        return k ? one(k[0].key, lineLabel(x, t)) : null
+        return k ? one(k[0].key, lineLabel(x, cats, t)) : null
       }),
       routes: groupBy(trips, (t) => routeKey(t, stopGroups)),
       bodyTypes: groupBy(city, (x) => {
-        if (x.mode !== 'city' || !hasBodyType(x.transitType) || !x.vehicleUnitId) return null
+        if (x.mode !== 'transit' || !x.vehicleUnitId) return null
         const vt = types.get(unitType.get(x.vehicleUnitId) ?? '')
-        return vt?.bodyType
-          ? one(`${x.transitType}|${normalize(vt.bodyType)}`, `${t(`cityTypeShort.${x.transitType}`)} · ${bodyTypeLabel(vt.bodyType)}`)
+        return vt?.bodyType && hasBodyType(vt.pool)
+          ? one(`${vt.pool}|${normalize(vt.bodyType)}`, `${t(`pool.${vt.pool}`)} · ${bodyTypeLabel(vt.bodyType)}`)
           : null
       }),
       carriages: groupBy(city, (x) =>
-        x.mode === 'city' && x.transitType === 'commuter' && x.carriage ? one(normalize(x.carriage), carriageLabel(x.carriage)) : null,
+        x.mode === 'transit' && x.categoryId === HEV_CATEGORY && x.carriage ? one(normalize(x.carriage), carriageLabel(x.carriage)) : null,
       ),
       seatColors: groupBy(city, (x) =>
-        x.mode === 'city' && x.transitType === 'commuter' && x.seatColor ? one(normalize(x.seatColor), seatColorLabel(x.seatColor)) : null,
+        x.mode === 'transit' && x.categoryId === HEV_CATEGORY && x.seatColor ? one(normalize(x.seatColor), seatColorLabel(x.seatColor)) : null,
       ),
       delays: delayStats(
-        trips.filter((x) => x.mode === 'long'),
-        (x) => lineLabel(x, t),
+        trips.filter((x) => x.mode === 'transit'),
+        (x) => lineLabel(x, cats, t),
       ),
     }
-  }, [ds.trips, ds.vehicleUnits, ds.vehicleTypes, modes, from, to, mode, sub, t, stopGroups])
+  }, [ds.trips, ds.vehicleUnits, ds.vehicleTypes, modes, from, to, mode, sub, level, cats, t, stopGroups])
+  const hasKm = s.total.km > 0
+  if (!hasKm && dist === 'distance') setDist('count')
+  if (!hasKm && rank === 'distance') setRank('count')
 
   const none = <p className="text-sm text-slate-500">{t('stats.none')}</p>
   const distFormat = (v: number) => (dist === 'count' ? String(v) : dist === 'time' ? f.hours(v) : f.km(v))
@@ -117,11 +129,25 @@ export function StatsView({ ds, modes }: { ds: Dataset; modes: Mode[] }) {
             options={[{ value: '' as const, label: t('common.allModes') }, ...modes.map((m) => ({ value: m, label: t(`mode.${m}`) }))]}
           />
         )}
-        {mode && (
+        {mode === 'car' && (
           <Segmented
             value={sub}
             onChange={setSub}
-            options={[{ value: '', label: t('common.allTypes') }, ...SUBTYPES[mode].map((k) => ({ value: k, label: subtypeLabel(mode, k, true) }))]}
+            options={[{ value: '', label: t('common.allTypes') }, ...CAR_TYPES.map((k) => ({ value: k, label: subtypeLabel(mode, k, cats) }))]}
+          />
+        )}
+        {transit && (
+          <Segmented
+            value={level}
+            onChange={chooseLevel}
+            options={[{ value: '' as const, label: t('common.allTypes') }, ...LEVELS.map((l) => ({ value: l, label: t(`level.${l}`) }))]}
+          />
+        )}
+        {transit && level && levelCats.length > 1 && (
+          <Segmented
+            value={sub}
+            onChange={setSub}
+            options={[{ value: '', label: t('common.allTypes') }, ...levelCats.map((c) => ({ value: c.id, label: categoryLabel(c, t) }))]}
           />
         )}
       </div>
@@ -177,8 +203,8 @@ export function StatsView({ ds, modes }: { ds: Dataset; modes: Mode[] }) {
         <>
           <Section title={t('stats.places')}>
             <div className="space-y-2">
-              {mode === 'city' && row(s.cities.length, t('stats.topCities'), s.cities, { countOnly: true })}
-              {row(s.places.length, t(mode === 'city' ? 'stats.stops' : 'stats.placeCount'), s.places, { countOnly: true })}
+              {transit && row(s.cities.length, t('stats.topCities'), s.cities, { countOnly: true })}
+              {row(s.places.length, t(transit ? 'stats.stops' : 'stats.placeCount'), s.places, { countOnly: true })}
             </div>
           </Section>
 
@@ -189,14 +215,13 @@ export function StatsView({ ds, modes }: { ds: Dataset; modes: Mode[] }) {
                 onChange={setRank}
                 options={STATS_RANKS.filter((r) => hasKm || r !== 'distance').map((r) => ({ value: r, label: t(`stats.rankBy.${r}`) }))}
               />
-              {mode !== 'city' && sub !== 'personal' && row(s.companies.length, t('stats.companies'), s.companies)}
-              {mode === 'long' && row(s.lineTypes.length, t('stats.lineTypes'), s.lineTypes)}
+              {s.companies.length > 0 && sub !== 'personal' && row(s.companies.length, t('stats.companies'), s.companies)}
               {mode !== 'car' && row(s.lines.length, t('stats.lines'), s.lines)}
               {row(s.routes.length, t('stats.routes'), s.routes)}
             </div>
           </Section>
 
-          {mode === 'city' && (s.bodyTypes.length > 0 || s.carriages.length > 0 || s.seatColors.length > 0) && (
+          {transit && (s.bodyTypes.length > 0 || s.carriages.length > 0 || s.seatColors.length > 0) && (
             <Section title={t('stats.other')}>
               <div className="space-y-2">
                 <Segmented
@@ -215,7 +240,7 @@ export function StatsView({ ds, modes }: { ds: Dataset; modes: Mode[] }) {
             </Section>
           )}
 
-          {mode === 'long' && s.delays.count > 0 && (
+          {transit && s.delays.count > 0 && (
             <>
               <Section title={t('stats.delays')}>
                 <StatTiles

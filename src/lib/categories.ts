@@ -86,3 +86,36 @@ export function categoryUses(trips: Trip[], lines: SavedLine[] = []): Map<string
   for (const l of lines) if (!l.deleted) m.set(l.categoryId, m.get(l.categoryId) ?? 0)
   return m
 }
+
+const BUILTIN_COLOR: Record<string, string> = {
+  'cat-metro': 'bg-blue-600',
+  'cat-tram': 'bg-yellow-500',
+  'cat-trolleybus': 'bg-red-600',
+  'cat-bus': 'bg-sky-600',
+  'cat-hev': 'bg-green-700',
+  'cat-train': 'bg-indigo-700',
+  'cat-coach': 'bg-orange-600',
+}
+const POOL_COLOR: Record<string, Record<string, string>> = {
+  rail: { city: 'bg-blue-600', suburban: 'bg-green-700', long: 'bg-indigo-700' },
+  bus: { city: 'bg-sky-600', suburban: 'bg-lime-700', long: 'bg-orange-600' },
+  tram: { city: 'bg-yellow-500', suburban: 'bg-yellow-600', long: 'bg-yellow-700' },
+  trolleybus: { city: 'bg-red-600', suburban: 'bg-red-700', long: 'bg-red-800' },
+}
+export const categoryColor = (c: Category | undefined) =>
+  !c ? 'bg-slate-500' : (BUILTIN_COLOR[c.id] ?? POOL_COLOR[c.pool]?.[c.level] ?? 'bg-slate-500')
+
+/** Live categories, most used first, then by name. */
+export function sortedCategories(cats: Category[], trips: Trip[], label: (c: Category) => string): Category[] {
+  const uses = categoryUses(trips)
+  return cats
+    .filter((c) => !c.deleted)
+    .sort((a, b) => (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0) || label(a).localeCompare(label(b)))
+}
+
+export interface CategoryFilterValue {
+  level: Level | ''
+  category: string
+}
+export const matchesCategory = (f: CategoryFilterValue, cats: Map<string, Category>, id: string) =>
+  f.category ? id === f.category : !f.level || cats.get(id)?.level === f.level

@@ -34,18 +34,18 @@ export interface Agg {
 export const emptyAgg = (key: string, label: string): Agg => ({ key, label, count: 0, minutes: 0, timed: 0, km: 0, first: '', last: '' })
 
 /** Time spent: the actual duration of a long-distance trip when known, otherwise the (scheduled) duration. */
-export const elapsedMin = (t: Trip) => (t.mode === 'long' ? (t.actualDurationMin ?? t.durationMin) : t.durationMin)
+export const elapsedMin = (t: Trip) => (t.mode === 'transit' ? (t.actualDurationMin ?? t.durationMin) : t.durationMin)
 
 /** Minutes after midnight the trip started: departure, else arrival less the duration, else arrival; null without times. */
 export function startMin(t: Trip): number | null {
-  const dep = parseTime(t.departureTime) ?? (t.mode === 'long' ? parseTime(t.actualDeparture) : null)
+  const dep = parseTime(t.departureTime) ?? (t.mode === 'transit' ? parseTime(t.actualDeparture) : null)
   if (dep != null) return dep
   // The trip's date is its departure day, so an overnight trip started late the same day.
   const back = (arr: number, dur: number | null) => (((arr - (dur ?? 0)) % 1440) + 1440) % 1440
   const arr = parseTime(t.arrivalTime)
   if (arr != null) return back(arr, t.durationMin)
-  const actual = t.mode === 'long' ? parseTime(t.actualArrival) : null
-  return actual != null && t.mode === 'long' ? back(actual, t.actualDurationMin ?? t.durationMin) : null
+  const actual = t.mode === 'transit' ? parseTime(t.actualArrival) : null
+  return actual != null && t.mode === 'transit' ? back(actual, t.actualDurationMin ?? t.durationMin) : null
 }
 
 /** Newest first. A trip without times sorts just after the trip logged before it on the same day. */
@@ -71,7 +71,7 @@ export function addRaw(a: Agg, date: string, min: number | null, km: number) {
 }
 
 function add(a: Agg, t: Trip) {
-  addRaw(a, t.date, elapsedMin(t), t.mode === 'city' ? 0 : (t.distanceKm ?? 0))
+  addRaw(a, t.date, elapsedMin(t), t.distanceKm ?? 0)
 }
 
 export const addFlight = (a: Agg, f: Flight) => addRaw(a, f.date, flightElapsed(f), f.distanceKm ?? 0)
@@ -115,17 +115,12 @@ export function groupBy(trips: Trip[], keys: (t: Trip) => { key: string; label: 
 
 export const one = (key: string, label = key) => [{ key, label }]
 
-export const subtypeOf = (t: Trip) => (t.mode === 'car' ? t.carType : t.mode === 'city' ? t.transitType : t.longType)
+/** A car trip's car type, a transit trip's category id. */
+export const subtypeOf = (t: Trip) => (t.mode === 'car' ? t.carType : t.categoryId)
 
 export function lineKey(t: Trip) {
-  if (t.mode === 'long') {
-    const name = t.lineName ?? ''
-    if (!t.company && !t.lineType && !name) return null
-    const label = [t.company, t.lineType, name].filter(Boolean).join(' ')
-    return one(`long|${t.longType}|${normalize(t.company)}|${normalize(t.lineType)}|${normalize(name)}`, label)
-  }
-  if (t.mode !== 'city' || !t.line) return null
-  return one(`${t.city.toLowerCase()}|${t.transitType}|${t.line.toLowerCase()}`, t.line)
+  if (t.mode !== 'transit' || !t.line) return null
+  return one(`${t.categoryId}|${normalize(t.city)}|${normalize(t.company)}|${normalize(t.line)}`, t.line)
 }
 
 export interface DelayStats {
@@ -140,7 +135,7 @@ export interface DelayStats {
 export const ON_TIME_MIN = 5
 
 export function delayStats(trips: Trip[], label: (t: Trip) => string): DelayStats {
-  const timed = trips.filter((t) => t.mode === 'long' && t.delayMin != null) as (Trip & { delayMin: number })[]
+  const timed = trips.filter((t) => t.mode === 'transit' && t.delayMin != null) as (Trip & { delayMin: number })[]
   const lines = new Map<string, { key: string; label: string; count: number; sum: number }>()
   for (const t of timed) {
     const k = lineKey(t)?.[0]
@@ -165,7 +160,6 @@ const NO_STOPS = new Map<string, StopGroup>()
 /** Trip ends as statistics keys: city stops by their group, under its main name. */
 function tripEnds(t: Trip, groups: Map<string, StopGroup>) {
   if (t.mode === 'car') return [addressPlain(t.start), addressPlain(t.end)].map((x) => ({ key: x.toLowerCase(), label: x }))
-  if (t.mode === 'long') return [t.from, t.to].map((x) => ({ key: x.toLowerCase(), label: x }))
   return [stopKey(groups, t.from, t.fromStop), stopKey(groups, t.to, t.toStop)]
 }
 
@@ -211,7 +205,7 @@ export function peopleStats(trips: Trip[], people: Person[], flights: Flight[] =
     byId.set(p.id, {
       ...emptyAgg(p.id, p.name),
       person: p,
-      perMode: { car: 0, city: 0, long: 0 },
+      perMode: { car: 0, transit: 0 },
       driven: 0,
       cars: emptyAgg(p.id, p.name),
       flights: emptyAgg(p.id, p.name),
@@ -288,8 +282,8 @@ export function vehicleStats(ds: Pick<Dataset, 'trips' | 'vehicleTypes' | 'vehic
             key: unit.id,
             label: unit.licence,
             unit,
-            carriages: groupBy(list, (t) => (t.mode === 'city' && t.carriage ? one(normalize(t.carriage), t.carriage) : null)),
-            seatColors: groupBy(list, (t) => (t.mode === 'city' && t.seatColor ? one(normalize(t.seatColor), t.seatColor) : null)),
+            carriages: groupBy(list, (t) => (t.mode === 'transit' && t.carriage ? one(normalize(t.carriage), t.carriage) : null)),
+            seatColors: groupBy(list, (t) => (t.mode === 'transit' && t.seatColor ? one(normalize(t.seatColor), t.seatColor) : null)),
             airlines: groupFlights(flights, airlineKey),
             routes: groupFlights(flights, flightRouteKey),
           }

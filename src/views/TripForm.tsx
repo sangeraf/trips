@@ -8,13 +8,14 @@ import { PeopleSelect } from '../components/PeopleSelect'
 import { TimeInput } from '../components/TimeInput'
 import { btnCls, btnDangerCls, btnGhostCls, Field, inputCls, Segmented } from '../components/ui'
 import { alive, deleteTrip, saveTrip, type StopPick, type TripDraft } from '../db/repo'
-import { CAR_TYPES, HEV_CARRIAGES, LONG_TYPES, SEAT_COLORS, hasBodyType, CITY_TYPES, plateKind, tripPool, type Address, type Dataset, type Place } from '../db/types'
-import { bodyTypeFromText, bodyTypeLabel, carriageFromText, seatColorFromText, seatColorLabel, useFormat } from '../i18n'
+import { CAR_TYPES, HEV_CARRIAGES, SEAT_COLORS, hasBodyType, plateKind, type Address, type Dataset, type Place, type VehiclePool } from '../db/types'
+import { categoryMap, HEV_CATEGORY, sortedCategories } from '../lib/categories'
+import { bodyTypeFromText, bodyTypeLabel, categoryLabel, carriageFromText, seatColorFromText, seatColorLabel, useFormat } from '../i18n'
 import { calcDelay, calcDuration, formatDuration, parseDuration, parseTime } from '../lib/duration'
 import type { FieldDefault } from '../lib/useFieldButton'
 import { findLine, lineDistance, lineRoutes, routeIndex, routeStops, sameText, tripLineIdentity, withLineStops } from '../lib/lines'
 import { peopleStats } from '../lib/stats'
-import { cityOptions, companyOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
+import { cityOptions, companyOptions, lineOptions, placeOptions, transitOptions } from '../lib/suggest'
 import { addressOf, carEnd, usedAddresses } from '../lib/address'
 import { stopUses } from '../lib/stops'
 import { useNoAutofocus } from '../lib/useNoAutofocus'
@@ -46,7 +47,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const set = <K extends keyof TripDraft>(k: K, v: TripDraft[K]) => setD((s) => ({ ...s, [k]: v }))
   const defaultCity = useSettings((s) => s.defaultCity.trim())
   // The default city shows greyed and is used unless another city is typed. A saved trip shows it only if its city is the default.
-  const cityHint = d.mode === 'city' ? defaultCity : ''
+  const cityHint = d.mode === 'transit' ? defaultCity : ''
   const [cityOff, setCityOff] = useState(() => (initial.id ? !sameText(initial.city.trim(), defaultCity) : !!initial.city.trim()))
   const cityDc = cityHint && !cityOff ? { ...d, city: cityHint } : d
 
@@ -90,15 +91,28 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const computed = calcDuration(d.departureTime, d.arrivalTime)
   const computedActual = calcDuration(d.actualDeparture, d.actualArrival)
   const delay = calcDelay(d.arrivalTime, d.actualArrival)
-  const pool = tripPool(d)
+  const cats = useMemo(() => categoryMap(ds.categories), [ds.categories])
+  const category = d.mode === 'transit' ? cats.get(d.categoryId) : undefined
+  const level = category?.level ?? 'city'
+  const categories = useMemo(() => sortedCategories(ds.categories, trips, (c) => categoryLabel(c, t)), [ds.categories, trips, t])
+  const pool: VehiclePool = d.mode === 'car' ? 'car' : (category?.pool ?? 'bus')
+  // The level opens the usual fields; the rest are behind "more fields", except ones that have a value.
+  const [more, setMore] = useState(false)
+  const shows = {
+    city: level !== 'long' || !!d.city.trim(),
+    company: level === 'long' || !!d.company.trim(),
+    number: level === 'long' || !!d.number.trim(),
+    km: level !== 'city' || d.distanceKm != null,
+    actual: level === 'long' || !!(d.actualDeparture || d.actualArrival || (d.actualDurationManual && d.actualDurationMin != null)),
+  }
+  const show = (k: keyof typeof shows) => d.mode === 'transit' && (more || shows[k])
+  const hidden = d.mode === 'transit' && Object.values(shows).some((x) => !x)
   const long = useMemo(
     () => ({
-      companies: longOptions(trips, 'company', d.longType),
-      lineTypes: longOptions(trips, 'lineType', d.longType, d.company),
-      lineNames: longOptions(trips, 'lineName', d.longType, d.company),
-      numbers: longOptions(trips, 'number', d.longType, d.company),
+      companies: transitOptions(trips, 'company', d.categoryId),
+      numbers: transitOptions(trips, 'number', d.categoryId, d.company),
     }),
-    [trips, d.longType, d.company],
+    [trips, d.categoryId, d.company],
   )
 
   const places = useMemo(() => placeOptions(trips, cityDc.mode, cityDc.city), [trips, cityDc.mode, cityDc.city])
@@ -107,12 +121,12 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const lineNo = lineId?.line ?? ''
   const lineStops = useMemo(() => (savedLine ? routeStops(lineRoutes(savedLine)[Math.max(0, routeIndex(savedLine, lineNo))]) : undefined), [savedLine, lineNo])
   const stops = useMemo(() => (lineStops ? withLineStops(places, lineStops) : places), [places, lineStops])
-  // A long-distance line with kilometre posts gives the distance; it is filled in whenever the stops change.
-  const lineKm = d.mode === 'long' && savedLine ? lineDistance(savedLine, d.from, d.to) : null
-  const defaultKm = d.mode === 'long' ? lineKm : null
+  // A line with kilometre posts gives the distance; it is filled in whenever the stops change.
+  const lineKm = d.mode === 'transit' && savedLine ? lineDistance(savedLine, d.from, d.to) : null
+  const defaultKm = lineKm
   // A distance equal to the default follows it until something else is typed.
-  const [kmFollow, setKmFollow] = useState(() => initial.mode === 'long' && initial.distanceKm === lineKm)
-  const followKm = d.mode === 'long' && kmFollow
+  const [kmFollow, setKmFollow] = useState(() => initial.mode === 'transit' && initial.distanceKm === lineKm)
+  const followKm = d.mode === 'transit' && kmFollow
   const out = followKm ? { ...dc, distanceKm: defaultKm } : dc
 
   const uses = useMemo(() => stopUses(trips), [trips])
@@ -120,7 +134,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const pickTo = useCallback((p: StopPick) => set('toGroup', p), [])
   const stopLimit = lineStops ? Math.max(8, lineStops.length + 3) : undefined
   const cities = useMemo(() => cityOptions(trips, d.mode), [trips, d.mode])
-  const lines = useMemo(() => lineOptions(trips, cityDc.city, d.transitType), [trips, cityDc.city, d.transitType])
+  const lines = useMemo(() => lineOptions(trips, level === 'long' ? '' : cityDc.city, d.categoryId), [trips, level, cityDc.city, d.categoryId])
   const companies = useMemo(() => companyOptions(trips), [trips])
   const stats = useMemo(() => peopleStats(trips, ds.people), [trips, ds.people])
   const drivers = useMemo(() => stats.map((p) => ({ value: p.person.name, count: p.driven })).sort((a, b) => b.count - a.count), [stats])
@@ -145,24 +159,24 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
     const parsed = parseDuration(text)
     setD((s) => ({ ...s, actualDurationManual: true, actualDurationMin: text.trim() ? parsed : null }))
   }
-  const actualInvalid = d.mode === 'long' && d.actualDurationMin === null && actualText.trim() !== ''
+  const actualInvalid = d.mode === 'transit' && d.actualDurationMin === null && actualText.trim() !== ''
   const schedInvalid = d.durationMin === null && durationText.trim() !== ''
   const durationInvalid = schedInvalid || actualInvalid
   const calcDefault = (min: number | null, manual: boolean, key: 'durationManual' | 'actualDurationManual'): FieldDefault | null =>
     min === null ? null : { text: formatDuration(min), on: !manual, setOn: (on) => setD((s) => ({ ...s, [key]: !on })), plain: !!d.id }
-  const timeInvalid = [d.departureTime, d.arrivalTime, ...(d.mode === 'long' ? [d.actualDeparture, d.actualArrival] : [])].some(
+  const timeInvalid = [d.departureTime, d.arrivalTime, ...(d.mode === 'transit' ? [d.actualDeparture, d.actualArrival] : [])].some(
     (v) => v !== '' && parseTime(v) === null,
   )
   const hev = useMemo(() => {
-    const used = trips.filter((x) => alive(x) && x.mode === 'city' && x.transitType === 'commuter')
+    const used = trips.filter((x) => alive(x) && x.mode === 'transit' && x.categoryId === HEV_CATEGORY)
     return {
       carriages: mergeOptions([
         ...HEV_CARRIAGES.map((v) => ({ value: v, count: 0 })),
-        ...used.map((x) => ({ value: (x.mode === 'city' && x.carriage) || '', count: 1 })),
+        ...used.map((x) => ({ value: (x.mode === 'transit' && x.carriage) || '', count: 1 })),
       ]),
       seatColors: mergeOptions([
         ...SEAT_COLORS.map((k) => ({ value: seatColorLabel(k), count: 0 })),
-        ...used.map((x) => ({ value: x.mode === 'city' && x.seatColor ? seatColorLabel(x.seatColor) : '', count: 1 })),
+        ...used.map((x) => ({ value: x.mode === 'transit' && x.seatColor ? seatColorLabel(x.seatColor) : '', count: 1 })),
       ]),
     }
   }, [trips])
@@ -204,15 +218,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
         <input type="date" max="9999-12-31" required className={inputCls} value={d.date} onChange={(e) => set('date', e.target.value)} />
       </Field>
 
-      {d.mode === 'long' ? (
-        <Field label={t('field.longType')} group>
-          <Segmented
-            value={d.longType}
-            options={LONG_TYPES.map((v) => ({ value: v, label: t(`longType.${v}`) }))}
-            onChange={(v) => set('longType', v)}
-          />
-        </Field>
-      ) : d.mode === 'car' ? (
+      {d.mode === 'car' ? (
         <Field label={t('field.carType')} group>
           <Segmented
             value={d.carType}
@@ -221,11 +227,11 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
           />
         </Field>
       ) : (
-        <Field label={t('field.transitType')} group>
+        <Field label={t('field.category')} group>
           <Segmented
-            value={d.transitType}
-            options={CITY_TYPES.map((v) => ({ value: v, label: t(`cityType.${v}`) }))}
-            onChange={(v) => set('transitType', v)}
+            value={d.categoryId}
+            options={categories.map((c) => ({ value: c.id, label: categoryLabel(c, t) }))}
+            onChange={(v) => set('categoryId', v)}
           />
         </Field>
       )}
@@ -236,42 +242,33 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
         </Field>
       )}
 
-      {d.mode === 'city' && (
+      {d.mode === 'transit' && (
         <div className="grid grid-cols-2 gap-3">
-          <Field label={t('field.city')}>
-            <Autocomplete
-              value={cityHint && !cityOff ? '' : d.city}
-              onChange={(v) => set('city', v)}
-              options={cities}
-              dflt={cityHint ? { text: cityHint, on: !cityOff, setOn: (on) => setCityOff(!on), plain: !!d.id } : null}
-              autoCapitalize="sentences"
-            />
-          </Field>
-          <Field label={t('field.line')}>
-            <Autocomplete value={d.line} onChange={(v) => set('line', v)} options={lines} />
-          </Field>
-        </div>
-      )}
-
-      {d.mode === 'long' && (
-        <>
-          <div className="grid grid-cols-2 gap-3">
+          {show('city') && (
+            <Field label={t('field.city')}>
+              <Autocomplete
+                value={cityHint && !cityOff ? '' : d.city}
+                onChange={(v) => set('city', v)}
+                options={cities}
+                dflt={cityHint && level !== 'long' ? { text: cityHint, on: !cityOff, setOn: (on) => setCityOff(!on), plain: !!d.id } : null}
+                autoCapitalize="sentences"
+              />
+            </Field>
+          )}
+          {show('company') && (
             <Field label={t('field.company')}>
               <Autocomplete value={d.company} onChange={(v) => set('company', v)} options={long.companies} autoCapitalize="sentences" />
             </Field>
-            <Field label={t('field.lineType')}>
-              <Autocomplete value={d.lineType} onChange={(v) => set('lineType', v)} options={long.lineTypes} autoCapitalize="sentences" />
-            </Field>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label={t('field.lineName')}>
-              <Autocomplete value={d.lineName} onChange={(v) => set('lineName', v)} options={long.lineNames} autoCapitalize="sentences" />
-            </Field>
-            <Field label={t(`field.number${d.longType}`)}>
+          )}
+          <Field label={t('field.line')}>
+            <Autocomplete value={d.line} onChange={(v) => set('line', v)} options={lines} autoCapitalize="sentences" />
+          </Field>
+          {show('number') && (
+            <Field label={t('field.number')}>
               <Autocomplete value={d.number} onChange={(v) => set('number', v)} options={long.numbers} />
             </Field>
-          </div>
-        </>
+          )}
+        </div>
       )}
 
       {isPersonal && (
@@ -318,7 +315,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
       <div className="grid grid-cols-2 gap-3">
         {(['from', 'to'] as const).map((side) => (
           <Field key={side} label={t(`field.${side}`)}>
-            {d.mode === 'city' ? (
+            {d.mode === 'transit' ? (
               <StopField
                 city={cityDc.city}
                 value={d[side]}
@@ -339,7 +336,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
       </div>
       )}
 
-      {d.mode === 'long' && <h3 className="text-sm font-semibold text-slate-600 dark:text-slate-300">{t('field.scheduled')}</h3>}
+      {show('actual') && <h3 className="text-sm font-semibold text-slate-600 dark:text-slate-300">{t('field.scheduled')}</h3>}
       <div className="grid grid-cols-3 gap-3">
         <Field label={t('field.departure')}>
           <TimeInput value={d.departureTime} onChange={(v) => set('departureTime', v)} />
@@ -359,7 +356,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
         </Field>
       </div>
 
-      {d.mode === 'long' && (
+      {show('actual') && (
         <>
           <h3 className="text-sm font-semibold text-slate-600 dark:text-slate-300">{t('field.actual')}</h3>
           <div className="grid grid-cols-3 gap-3">
@@ -376,7 +373,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
                 placeholder={t('form.durationHint')}
                 value={actualText}
                 onChange={onActualDuration}
-                dflt={d.mode === 'long' ? calcDefault(computedActual, d.actualDurationManual, 'actualDurationManual') : null}
+                dflt={d.mode === 'transit' ? calcDefault(computedActual, d.actualDurationManual, 'actualDurationManual') : null}
               />
             </Field>
           </div>
@@ -387,7 +384,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
         </>
       )}
 
-      {d.mode !== 'city' && (
+      {(d.mode === 'car' || show('km') || defaultKm != null) && (
         <Field label={t('field.distance')}>
           <Input
             type="number"
@@ -411,6 +408,12 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
             }
           />
         </Field>
+      )}
+
+      {hidden && (
+        <button type="button" className={`${btnGhostCls} w-full`} onClick={() => setMore(!more)}>
+          {t(more ? 'form.lessFields' : 'form.moreFields')}
+        </button>
       )}
 
       <fieldset className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
@@ -452,7 +455,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
         </div>
       </fieldset>
 
-      {d.mode === 'city' && d.transitType === 'commuter' && (
+      {d.mode === 'transit' && d.categoryId === HEV_CATEGORY && (
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('field.carriage')}>
             <Autocomplete

@@ -1,3 +1,4 @@
+import { categoryMap } from '../lib/categories'
 import { stopMap } from '../lib/stops'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -18,8 +19,7 @@ function useModeLine() {
   return (s: PersonStats) =>
     (
       [
-        [t('mode.long'), s.perMode.long],
-        [t('mode.city'), s.perMode.city],
+        [t('mode.transit'), s.perMode.transit],
         [t('people.driven'), s.driven],
       ] as const
     )
@@ -99,16 +99,17 @@ function PersonDetail({ s, ds, onBack }: { s: PersonStats; ds: Dataset; onBack: 
   }
   const [rank, setRank] = useState<RankBy>('count')
   const stopGroups = useMemo(() => stopMap(ds.stops), [ds.stops])
+  const cats = useMemo(() => categoryMap(ds.categories), [ds.categories])
   const top = useMemo(() => {
     const trips = ds.trips.filter((x) => !x.deleted && x.mode !== 'car' && x.companionIds.includes(s.person.id))
     return {
       lines: groupBy(trips, (x) => {
         const k = lineKey(x)
-        return k ? one(k[0].key, lineLabel(x, t)) : null
+        return k ? one(k[0].key, lineLabel(x, cats, t)) : null
       }),
       routes: groupBy(trips, (t) => routeKey(t, stopGroups)),
     }
-  }, [ds.trips, s.person.id, t, stopGroups])
+  }, [ds.trips, s.person.id, t, stopGroups, cats])
   const cars = useMemo(() => {
     const list = ds.trips.filter(
       (x) => !x.deleted && x.mode === 'car' && (x.companionIds.includes(s.person.id) || (x.carType === 'personal' && x.driverId === s.person.id)),

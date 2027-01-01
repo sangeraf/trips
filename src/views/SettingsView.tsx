@@ -23,7 +23,7 @@ export function SettingsView({ ds }: { ds: Dataset }) {
   const [showToken, setShowToken] = useState(false)
   const [importMsg, setImportMsg] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
-  const cities = useMemo(() => cityOptions(ds.trips, 'city'), [ds.trips])
+  const cities = useMemo(() => cityOptions(ds.trips, 'transit'), [ds.trips])
   const countries = useCountries()
 
   const test = async () => {

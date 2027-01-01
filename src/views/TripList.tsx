@@ -2,8 +2,10 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Input } from '../components/Input'
 import { Card, Empty, inputCls, MissingBadge } from '../components/ui'
-import { CAR_TYPES, CITY_TYPES, LONG_TYPES, type Dataset, type Mode, type Trip } from '../db/types'
-import { bodyTypeLabel, carriageLabel, seatColorLabel, subtypeLabel, useFormat } from '../i18n'
+import { CAR_TYPES, type Category, type Dataset, type Mode, type Trip } from '../db/types'
+import { bodyTypeLabel, carriageLabel, categoryLabel, seatColorLabel, subtypeLabel, useFormat } from '../i18n'
+import { categoryColor, categoryMap, matchesCategory, type CategoryFilterValue } from '../lib/categories'
+import { CategoryFilter } from '../components/CategoryFilter'
 import { calcDelay, formatDuration } from '../lib/duration'
 import { elapsedMin, newestFirst, subtypeOf } from '../lib/stats'
 import { clip, normalize } from '../lib/text'
@@ -14,24 +16,15 @@ import { tripMissing } from '../lib/missing'
 
 const sameText = (a: string, b: string) => !!a.trim() && normalize(a) === normalize(b)
 
-const badgeColor: Record<string, string> = {
-  metro: 'bg-blue-600',
-  tram: 'bg-yellow-500',
-  trolleybus: 'bg-red-600',
-  bus: 'bg-sky-600',
-  commuter: 'bg-green-700',
-  taxi: 'bg-amber-500',
-  personal: 'bg-slate-600',
-  train: 'bg-indigo-700',
-  coach: 'bg-orange-600',
-}
+const CAR_COLOR: Record<string, string> = { taxi: 'bg-amber-500', personal: 'bg-slate-600' }
 
-export function TripBadge({ trip }: { trip: Trip }) {
-  const sub = subtypeOf(trip)
-  const label = subtypeLabel(trip.mode, sub, true)
-  const tag = trip.mode === 'city' ? trip.line : trip.mode === 'long' ? trip.lineName || trip.lineType : ''
+export function TripBadge({ trip, cats }: { trip: Trip; cats: Map<string, Category> }) {
+  const { t } = useTranslation()
+  const cat = trip.mode === 'transit' ? cats.get(trip.categoryId) : undefined
+  const label = trip.mode === 'car' ? t(`carType.${trip.carType}`) : categoryLabel(cat, t)
+  const tag = trip.mode === 'transit' ? trip.line : ''
   return (
-    <span className={`inline-flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-xs font-bold text-white ${badgeColor[sub]}`}>
+    <span className={`inline-flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-xs font-bold text-white ${trip.mode === 'car' ? CAR_COLOR[trip.carType] : categoryColor(cat)}`}>
       {label}
       {tag && <span className="rounded bg-white/25 px-1">{tag}</span>}
     </span>
@@ -44,6 +37,8 @@ export function TripList({ ds, modes, onOpen }: { ds: Dataset; modes: Mode[]; on
   const f = useFormat()
   const [mode, setMode] = useState<Mode | ''>(modes.length === 1 ? modes[0] : '')
   const [sub, setSub] = useState('')
+  const [catFilter, setCatFilter] = useState<CategoryFilterValue>({ level: '', category: '' })
+  const cats = useMemo(() => categoryMap(ds.categories), [ds.categories])
   const [q, setQ] = useState('')
   const defaultCity = useSettings((x) => x.defaultCity)
 
@@ -56,7 +51,7 @@ export function TripList({ ds, modes, onOpen }: { ds: Dataset; modes: Mode[]; on
   const list = useMemo(() => {
     const nq = normalize(q)
     return newestFirst(ds.trips.filter((tr) => !tr.deleted))
-      .filter((tr) => modes.includes(tr.mode) && (!mode || tr.mode === mode) && (!sub || subtypeOf(tr) === sub))
+      .filter((tr) => modes.includes(tr.mode) && (!mode || tr.mode === mode) && (tr.mode === 'car' ? !sub || subtypeOf(tr) === sub : matchesCategory(catFilter, cats, tr.categoryId)))
       .filter((tr) => {
         if (!nq) return true
         const unit = tr.vehicleUnitId ? units.get(tr.vehicleUnitId) : undefined
@@ -68,12 +63,13 @@ export function TripList({ ds, modes, onOpen }: { ds: Dataset; modes: Mode[]; on
           type?.manufacturer,
           type?.model,
           ...tr.companionIds.map((id) => people.get(id)),
-          tr.mode === 'city' ? carriageLabel(tr.carriage ?? '', t) : '',
-          tr.mode === 'city' ? seatColorLabel(tr.seatColor ?? '', t) : '',
+          tr.mode === 'transit' ? carriageLabel(tr.carriage ?? '', t) : '',
+          tr.mode === 'transit' ? seatColorLabel(tr.seatColor ?? '', t) : '',
+          tr.mode === 'transit' ? categoryLabel(cats.get(tr.categoryId), t) : '',
         ].join(' ')
         return normalize(hay).includes(nq)
       })
-  }, [ds.trips, modes, mode, sub, q, units, types, people, t, tripEnds])
+  }, [ds.trips, modes, mode, sub, catFilter, cats, q, units, types, people, t, tripEnds])
 
   const groups = useMemo(() => {
     const m = new Map<string, Trip[]>()
@@ -81,7 +77,7 @@ export function TripList({ ds, modes, onOpen }: { ds: Dataset; modes: Mode[]; on
     return [...m.entries()]
   }, [list])
 
-  const subs = mode === 'car' ? CAR_TYPES : mode === 'city' ? CITY_TYPES : mode === 'long' ? LONG_TYPES : []
+  const subs = mode === 'car' ? CAR_TYPES : []
   return (
     <div className="space-y-3">
       <div className="flex gap-2">
@@ -107,11 +103,12 @@ export function TripList({ ds, modes, onOpen }: { ds: Dataset; modes: Mode[]; on
             <option value="">{t('common.all')}</option>
             {subs.map((s) => (
               <option key={s} value={s}>
-                {subtypeLabel(mode as Mode, s)}
+                {subtypeLabel(mode as Mode, s, cats)}
               </option>
             ))}
           </select>
         )}
+        {mode === 'transit' && <CategoryFilter value={catFilter} onChange={setCatFilter} categories={ds.categories} trips={ds.trips} />}
         <Input wrapCls="min-w-0 flex-1" placeholder={t('common.search')} value={q} onChange={setQ} />
       </div>
       {!list.length && <Empty>{t(ds.trips.some((x) => !x.deleted && modes.includes(x.mode)) ? 'list.noMatch' : 'list.empty')}</Empty>}
@@ -125,38 +122,38 @@ export function TripList({ ds, modes, onOpen }: { ds: Dataset; modes: Mode[]; on
             const driverId = tr.mode === 'car' && tr.carType === 'personal' ? tr.driverId : null
             const driver = driverId ? people.get(driverId) : undefined
             const companions = tr.companionIds.filter((id) => id !== driverId).map((id) => people.get(id)).filter(Boolean)
-            // Trains and coaches show their actual times and duration when both times are known; with only one, the scheduled ones.
-            const actual = tr.mode === 'long' && !!tr.actualDeparture && !!tr.actualArrival
-            const halfActual = tr.mode === 'long' && !actual && !!(tr.actualDeparture || tr.actualArrival)
+            // Actual times and duration are shown when both are known; with only one, the scheduled ones.
+            const actual = tr.mode === 'transit' && !!tr.actualDeparture && !!tr.actualArrival
+            const halfActual = tr.mode === 'transit' && !actual && !!(tr.actualDeparture || tr.actualArrival)
             const times = (actual ? [tr.actualDeparture, tr.actualArrival] : [tr.departureTime, tr.arrivalTime]).filter(Boolean).join('–')
             const minutes = halfActual ? tr.durationMin : elapsedMin(tr)
-            const city = tr.mode !== 'city' || sameText(tr.city, defaultCity) ? '' : tr.city
-            const depDelay = tr.mode === 'long' ? calcDelay(tr.departureTime, tr.actualDeparture) : null
+            const city = tr.mode !== 'transit' || sameText(tr.city, defaultCity) ? '' : tr.city
+            const depDelay = tr.mode === 'transit' ? calcDelay(tr.departureTime, tr.actualDeparture) : null
             const details = [
               times,
               minutes != null && formatDuration(minutes),
-              tr.mode === 'long' &&
+              tr.mode === 'transit' &&
                 (tr.delayMin != null
                   ? `${t('field.delay')}: ${f.delay(tr.delayMin)}`
                   : depDelay != null && `${t('flight.depDelay')}: ${f.delay(depDelay)}`),
-              tr.mode !== 'city' && tr.distanceKm ? f.km(tr.distanceKm) : '',
-              tr.mode === 'long' ? [tr.company, tr.lineName && tr.lineType, tr.number].filter(Boolean).join(' ') : city,
+              tr.distanceKm ? f.km(tr.distanceKm) : '',
+              tr.mode === 'transit' ? [city, tr.company, tr.number].filter(Boolean).join(' ') : '',
               tr.mode === 'car' && tr.carType === 'taxi' && tr.company,
               [type?.manufacturer, type?.model, type?.bodyType && bodyTypeLabel(type.bodyType), unit?.licence && `(${unit.licence})`]
                 .filter(Boolean)
                 .join(' '),
-              tr.mode === 'city' && tr.carriage && carriageLabel(tr.carriage),
-              tr.mode === 'city' && tr.seatColor && seatColorLabel(tr.seatColor),
+              tr.mode === 'transit' && tr.carriage && carriageLabel(tr.carriage),
+              tr.mode === 'transit' && tr.seatColor && seatColorLabel(tr.seatColor),
               driver && `${t('form.driver')}: ${driver}`,
               companions.length > 0 && `${t('field.companions')}: ${companions.join(', ')}`,
             ]
             const notes = clip(tr.notes)
-            const missing = tripMissing(tr, placeMap)
+            const missing = tripMissing(tr, placeMap, cats)
             return (
               <Card key={tr.id} className="relative" onClick={() => onOpen(tr)}>
                 {missing && <MissingBadge label={t('list.missing')} />}
                 <div className={`flex items-start gap-2 ${missing ? 'pr-6' : ''}`}>
-                  <TripBadge trip={tr} />
+                  <TripBadge trip={tr} cats={cats} />
                   <span className="min-w-0 break-words font-medium">{a || b ? `${a || '?'} → ${b || '?'}` : '—'}</span>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-slate-500">

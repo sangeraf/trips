@@ -20,7 +20,7 @@ function nameUses(ds: Dataset) {
     return u
   }
   for (const t of ds.trips) {
-    if (t.deleted || t.mode !== 'city') continue
+    if (t.deleted || t.mode !== 'transit') continue
     for (const r of new Set([t.fromStop, t.toStop])) {
       const u = at(r)
       if (u) {
@@ -30,7 +30,7 @@ function nameUses(ds: Dataset) {
     }
   }
   for (const l of ds.lines) {
-    if (l.deleted || l.mode !== 'city') continue
+    if (l.deleted) continue
     for (const r of Object.values(l.stopRefs ?? {})) {
       const u = at(r)
       for (const x of lineRoutes(l)) if (u && x.line.trim()) u.lines.add(x.line.trim())

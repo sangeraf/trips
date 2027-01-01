@@ -13,7 +13,7 @@ import {
   type CustomAirport,
   type Place,
   type StopGroup,
-  type CityTrip,
+  type TransitTrip,
   type StopName,
   type StopRef,
   type Dataset,
@@ -813,15 +813,15 @@ export async function splitStopName(groupId: string, nameId: string, onLines: st
     const to: StopGroup = { id: newId(), city: g.city, names: [{ id: onLines ? newId() : nameId, name: n.name, kind: 'main' }], createdAt: now, updatedAt: now }
     const ref: StopRef = { group: to.id, name: to.names[0].id }
     const on = onLines && new Set(onLines.map((x) => x.trim().toLowerCase()))
-    const cityLines = (await d.lines.toArray()).filter((l) => !l.deleted && l.mode === 'city')
+    const cityLines = (await d.lines.toArray()).filter((l) => !l.deleted)
     // A saved line's numbers share its stop refs, so picking one of them moves the trips of all of them.
     if (on) for (const l of cityLines) if (lineRoutes(l).some((r) => on.has(r.line.trim().toLowerCase()))) for (const r of lineRoutes(l)) on.add(r.line.trim().toLowerCase())
     const picked = (line: string) => !on || on.has(line.trim().toLowerCase())
     const groups = stopMap(await d.stops.toArray())
     const uses = (r: StopRef | null | undefined) => !!r && r.name === nameId && resolveGroup(groups, r.group)?.id === groupId
     for (const t of await d.trips.toArray()) {
-      if (t.deleted || t.mode !== 'city' || !picked(t.line) || !(uses(t.fromStop) || uses(t.toStop))) continue
-      const next: CityTrip = { ...t, fromStop: uses(t.fromStop) ? ref : t.fromStop, toStop: uses(t.toStop) ? ref : t.toStop, updatedAt: now }
+      if (t.deleted || t.mode !== 'transit' || !picked(t.line) || !(uses(t.fromStop) || uses(t.toStop))) continue
+      const next: TransitTrip = { ...t, fromStop: uses(t.fromStop) ? ref : t.fromStop, toStop: uses(t.toStop) ? ref : t.toStop, updatedAt: now }
       await d.trips.put(next)
     }
     for (const l of cityLines) {

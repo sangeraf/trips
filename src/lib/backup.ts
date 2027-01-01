@@ -5,6 +5,7 @@ import { FLIGHT_CLASS_LABEL, type CustomAirport, type Dataset, type SavedLine, t
   type StopGroup, type Trip, type Category } from '../db/types'
 import { formatDuration } from './duration'
 import { addressText } from './address'
+import { categoryLabel } from '../i18n'
 import { checkFormat, FORMAT } from './sync'
 
 export function exportJson(ds: Dataset): string {
@@ -17,7 +18,7 @@ export function parseBackup(text: string): Dataset {
   if (!Array.isArray(j.trips)) throw new Error('Not a trips backup file')
   const valid = (t: Partial<Trip>) =>
     typeof t.id === 'string' &&
-    (t.mode === 'car' || t.mode === 'transit' || (t.mode as string) === 'city' || (t.mode as string) === 'long') &&
+    ['car', 'transit', 'city', 'long'].includes(t.mode as string) &&
     typeof t.date === 'string' &&
     /^\d{4}-\d{2}-\d{2}$/.test(t.date) &&
     Array.isArray(t.companionIds) &&
@@ -45,7 +46,7 @@ export function parseBackup(text: string): Dataset {
     typeof c.id === 'string' && typeof c.name === 'string' && typeof c.pool === 'string' && typeof c.level === 'string' && typeof c.updatedAt === 'number'
   const validLine = (l: Partial<SavedLine>) =>
     typeof l.id === 'string' &&
-    (typeof l.categoryId === 'string' || (l as { mode?: string }).mode === 'city' || (l as { mode?: string }).mode === 'long') &&
+    (typeof l.categoryId === 'string' || ['city', 'long'].includes((l as { mode?: string }).mode ?? '')) &&
     validRoute(l) &&
     (l.more === undefined || (Array.isArray(l.more) && l.more.every(validRoute))) &&
     typeof l.updatedAt === 'number'
@@ -72,12 +73,13 @@ const csvCell = (v: unknown) => {
 
 /** One row per trip with vehicles and people resolved to names. */
 export function exportCsv(ds: Dataset): string {
+  const cats = new Map((ds.categories ?? []).map((c) => [c.id, c]))
   const people = new Map(ds.people.map((p) => [p.id, p.name]))
   const units = new Map(ds.vehicleUnits.map((u) => [u.id, u]))
   const types = new Map(ds.vehicleTypes.map((t) => [t.id, t]))
   const header = [
     'date', 'mode', 'subtype', 'city', 'line', 'company', 'driver', 'from', 'to', 'departure', 'arrival',
-    'duration', 'distance_km', 'manufacturer', 'model', 'body_type', 'licence', 'carriage', 'seat_color', 'line_type', 'number', 'actual_departure', 'actual_arrival', 'actual_duration', 'delay_min',
+    'duration', 'distance_km', 'manufacturer', 'model', 'body_type', 'licence', 'carriage', 'seat_color', 'level', 'number', 'actual_departure', 'actual_arrival', 'actual_duration', 'delay_min',
     'companions', 'notes',
   ]
   const rows = ds.trips
@@ -87,34 +89,33 @@ export function exportCsv(ds: Dataset): string {
       const unit = t.vehicleUnitId ? units.get(t.vehicleUnitId) : undefined
       const type = unit ? types.get(unit.vehicleTypeId) : undefined
       const car = t.mode === 'car'
-      const city = t.mode === 'city'
-      const long = t.mode === 'long'
+      const cat = car ? undefined : cats.get(t.categoryId)
       return [
         t.date,
         t.mode,
-        car ? t.carType : city ? t.transitType : t.longType,
-        car ? t.start.city : long ? '' : t.city,
-        city ? t.line : long ? t.lineName : '',
-        city ? '' : t.company,
+        car ? t.carType : categoryLabel(cat),
+        car ? t.start.city : t.city,
+        car ? '' : t.line,
+        t.company,
         car && t.driverId ? people.get(t.driverId) : '',
         car ? addressText(t.start) : t.from,
         car ? addressText(t.end) : t.to,
         t.departureTime,
         t.arrivalTime,
         formatDuration(t.durationMin),
-        city ? '' : t.distanceKm,
+        t.distanceKm,
         type?.manufacturer,
         type?.model,
         type?.bodyType,
         unit?.licence,
-        city ? t.carriage : '',
-        city ? t.seatColor : '',
-        long ? t.lineType : '',
-        long ? t.number : '',
-        long ? t.actualDeparture : '',
-        long ? t.actualArrival : '',
-        long ? formatDuration(t.actualDurationMin) : '',
-        long ? t.delayMin : '',
+        car ? '' : t.carriage,
+        car ? '' : t.seatColor,
+        cat?.level ?? '',
+        car ? '' : t.number,
+        car ? '' : t.actualDeparture,
+        car ? '' : t.actualArrival,
+        car ? '' : formatDuration(t.actualDurationMin),
+        car ? '' : t.delayMin,
         t.companionIds.map((id) => people.get(id)).join(', '),
         t.notes,
       ].map(csvCell).join(',')
