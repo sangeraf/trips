@@ -139,9 +139,14 @@ export function stopKey(groups: Map<string, StopGroup>, text: string, ref: StopR
 /** Lines with their stops renamed in a group; stops are matched by text, so this is done once for the whole dataset. */
 function renameLine(l: SavedLine, groups: Map<string, StopGroup>): SavedLine {
   const to = new Map<string, string>()
+  // A rename onto another stop of the line is skipped, so two stops never merge into one.
+  const taken = new Set([...Object.keys(l.stopRefs ?? {}), ...lineStopTexts(l).map(low)])
   for (const [k, ref] of Object.entries(l.stopRefs ?? {})) {
     const n = resolveStop(groups, ref)?.name?.name
-    if (n && low(n) !== k) to.set(k, n)
+    if (n && low(n) !== k && !taken.has(low(n))) {
+      to.set(k, n)
+      taken.add(low(n))
+    }
   }
   if (!to.size) return l
   const ren = (s: string) => to.get(low(s)) ?? s

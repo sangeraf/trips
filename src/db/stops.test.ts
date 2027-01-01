@@ -193,3 +193,18 @@ describe('splitStopName on a line with several numbers', () => {
     expect(((await d.trips.get(b.id)) as CityTrip).fromStop?.group).toBe(to!.id)
   })
 })
+
+describe('withStopNames on lines', () => {
+  it('skips a rename onto another stop of the same line', () => {
+    const g1: StopGroup = { id: 'g1', city: 'Budapest', names: [{ id: 'n1', name: 'Tímár utca', kind: 'main' }], createdAt: 1, updatedAt: 1 }
+    const g2: StopGroup = { id: 'g2', city: 'Budapest', names: [{ id: 'n2', name: 'Tímár utca', kind: 'main' }], createdAt: 1, updatedAt: 1 }
+    const l: SavedLine = {
+      id: 'l1', mode: 'city', subtype: 'bus', city: 'Budapest', company: '', lineType: '', line: '9', stops: ['Tímár utca', 'Kolosy tér', 'Tímár utca (H5)'],
+      stopRefs: { 'tímár utca': { group: 'g1', name: 'n1' }, 'kolosy tér': { group: 'g3', name: 'n3' }, 'tímár utca (h5)': { group: 'g2', name: 'n2' } },
+      createdAt: 1, updatedAt: 1,
+    }
+    const out = withStopNames({ trips: [], lines: [l], stops: [g1, g2] }).lines[0]
+    expect(out.stops).toEqual(['Tímár utca', 'Kolosy tér', 'Tímár utca (H5)'])
+    expect(Object.keys(out.stopRefs!)).toHaveLength(3)
+  })
+})
