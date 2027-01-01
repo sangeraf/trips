@@ -55,16 +55,16 @@ export function StopField({ city: tripCity, value, onChange, pick, onPick, optio
     onPick({ id: best.id, text: '', city: pick.city })
   }, [ambiguous, matches, pick.id, pick.text, pick.city, prefer, uses, onPick])
 
-  // A name of the saved line's stop in another city gets that stop, once per typed name so a city set by hand stays.
+  // A name of the saved line's stop in another city gets that stop, once per typed name and line so a city set by hand stays.
   const onLine = prefer ? groups.find((g) => g.id === prefer && !g.deleted) : undefined
-  const lineChecked = useRef(value)
+  const lineChecked = useRef(`${prefer}|${value}`)
   useEffect(() => {
-    if (lineChecked.current === value) return
-    lineChecked.current = value
+    if (lineChecked.current === `${prefer}|${value}`) return
+    lineChecked.current = `${prefer}|${value}`
     if (!onLine || pick.id || pick.text || !value.trim() || sameText(onLine.city.trim(), city.trim())) return
     if (!groupsWithName([onLine], onLine.city, value).length) return
     onPick({ id: onLine.id, text: '', ...(sameText(onLine.city.trim(), tripCity.trim()) ? {} : { city: onLine.city.trim() }) })
-  }, [onLine, pick.id, pick.text, value, city, tripCity, onPick])
+  }, [onLine, prefer, pick.id, pick.text, value, city, tripCity, onPick])
 
   const names = useMemo(() => {
     const low = (v: string) => v.trim().toLowerCase()
@@ -105,7 +105,7 @@ export function StopField({ city: tripCity, value, onChange, pick, onPick, optio
             value={value}
             onChange={(v) => {
               onChange(v)
-              // The city stays; the group is kept only once the group field was opened or used by hand.
+              // The city stays; the group is kept only once the group field was opened or a group was picked by hand.
               if (openState !== true) onPick({ ...noPick(), city: pick.city })
             }}
             onPick={(o) => o.data && onPick({ id: o.data.id, text: '', ...(sameText(o.data.city, tripCity.trim()) ? {} : { city: o.data.city }) })}
@@ -138,10 +138,7 @@ export function StopField({ city: tripCity, value, onChange, pick, onPick, optio
           <div aria-label={t('field.city')}>
             <Autocomplete
               value={pick.city ?? ''}
-              onChange={(v) => {
-                setOpen(true)
-                onPick({ id: null, text: pick.text, ...(v ? { city: v } : {}) })
-              }}
+              onChange={(v) => onPick({ id: null, text: pick.text, ...(v ? { city: v } : {}) })}
               options={cities}
               placeholder={tripCity.trim() || t('field.city')}
               autoCapitalize="sentences"
