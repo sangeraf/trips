@@ -217,7 +217,7 @@ const en = {
     names: 'Names',
     other: 'Other',
     legacy: 'Old',
-    kindHint: 'The group name is used in statistics; trips and lines show the name picked on them.',
+    kindHint: 'The group name is used in statistics; trips and lines show the name picked on them. ∅: old name.',
     title: 'Group name',
     titleTaken: 'This city already has a group with this name.',
     lineCount_one: '{{count}} line',
@@ -232,7 +232,8 @@ const en = {
     allLines: 'All lines',
     uses_one: '{{count}} trip',
     uses_other: '{{count}} trips',
-    confirmDelete: 'Delete this stop?',
+    showTrips_one: 'List {{count}} trip',
+    showTrips_other: 'List {{count}} trips',
   },
   places: {
     new: 'New place',

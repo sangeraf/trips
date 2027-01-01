@@ -219,7 +219,7 @@ const hu: Messages = {
     names: 'Nevek',
     other: 'Más',
     legacy: 'Régi',
-    kindHint: 'A csoport neve látszik a statisztikában; az utazások és vonalak a rajtuk kiválasztott nevet mutatják.',
+    kindHint: 'A csoport neve látszik a statisztikában; az utazások és vonalak a rajtuk kiválasztott nevet mutatják. ∅: régi név.',
     title: 'Csoport neve',
     titleTaken: 'Ebben a városban már van ilyen nevű csoport.',
     lineCount_one: '{{count}} vonal',
@@ -234,7 +234,8 @@ const hu: Messages = {
     allLines: 'Minden vonal',
     uses_one: '{{count}} út',
     uses_other: '{{count}} út',
-    confirmDelete: 'Törlöd ezt a megállót?',
+    showTrips_one: '{{count}} utazás listája',
+    showTrips_other: '{{count}} utazás listája',
   },
   places: {
     new: 'Új hely',

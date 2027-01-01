@@ -238,7 +238,7 @@ export default function App() {
         )}
         {pane('trips:list', () => <TripList ds={ds!} modes={TRIP_MODES} onOpen={openTrip} />)}
         {pane('trips:lines', () => <LinesView ds={ds!} onOpenTrip={openTrip} />)}
-        {pane('trips:stops', () => <StopsView ds={ds!} />)}
+        {pane('trips:stops', () => <StopsView ds={ds!} onOpenTrip={openTrip} />)}
         {pane('trips:stats', () => <StatsView ds={ds!} modes={TRIP_MODES} />)}
         {pane('cars:list', () => <TripList ds={ds!} modes={CAR_MODES} onOpen={openTrip} />)}
         {pane('cars:places', () => <PlacesView ds={ds!} />)}

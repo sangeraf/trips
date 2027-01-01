@@ -2,14 +2,15 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Autocomplete } from '../components/Autocomplete'
 import { Input } from '../components/Input'
-import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, inputCls, Section } from '../components/ui'
-import { deleteStopGroup, mergeStopGroups, saveStopGroup, splitStopName, type StopGroupDraft } from '../db/repo'
-import { STOP_NAME_KINDS, type Dataset, type StopGroup, type StopName, type StopRef } from '../db/types'
+import { btnCls, btnGhostCls, Card, Empty, Field, inputCls, Section } from '../components/ui'
+import { mergeStopGroups, saveStopGroup, splitStopName, type StopGroupDraft } from '../db/repo'
+import type { Dataset, StopGroup, StopName, StopRef, Trip } from '../db/types'
 import { useBackStep } from '../lib/back'
 import { lineRoutes, sameText } from '../lib/lines'
 import { freeTitle, groupLabel, resolveGroup, stopMap } from '../lib/stops'
 import type { Option } from '../lib/suggest'
 import { normalize } from '../lib/text'
+import { TripList } from './TripList'
 
 /** Per name: how many trips and lines use it, and the line numbers they are on. */
 function nameUses(ds: Dataset) {
@@ -59,7 +60,7 @@ function groupCounts(ds: Dataset) {
 }
 
 /** Megállók: city stop groups; the main name is used in statistics, trips and lines show the name picked on them. */
-export function StopsView({ ds }: { ds: Dataset }) {
+export function StopsView({ ds, onOpenTrip }: { ds: Dataset; onOpenTrip: (t: Trip) => void }) {
   const { t } = useTranslation()
   const [q, setQ] = useState('')
   const [editing, setEditing] = useState<StopGroup | null>(null)
@@ -97,7 +98,7 @@ export function StopsView({ ds }: { ds: Dataset }) {
 
   if (editing) {
     const live = ds.stops.find((g) => g.id === editing.id && !g.deleted)
-    return <StopForm key={live?.updatedAt} ds={ds} group={live ?? editing} uses={uses} onClose={close} />
+    return <StopForm key={live?.updatedAt} ds={ds} group={live ?? editing} uses={uses} trips={counts.get(editing.id)?.trips ?? 0} onClose={close} onOpenTrip={onOpenTrip} />
   }
 
   return (
@@ -130,14 +131,28 @@ export function StopsView({ ds }: { ds: Dataset }) {
   )
 }
 
-function StopForm({ ds, group, uses, onClose }: { ds: Dataset; group: StopGroup; uses: ReturnType<typeof nameUses>; onClose: (id?: string) => void }) {
+function StopForm({
+  ds,
+  group,
+  uses,
+  trips,
+  onClose,
+  onOpenTrip,
+}: {
+  ds: Dataset
+  group: StopGroup
+  uses: ReturnType<typeof nameUses>
+  trips: number
+  onClose: (id?: string) => void
+  onOpenTrip: (t: Trip) => void
+}) {
   const { t } = useTranslation()
   const [d, setD] = useState<StopGroupDraft>({ id: group.id, createdAt: group.createdAt, city: group.city, title: groupLabel(group), names: group.names })
   const [splitting, setSplitting] = useState<StopName | null>(null)
   const [splitLines, setSplitLines] = useState<string[]>([])
+  const [listing, setListing] = useState(false)
+  useBackStep(listing, () => setListing(false))
   const use = (n: StopName) => uses.get(`${group.id}|${n.id}`)
-  // Only a group nothing uses can be deleted; a used one would come back on the next cleanup.
-  const used = group.names.some((n) => !!use(n))
   const others = ds.stops
     .filter((g) => !g.deleted && g.id !== group.id)
     .sort((a, b) => Number(!sameText(a.city, group.city)) - Number(!sameText(b.city, group.city)) || a.city.localeCompare(b.city) || groupLabel(a).localeCompare(groupLabel(b)))
@@ -173,12 +188,18 @@ function StopForm({ ds, group, uses, onClose }: { ds: Dataset; group: StopGroup;
     await splitStopName(group.id, splitting.id, splitLines.length ? splitLines : null)
     onClose()
   }
-  const remove = async () => {
-    if (confirm(t('stops.confirmDelete'))) {
-      await deleteStopGroup(group.id)
-      onClose()
-    }
-  }
+
+  if (listing)
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center gap-2">
+          <button type="button" className={btnGhostCls} onClick={() => setListing(false)}>
+            ← {title}
+          </button>
+        </div>
+        <TripList ds={ds} modes={['transit']} stopGroup={group.id} onOpen={onOpenTrip} />
+      </div>
+    )
 
   return (
     <form
@@ -193,6 +214,11 @@ function StopForm({ ds, group, uses, onClose }: { ds: Dataset; group: StopGroup;
         <Input value={d.title} onChange={(v) => setD((s) => ({ ...s, title: v }))} autoCapitalize="sentences" />
         {taken && <p className="mt-1 text-xs text-red-600">{t('stops.titleTaken')}</p>}
       </Field>
+      {trips > 0 && (
+        <button type="button" className={`${btnGhostCls} w-full`} onClick={() => setListing(true)}>
+          {t('stops.showTrips', { count: trips })}
+        </button>
+      )}
       <Field label={t('field.city')}>
         <Autocomplete value={d.city} onChange={(v) => setD((s) => ({ ...s, city: v }))} options={cities} autoCapitalize="sentences" />
       </Field>
@@ -203,31 +229,21 @@ function StopForm({ ds, group, uses, onClose }: { ds: Dataset; group: StopGroup;
           const saved = group.names.some((x) => x.id === n.id)
           return (
             <div key={n.id} className="space-y-1">
-              <div className="grid grid-cols-[minmax(0,1fr)_5.5rem_auto] items-center gap-1">
-                <div className="min-w-0">
-                  <Input value={n.name} onChange={(v) => setName(n.id, { name: v })} autoCapitalize="sentences" aria-label={t('stops.names')} />
-                </div>
-                <select
-                  className={`${inputCls} min-w-0 !px-2`}
-                  value={n.kind}
-                  onChange={(e) => setName(n.id, { kind: e.target.value as StopName['kind'] })}
-                  aria-label={n.name}
-                >
-                  {STOP_NAME_KINDS.map((k) => (
-                    <option key={k} value={k}>
-                      {t(`stops.${k}`)}
-                    </option>
-                  ))}
-                </select>
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  className="shrink-0 rounded-md px-2 py-2 text-slate-400 active:bg-slate-100 disabled:opacity-30 dark:active:bg-slate-700"
-                  aria-label={t('common.delete')}
-                  disabled={!!u?.trips || !!u?.lines.size || d.names.length < 2}
-                  onClick={() => setD((s) => ({ ...s, names: s.names.filter((x) => x.id !== n.id) }))}
+                  aria-pressed={n.kind === 'legacy'}
+                  aria-label={t('stops.legacy')}
+                  onClick={() => setName(n.id, { kind: n.kind === 'legacy' ? 'other' : 'legacy' })}
+                  className={`shrink-0 rounded-md px-1.5 py-2 text-sm leading-none ${
+                    n.kind === 'legacy' ? 'bg-slate-500 text-white dark:bg-slate-400 dark:text-slate-900' : 'text-slate-400 active:bg-slate-100 dark:active:bg-slate-700'
+                  }`}
                 >
-                  ✕
+                  ∅
                 </button>
+                <div className={`min-w-0 flex-1 ${n.kind === 'legacy' ? 'opacity-60 [&_input]:line-through' : ''}`}>
+                  <Input value={n.name} onChange={(v) => setName(n.id, { name: v })} autoCapitalize="sentences" aria-label={t('stops.names')} />
+                </div>
               </div>
               <div className="flex items-center justify-between gap-2 pl-1 text-xs text-slate-500">
                 <span>
@@ -291,11 +307,6 @@ function StopForm({ ds, group, uses, onClose }: { ds: Dataset; group: StopGroup;
         <button type="button" className={btnGhostCls} onClick={() => onClose()}>
           {t('common.cancel')}
         </button>
-        {!used && (
-          <button type="button" className={`${btnDangerCls} ml-auto`} onClick={remove}>
-            {t('common.delete')}
-          </button>
-        )}
       </div>
     </form>
   )
