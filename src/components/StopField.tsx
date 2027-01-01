@@ -121,7 +121,11 @@ export function StopField({ city: tripCity, value, onChange, pick, onPick, optio
               // The city stays; the group is kept only once the group field was opened or a group was picked by hand.
               if (openState !== true) onPick({ ...noPick(), city: pick.city })
             }}
-            onPick={(o) => o.data && onPick({ id: o.data.id, text: '', ...(sameText(o.data.city, tripCity.trim()) ? {} : { city: o.data.city }) })}
+            onPick={(o) => {
+              if (!o.data) return
+              linePicked.current = null
+              onPick({ id: o.data.id, text: '', ...(sameText(o.data.city, tripCity.trim()) ? {} : { city: o.data.city }) })
+            }}
             options={names}
             limit={limit}
             autoCapitalize="sentences"
@@ -162,10 +166,12 @@ export function StopField({ city: tripCity, value, onChange, pick, onPick, optio
               value={picked ? groupLabel(picked) : pick.text}
               onChange={(v) => {
                 setOpen(true)
+                linePicked.current = null
                 onPick({ id: null, text: v, city: pick.city })
               }}
               onPick={(o) => {
                 setOpen(true)
+                linePicked.current = null
                 onPick({ id: o.data ?? null, text: '', city: pick.city })
               }}
               options={groupOptions}
