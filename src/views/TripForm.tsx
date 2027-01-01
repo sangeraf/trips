@@ -131,6 +131,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const [kmFollow, setKmFollow] = useState(() => initial.mode === 'transit' && initial.distanceKm === lineKm)
   const followKm = d.mode === 'transit' && kmFollow
   const out = followKm ? { ...dc, distanceKm: defaultKm } : dc
+  const showHev = d.mode === 'transit' && (d.categoryId === HEV_CATEGORY || hevKept)
 
   const uses = useMemo(() => stopUses(trips), [trips])
   const pickFrom = useCallback((p: StopPick) => set('fromGroup', p), [])
@@ -188,7 +189,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
     if (durationInvalid || timeInvalid) return
     setSaving(true)
     try {
-      await saveTrip(out)
+      await saveTrip(showHev ? out : { ...out, carriage: '', seatColor: '' })
       onClose()
     } finally {
       setSaving(false)
@@ -458,7 +459,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
         </div>
       </fieldset>
 
-      {d.mode === 'transit' && (d.categoryId === HEV_CATEGORY || hevKept) && (
+      {showHev && (
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('field.carriage')}>
             <Autocomplete
