@@ -1,5 +1,7 @@
 import { normalize } from '../lib/text'
-import type { CustomAirport, Dataset, Flight, Person, Place, SavedLine, SyncRecord, Trip, VehicleType, VehicleUnit } from './types'
+import { findLine, tripLineIdentity } from '../lib/lines'
+import { linkStops } from '../lib/stops'
+import type { CustomAirport, Dataset, Flight, Person, Place, SavedLine, StopGroup, SyncRecord, Trip, VehicleType, VehicleUnit } from './types'
 
 /** Last-writer-wins merge by id. On equal timestamps a tombstone wins so deletions are never lost. */
 export function mergeLww<T extends SyncRecord>(a: T[], b: T[]): T[] {
@@ -24,6 +26,7 @@ export function mergeDatasets(a: Dataset, b: Dataset): Dataset {
     airports: mergeLww(a.airports ?? [], b.airports ?? []),
     lines: mergeLww(a.lines ?? [], b.lines ?? []),
     places: mergeLww(a.places ?? [], b.places ?? []),
+    stops: mergeLww(a.stops ?? [], b.stops ?? []),
   }
 }
 
@@ -81,6 +84,7 @@ export interface DedupeResult {
     airports: CustomAirport[]
     lines: SavedLine[]
     places: Place[]
+    stops: StopGroup[]
   }
 }
 
@@ -136,6 +140,16 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
   }
 
   const apply = <T extends SyncRecord>(list: T[], ch: Map<string, T>) => list.map((r) => ch.get(r.id) ?? r)
+  // City stops without a group are linked, also those of records synced from an older version.
+  const mergedLines = apply(ds.lines ?? [], lines)
+  const linked = linkStops({ trips: apply(ds.trips, trips), lines: mergedLines, stops: ds.stops ?? [] }, (t) =>
+    findLine(mergedLines.filter((l) => !l.deleted), tripLineIdentity(t)),
+  )
+  for (const t of linked.trips) trips.set(t.id, t)
+  for (const l of linked.lines) lines.set(l.id, l)
+  const stops = new Map(linked.stops.map((g) => [g.id, g]))
+  const allStops = [...(ds.stops ?? [])]
+  for (const g of linked.stops) if (!allStops.some((x) => x.id === g.id)) allStops.push(g)
   return {
     dataset: {
       trips: apply(ds.trips, trips),
@@ -146,6 +160,7 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
       airports: apply(ds.airports ?? [], airports),
       lines: apply(ds.lines ?? [], lines),
       places: ds.places ?? [],
+      stops: apply(allStops, stops),
     },
     changed: {
       trips: [...trips.values()],
@@ -156,6 +171,7 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
       airports: [...airports.values()],
       lines: [...lines.values()],
       places: [],
+      stops: [...stops.values()],
     },
   }
 }

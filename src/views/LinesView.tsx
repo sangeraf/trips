@@ -2,11 +2,13 @@ import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } 
 import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Autocomplete } from '../components/Autocomplete'
+import { StopField } from '../components/StopField'
+import { stopUses } from '../lib/stops'
 import { BarList, StatTiles } from '../components/BarList'
 import { PeriodPicker } from '../components/PeriodPicker'
 import { Input } from '../components/Input'
 import { btnCls, btnDangerCls, btnGhostCls, Card, Empty, Field, Section, Segmented } from '../components/ui'
-import { deleteLine, emptyLine, saveLine, type LineDraft } from '../db/repo'
+import { deleteLine, emptyLine, noPick, saveLine, type LineDraft, type StopPick } from '../db/repo'
 import { CITY_TYPES, LONG_TYPES, plateKind, type Dataset, type LineRoute, type SavedLine, type StopDir, type Trip } from '../db/types'
 import { bodyTypeLabel, subtypeLabel, useFormat } from '../i18n'
 import { isJunction, isTwin, lineGraph, lineHas, lineLayout, lineLoad, drawnRoutes, lineRoutes, lineTrips, routeError, routeStops, sameText, served, type Branch, type GraphBlock, type Leg, type LineLoad, type Route } from '../lib/lines'
@@ -721,7 +723,7 @@ function LoadGraph({ line, load }: { line: SavedLine; load: LineLoad }) {
 }
 
 let stopKey = 0
-type Item = { k: number; v: string; dir: StopDir; km?: number | null }
+type Item = { k: number; v: string; dir: StopDir; km?: number | null; pick?: StopPick }
 /** One number in the editor: its stops as keys into the shared items, so linked stops are edited once. */
 type End = 'top' | 'bottom'
 type EdRoute = { line: string; keys: number[]; skip: number[]; color?: number; stubs?: End[] }
@@ -741,7 +743,7 @@ function editorState(initial: LineDraft) {
       if (known.km == null) known.km = km
       return known.k
     }
-    const it: Item = { k: stopKey++, v: name, dir, km }
+    const it: Item = { k: stopKey++, v: name, dir, km, pick: { id: (n && initial.stopRefs?.[n]?.group) || null, text: '' } }
     items.push(it)
     if (n) byName.set(n, it)
     return it.k
@@ -814,6 +816,7 @@ function LineEditor({
     [trips, d.mode, d.city, d.company, d.subtype],
   )
   const places = useMemo(() => placeOptions(trips, d.mode, d.mode === 'city' ? d.city : ''), [trips, d.mode, d.city])
+  const uses = useMemo(() => stopUses(trips), [trips])
 
   const itemOf = new Map(items.map((x) => [x.k, x]))
   const name = (k: number) => clean(itemOf.get(k)?.v ?? '')
@@ -1118,7 +1121,8 @@ function LineEditor({
     setTried(true)
     if (error) return
     const [first, ...more] = lr
-    const rec = await saveLine({ ...d, ...first, more })
+    const stopPicks = Object.fromEntries(items.filter((x) => clean(x.v)).map((x) => [clean(x.v).toLowerCase(), x.pick ?? noPick()]))
+    const rec = await saveLine({ ...d, ...first, more, stopPicks })
     onSaved(rec.id)
   }
   const remove = async () => {
@@ -1298,7 +1302,20 @@ function LineEditor({
                   ∅
                 </button>
                 <div className={`min-w-0 flex-1 ${skipped ? 'opacity-50' : ''}`} aria-label={t('lines.stopN', { n: i + 1 })}>
-                  <Autocomplete value={it.v} onChange={(v) => update(k, { v })} options={places} />
+                  {d.mode === 'city' ? (
+                    <StopField
+                      city={d.city}
+                      value={it.v}
+                      onChange={(v) => update(k, { v })}
+                      pick={it.pick ?? noPick()}
+                      onPick={(pick) => update(k, { pick })}
+                      options={places}
+                      groups={ds.stops}
+                      uses={uses}
+                    />
+                  ) : (
+                    <Autocomplete value={it.v} onChange={(v) => update(k, { v })} options={places} />
+                  )}
                 </div>
                 {d.mode === 'long' && (
                   <Input

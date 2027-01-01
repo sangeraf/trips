@@ -4,6 +4,11 @@ import { useFieldButton, type FieldDefault } from '../lib/useFieldButton'
 import { FieldButton } from './Input'
 import { inputCls } from './ui'
 
+interface ExtraItem {
+  label: string
+  onPick: () => void
+}
+
 interface Props<T> {
   value: string
   onChange: (v: string) => void
@@ -15,7 +20,7 @@ interface Props<T> {
   onEnter?: () => void
   /** Keeps the input empty after picking, for multi-selects. */
   clearOnPick?: boolean
-  extra?: (query: string) => { label: string; onPick: () => void } | null
+  extra?: (query: string) => ExtraItem | ExtraItem[] | null
   /** Replaces the built-in matching, e.g. for large lists with their own index. */
   search?: (query: string) => Option<T>[]
   /** Most suggestions shown at once. */
@@ -45,10 +50,10 @@ export function Autocomplete<T>({
   const [active, setActive] = useState(0)
   const listId = useId()
   const shown = useMemo(() => (search ? search(value) : filterOptions(options, value, limit)), [options, value, search, limit])
-  const extraItem = extra?.(value) ?? null
+  const extras = [extra?.(value) ?? []].flat()
   const items = [
-    ...shown.map((o) => ({ key: `o:${o.value}:${o.label ?? ''}`, o })),
-    ...(extraItem ? [{ key: 'extra', o: null }] : []),
+    ...shown.map((o) => ({ key: `o:${o.value}:${o.label ?? ''}`, o, x: null })),
+    ...extras.map((x, i) => ({ key: `extra:${i}`, o: null, x })),
   ]
 
   const pick = (i: number) => {
@@ -57,7 +62,7 @@ export function Autocomplete<T>({
     if (it.o) {
       field.change(clearOnPick ? '' : it.o.value)
       onPick?.(it.o)
-    } else extraItem?.onPick()
+    } else it.x?.onPick()
     setOpen(false)
   }
 
@@ -130,7 +135,7 @@ export function Autocomplete<T>({
                   <span className="shrink-0 text-xs text-slate-400">{it.o.hint ?? `${it.o.count}×`}</span>
                 </>
               ) : (
-                <span className="text-teal-700 dark:text-teal-400">{extraItem?.label}</span>
+                <span className="text-teal-700 dark:text-teal-400">{it.x?.label}</span>
               )}
             </li>
           ))}

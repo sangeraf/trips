@@ -1,4 +1,4 @@
-import type { CityType, LongType, LineRoute, Mode, SavedLine, StopDir, Trip } from '../db/types'
+import type { CityType, LongType, LineRoute, Mode, SavedLine, StopDir, StopRef, Trip } from '../db/types'
 import type { Option } from './suggest'
 import { clean } from './text'
 
@@ -168,12 +168,16 @@ export function lineLoad(l: LineRoutes, trips: Trip[]): LineLoad {
   const byRoute = routes.map(() => new Map<string, number>())
   const edges = new Map<string, number>()
   const unmatched: Trip[] = []
+  // A city stop under another name of the same group is the line's stop.
+  const byGroup = new Map(Object.entries((l as Partial<SavedLine>).stopRefs ?? {}).map(([k, r]) => [r.group, k]))
+  const end = (text: string, ref: StopRef | null | undefined) => (ref && byGroup.get(ref.group)) ?? text
   for (const t of trips) {
     if (t.mode === 'car') continue
     const n = Math.max(0, routeIndex(l, tripLineIdentity(t)?.line ?? ''))
     const walk = walks[n]
-    const passed = runs[n].pass.has(low(t.from)) || runs[n].pass.has(low(t.to))
-    const path = passed ? null : ridePath(walk, t.from, t.to)
+    const [from, to] = t.mode === 'city' ? [end(t.from, t.fromStop), end(t.to, t.toStop)] : [t.from, t.to]
+    const passed = runs[n].pass.has(low(from)) || runs[n].pass.has(low(to))
+    const path = passed ? null : ridePath(walk, from, to)
     if (!path) unmatched.push(t)
     else
       for (const i of path) {

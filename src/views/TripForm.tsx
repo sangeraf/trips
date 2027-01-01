@@ -1,12 +1,13 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AddressInput } from '../components/AddressInput'
 import { Autocomplete } from '../components/Autocomplete'
 import { Input, Textarea } from '../components/Input'
+import { StopField } from '../components/StopField'
 import { PeopleSelect } from '../components/PeopleSelect'
 import { TimeInput } from '../components/TimeInput'
 import { btnCls, btnDangerCls, btnGhostCls, Field, inputCls, Segmented } from '../components/ui'
-import { alive, deleteTrip, saveTrip, type TripDraft } from '../db/repo'
+import { alive, deleteTrip, saveTrip, type StopPick, type TripDraft } from '../db/repo'
 import { CAR_TYPES, HEV_CARRIAGES, LONG_TYPES, SEAT_COLORS, hasBodyType, CITY_TYPES, plateKind, vehicleSubtype, type Address, type Dataset, type Place } from '../db/types'
 import { bodyTypeFromText, bodyTypeLabel, carriageFromText, seatColorFromText, seatColorLabel, useFormat } from '../i18n'
 import { calcDelay, calcDuration, formatDuration, parseDuration, parseTime } from '../lib/duration'
@@ -15,6 +16,7 @@ import { findLine, lineDistance, lineRoutes, routeIndex, routeStops, sameText, t
 import { peopleStats } from '../lib/stats'
 import { cityOptions, companyOptions, lineOptions, longOptions, placeOptions } from '../lib/suggest'
 import { addressOf, carEnd, usedAddresses } from '../lib/address'
+import { stopUses } from '../lib/stops'
 import { useNoAutofocus } from '../lib/useNoAutofocus'
 import { mergeOptions, unitUsage, vehicleOptions } from '../lib/vehicleOptions'
 import { useSettings } from '../store/settings'
@@ -113,6 +115,9 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const followKm = d.mode === 'long' && kmFollow
   const out = followKm ? { ...dc, distanceKm: defaultKm } : dc
 
+  const uses = useMemo(() => stopUses(trips), [trips])
+  const pickFrom = useCallback((p: StopPick) => set('fromGroup', p), [])
+  const pickTo = useCallback((p: StopPick) => set('toGroup', p), [])
   const stopLimit = lineStops ? Math.max(8, lineStops.length + 3) : undefined
   const cities = useMemo(() => cityOptions(trips, d.mode), [trips, d.mode])
   const lines = useMemo(() => lineOptions(trips, cityDc.city, d.transitType), [trips, cityDc.city, d.transitType])
@@ -311,24 +316,26 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
         ))
       ) : (
       <div className="grid grid-cols-2 gap-3">
-        <Field label={t('field.from')}>
-          <Autocomplete
-            value={d.from}
-            onChange={(v) => set('from', v)}
-            options={stops}
-            limit={stopLimit}
-            autoCapitalize="sentences"
-          />
-        </Field>
-        <Field label={t('field.to')}>
-          <Autocomplete
-            value={d.to}
-            onChange={(v) => set('to', v)}
-            options={stops}
-            limit={stopLimit}
-            autoCapitalize="sentences"
-          />
-        </Field>
+        {(['from', 'to'] as const).map((side) => (
+          <Field key={side} label={t(`field.${side}`)}>
+            {d.mode === 'city' ? (
+              <StopField
+                city={cityDc.city}
+                value={d[side]}
+                onChange={(v) => set(side, v)}
+                pick={d[side === 'from' ? 'fromGroup' : 'toGroup']}
+                onPick={side === 'from' ? pickFrom : pickTo}
+                options={stops}
+                groups={ds.stops}
+                uses={uses}
+                prefer={savedLine?.stopRefs?.[d[side].trim().toLowerCase()]?.group}
+                limit={stopLimit}
+              />
+            ) : (
+              <Autocomplete value={d[side]} onChange={(v) => set(side, v)} options={stops} limit={stopLimit} autoCapitalize="sentences" />
+            )}
+          </Field>
+        ))}
       </div>
       )}
 

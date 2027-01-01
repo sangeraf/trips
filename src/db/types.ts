@@ -77,8 +77,11 @@ export interface CityTrip extends TripBase {
   transitType: CityType
   city: string
   line: string
+  /** The picked stop name as saved; `fromStop`/`toStop` link it to a stop group, whose current name is shown. */
   from: string
   to: string
+  fromStop?: StopRef | null
+  toStop?: StopRef | null
   /** HÉV only: carriage position (HEV_CARRIAGES) or ''. */
   carriage?: string
   /** HÉV only: a SEAT_COLORS key or ''. */
@@ -190,6 +193,29 @@ export interface CustomAirport extends SyncRecord {
   lon: number | null
 }
 
+export type StopNameKind = 'main' | 'other' | 'legacy'
+export const STOP_NAME_KINDS: StopNameKind[] = ['main', 'other', 'legacy']
+
+export interface StopName {
+  id: string
+  name: string
+  kind: StopNameKind
+}
+
+/** A city stop (Megállók) under all its names: the main one is used in statistics, legacy ones are old names. */
+export interface StopGroup extends SyncRecord {
+  city: string
+  names: StopName[]
+  /** On a tombstone: the group its names moved into. */
+  mergedInto?: string
+}
+
+/** A city stop as picked on a trip or line: a group and one of its names. */
+export interface StopRef {
+  group: string
+  name: string
+}
+
 /** A line of the user's own (Vonalaim): a simple linear route with its stops in order. */
 export interface SavedLine extends SyncRecord {
   mode: 'city' | 'long'
@@ -216,6 +242,8 @@ export interface SavedLine extends SyncRecord {
   kms?: (number | null)[]
   /** Ends where the number leaves on a branch of its own that has no stops yet, so it ends at the junction stop. */
   stubs?: ('top' | 'bottom')[]
+  /** City lines: the stop group of each stop, keyed by the stop text in lower case (the same on every number). */
+  stopRefs?: Record<string, StopRef>
 }
 
 /** One number of a saved line. Stops with the same name are the same stop on every number. */
@@ -233,6 +261,7 @@ export interface Dataset {
   airports: CustomAirport[]
   lines: SavedLine[]
   places: Place[]
+  stops: StopGroup[]
 }
 
 export function vehicleSubtype(trip: Pick<Trip, 'mode'> & { transitType?: CityType; longType?: LongType }): string {

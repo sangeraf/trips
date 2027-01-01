@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { CustomAirport, Flight, Person, Place, SavedLine, Trip, VehicleType, VehicleUnit } from './types'
+import type { CustomAirport, Flight, Person, Place, SavedLine, StopGroup, Trip, VehicleType, VehicleUnit } from './types'
 
 export class TripsDb extends Dexie {
   trips!: EntityTable<Trip, 'id'>
@@ -10,6 +10,7 @@ export class TripsDb extends Dexie {
   airports!: EntityTable<CustomAirport, 'id'>
   lines!: EntityTable<SavedLine, 'id'>
   places!: EntityTable<Place, 'id'>
+  stops!: EntityTable<StopGroup, 'id'>
 
   constructor(name = 'trips') {
     super(name)
@@ -42,6 +43,8 @@ export class TripsDb extends Dexie {
       .upgrade(async (tx) => {
         await tx.table('trips').toCollection().modify(stripLegacyTrip)
       })
+    // City stops are linked to stop groups by `dedupe`, which runs on start.
+    this.version(7).stores({ stops: 'id, updatedAt' })
   }
 }
 

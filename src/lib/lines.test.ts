@@ -191,10 +191,10 @@ describe('saved line dedupe', () => {
   it('keeps the older of two copies of the same line after a sync', async () => {
     const { dedupe } = await import('../db/merge')
     const copy = { ...line, id: 'l2', createdAt: 5, city: 'BUDAPEST', stops: ['x', 'y'] }
-    const ds = { trips: [], vehicleTypes: [], vehicleUnits: [], people: [], flights: [], airports: [], lines: [line, copy], places: [] }
+    const ds = { trips: [], vehicleTypes: [], vehicleUnits: [], people: [], flights: [], airports: [], lines: [line, copy], places: [], stops: [] }
     const { dataset, changed } = dedupe(ds, 9)
     expect(dataset.lines.filter((l) => !l.deleted).map((l) => l.id)).toEqual(['l1'])
-    expect(changed.lines).toEqual([{ ...copy, deleted: true, updatedAt: 9 }])
+    expect(changed.lines.find((l) => l.id === 'l2')).toEqual({ ...copy, deleted: true, updatedAt: 9 })
   })
 })
 
