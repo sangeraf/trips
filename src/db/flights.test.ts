@@ -59,7 +59,7 @@ describe('saveFlight', () => {
     expect(f.depDelayMin).toBe(10)
     expect(f.arrDelayMin).toBe(5)
     expect(f.distanceKm).toBe(1450)
-    await saveTrip({ ...emptyDraft('city'), transitType: 'bus', manufacturer: 'Airbus', model: 'A321neo', licence: 'HA-LVB' }, d)
+    await saveTrip({ ...emptyDraft('transit'), categoryId: 'cat-bus', manufacturer: 'Airbus', model: 'A321neo', licence: 'HA-LVB' }, d)
     const ds = await loadAll(d)
     expect(ds.vehicleTypes.map((v) => v.pool).sort()).toEqual(['air', 'bus'])
     const air = vehicleStats(ds).find((v) => v.type.pool === 'air')!
@@ -77,7 +77,7 @@ describe('saveFlight', () => {
     const car = { ...emptyDraft('car'), date: '2026-07-01', departureTime: '10:00', arrivalTime: '11:00' }
     await saveTrip({ ...car, carType: 'personal', driver: 'Béla', companions: ['Anna'] }, d)
     await saveTrip({ ...car, carType: 'taxi', companions: ['Anna'] }, d)
-    await saveTrip({ ...emptyDraft('city'), date: '2026-07-01', transitType: 'bus', departureTime: '10:00', arrivalTime: '10:20', companions: ['Anna'] }, d)
+    await saveTrip({ ...emptyDraft('transit'), date: '2026-07-01', categoryId: 'cat-bus', departureTime: '10:00', arrivalTime: '10:20', companions: ['Anna'] }, d)
     const ds = await loadAll(d)
     const [anna, bela] = ['Anna', 'Béla'].map((n) => peopleStats(ds.trips, ds.people).find((p) => p.person.name === n)!)
     expect([anna.count, anna.minutes, anna.cars.count, anna.cars.minutes, anna.perMode.car]).toEqual([1, 20, 2, 120, 2])
@@ -97,7 +97,7 @@ describe('saveFlight', () => {
   })
 
   it('relinks flight companions when people are merged', async () => {
-    await saveTrip({ ...emptyDraft('city'), companions: ['Anna'] }, d)
+    await saveTrip({ ...emptyDraft('transit'), companions: ['Anna'] }, d)
     await saveFlight({ ...draft(), companions: ['Ana'] }, null, d)
     const ds = await loadAll(d)
     await renamePerson(ds.people.find((p) => p.name === 'Ana')!.id, 'Anna', d)
@@ -111,7 +111,7 @@ describe('saveFlight', () => {
   it('stores flights relinked to an older duplicate person arriving by sync', async () => {
     await saveFlight({ ...draft(), companions: ['Anna'] }, null, d)
     const remoteAnna = { id: 'remote-anna', name: 'Anna', createdAt: 0, updatedAt: 0 }
-    await mergeIntoLocal({ trips: [], vehicleTypes: [], vehicleUnits: [], people: [remoteAnna], flights: [], airports: [], lines: [], places: [], stops: [] }, d)
+    await mergeIntoLocal({ trips: [], vehicleTypes: [], vehicleUnits: [], people: [remoteAnna], flights: [], airports: [], lines: [], places: [], stops: [], categories: [] }, d)
     expect((await loadAll(d)).flights[0].companionIds).toEqual(['remote-anna'])
   })
 
