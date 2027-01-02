@@ -225,6 +225,7 @@ describe('long-distance trips', () => {
     from: 'Budapest-Keleti',
     to: 'Miskolc-Tiszai',
     distanceKm: 183,
+    kmManual: true,
     departureTime: '23:00',
     arrivalTime: '23:50',
     actualDeparture: '23:05',

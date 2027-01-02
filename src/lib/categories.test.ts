@@ -57,7 +57,7 @@ describe('category editing', () => {
     const ds = await loadAll(d)
     expect(ds.categories.map((c) => c.id)).toContain('cat-metro')
     const sz = await saveCategory({ name: 'S/Z', pool: 'rail', level: 'suburban' }, d)
-    const t = await saveTrip({ ...emptyDraft('transit'), categoryId: sz.id, line: 'Z72', manufacturer: 'Stadler', model: 'FLIRT', licence: '415 001', distanceKm: 40 }, d)
+    const t = await saveTrip({ ...emptyDraft('transit'), categoryId: sz.id, line: 'Z72', manufacturer: 'Stadler', model: 'FLIRT', licence: '415 001', distanceKm: 40, kmManual: true }, d)
     const ic = await saveTrip({ ...emptyDraft('transit'), categoryId: 'cat-train', manufacturer: 'Stadler', model: 'FLIRT', licence: '415 001' }, d)
     expect(ic.vehicleUnitId).toBe(t.vehicleUnitId)
     expect(t).toMatchObject({ distanceKm: 40 })

@@ -286,6 +286,7 @@ export function stripStopText(t: object) {
   if (r.mode !== 'transit') return
   if (r.fromStop) delete r.from
   if (r.toStop) delete r.to
+  if (r.kmManual === false) r.distanceKm = null
 }
 export function storedTrip<T extends object>(t: T): T {
   const r = { ...t }

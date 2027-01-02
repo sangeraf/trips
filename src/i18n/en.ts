@@ -315,7 +315,9 @@ const en = {
     copy: 'Copy',
     newValue: 'New: {{v}}',
     addActual: '+ Actual times',
-    addDistance: '+ Distance',
+    kmAuto: 'Auto',
+    kmManual: 'Manual',
+    linkedLine: 'Linked to My lines: its company, city and number follow the line',
   },
   list: { empty: 'No trips yet. Tap + to add one.', noMatch: 'No trips match the filter.', missing: 'Missing details' },
   stats: {

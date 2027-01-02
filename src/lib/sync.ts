@@ -5,7 +5,7 @@ import { storedTrip } from './stops'
 import { ConflictError, getFile, listDir, putFile, repoInfo, type GhConfig } from './github'
 
 /** Version of the saved data's structure, written as `format` in every synced file and backup. Raise it when the structure changes. */
-export const FORMAT = 9
+export const FORMAT = 10
 
 /** Refuses data written by an app with a newer structure, so an older app never merges or overwrites it. */
 export function checkFormat(j: { format?: unknown }) {

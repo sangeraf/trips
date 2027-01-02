@@ -109,6 +109,10 @@ export interface TransitTrip extends TripBase {
   /** Values of extra fields (Kocsi, Ülés színe…) by field id; empty ones are left out. */
   extras?: Record<string, string>
   distanceKm: number | null
+  /** The distance was typed. Otherwise (false) it comes from the line's km posts, filled in on load and not stored; absent on trips from 0.31.1 and earlier. */
+  kmManual?: boolean
+  /** The saved line (Vonalaim) the trip is on; its category, city, company and number follow the line's edits. */
+  lineId?: string | null
   /** TripBase times and duration are the scheduled ones; these the actual ones, '' when not given. */
   actualDeparture: string
   actualArrival: string

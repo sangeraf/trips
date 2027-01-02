@@ -13,6 +13,7 @@ export interface LineFields {
   city?: string
   company?: string
   line?: string
+  lineId?: string | null
 }
 
 /** Category + city + company + line number or name. */
@@ -71,12 +72,31 @@ export function findLine(lines: SavedLine[], id: LineIdentity | null): SavedLine
   return id ? lines.find((l) => !l.deleted && lineHas(l, id)) : undefined
 }
 
+/** The trip's linked saved line, else the one its category, city, company and number match. */
+export function tripLine(lines: SavedLine[], t: LineFields): SavedLine | undefined {
+  const linked = t.lineId ? lines.find((l) => l.id === t.lineId && !l.deleted) : undefined
+  return linked ?? findLine(lines, tripLineIdentity(t))
+}
+
 export function lineTrips(line: SavedLine, trips: Trip[]): Trip[] {
   return trips.filter((t) => {
-    if (t.deleted) return false
+    if (t.deleted || t.mode !== 'transit') return false
+    if (t.lineId) return t.lineId === line.id
     const id = tripLineIdentity(t)
     return !!id && lineHas(line, id)
   })
+}
+
+/** Trips whose distance isn't typed get it from their line's km posts. */
+export function withLineKm<D extends { trips: Trip[]; lines: SavedLine[] }>(ds: D): D {
+  const lines = ds.lines.filter((l) => !l.deleted)
+  const trips = ds.trips.map((t) => {
+    if (t.mode !== 'transit' || t.kmManual !== false) return t
+    const line = tripLine(lines, t)
+    const km = line ? lineDistance(line, t.from ?? '', t.to ?? '') : null
+    return km === t.distanceKm ? t : { ...t, distanceKm: km }
+  })
+  return { ...ds, trips }
 }
 
 export type Route = Pick<SavedLine, 'stops' | 'dirs'>

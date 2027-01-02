@@ -1,6 +1,6 @@
 import { typeKey } from '../db/merge'
 import { hasBodyType, type ExtraField, type SavedLine, type Trip, type VehicleType, type VehiclePool, type VehicleUnit } from '../db/types'
-import { findLine, tripLineIdentity, type LineFields } from './lines'
+import { tripLine, type LineFields } from './lines'
 import { clean, normalize } from './text'
 
 const MIGRATED = {
@@ -55,7 +55,7 @@ export function fieldApplies(f: ExtraField, t: FieldTarget, lines: SavedLine[]):
   if (t.categoryId && f.categoryIds.includes(t.categoryId)) return true
   if (t.vehicleTypeIds.some((id) => f.vehicleTypeIds.includes(id))) return true
   if (!f.lineIds.length) return false
-  const line = findLine(lines, tripLineIdentity(t))
+  const line = tripLine(lines, t)
   return !!line && f.lineIds.includes(line.id)
 }
 

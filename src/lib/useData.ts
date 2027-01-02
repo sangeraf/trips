@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import type { Dataset } from '../db/types'
 import { withStopNames } from './stops'
+import { withLineKm } from './lines'
 
 /** Live view of the whole database, including tombstones. */
 export function useDataset(): Dataset | undefined {
@@ -19,6 +20,6 @@ export function useDataset(): Dataset | undefined {
       db.categories.toArray(),
       db.fields.toArray(),
     ])
-    return withStopNames({ trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places, stops, categories, fields })
+    return withLineKm(withStopNames({ trips, vehicleTypes, vehicleUnits, people, flights, airports, lines, places, stops, categories, fields }))
   })
 }

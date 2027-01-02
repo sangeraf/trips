@@ -317,7 +317,9 @@ const hu: Messages = {
     copy: 'Másolás',
     newValue: 'Új: {{v}}',
     addActual: '+ Tényleges idők',
-    addDistance: '+ Távolság',
+    kmAuto: 'Auto',
+    kmManual: 'Kézi',
+    linkedLine: 'Vonalaimhoz kötve: a társaság, a város és a szám vele változik',
   },
   list: { empty: 'Még nincs utazás. Koppints a + gombra.', noMatch: 'Nincs a szűrésnek megfelelő utazás.', missing: 'Hiányzó adatok' },
   stats: {
