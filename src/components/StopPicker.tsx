@@ -140,7 +140,7 @@ function NewStop({
   onSaved: (name: string, p: StopPick) => void
 }) {
   const { t } = useTranslation()
-  const [city, setCity] = useState(initialCity.trim())
+  const [city, setCity] = useState(initialCity.trim() || initialName.trim())
   const [name, setName] = useState(initialName)
   const [group, setGroup] = useState<{ id: string | null; text: string }>({ id: null, text: initialName })
   const [saving, setSaving] = useState(false)
