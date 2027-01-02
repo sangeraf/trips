@@ -64,4 +64,10 @@ describe('trips linked to a saved line', () => {
     expect((await shown('same')).distanceKm).toBe(31.4)
     expect((await shown('none')).distanceKm).toBe(31.4)
   })
+  it('a number kept in another place of the line is not renamed', async () => {
+    const l = await saveLine({ ...z72, more: [{ line: 'S70', stops: ['Nyugati', 'Rákos'] }] }, d)
+    const t = await saveTrip(trip({ line: 'S70', to: 'Rákos' }), d)
+    await saveLine({ ...l, line: 'S70', stops: ['Nyugati', 'Rákos'], more: [{ line: 'G40', stops: ['Nyugati', 'Gödöllő'] }] }, d)
+    expect(await shown(t.id)).toMatchObject({ lineId: l.id, line: 'S70' })
+  })
 })

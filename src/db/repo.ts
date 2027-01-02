@@ -767,7 +767,14 @@ async function tripLineId(d: TripsDb, draft: TripDraft): Promise<string | null> 
 /** Trips on the line (linked, or matching its old identity) take its category, city, company and renamed numbers. */
 async function followLine(d: TripsDb, old: SavedLine | undefined, rec: SavedLine, now: number) {
   const [was, is] = [old ? lineRoutes(old) : [], lineRoutes(rec)]
-  const renamed = new Map(was.length === is.length ? was.map((r, i) => [r.line.toLowerCase(), is[i].line]) : [])
+  // A number is renamed only where it's gone and its place holds a new one; a number kept anywhere stays.
+  const names = (rs: LineRoute[]) => new Set(rs.map((r) => r.line.toLowerCase()))
+  const [wasNames, isNames] = [names(was), names(is)]
+  const renamed = new Map(
+    was.length === is.length
+      ? was.flatMap((r, i) => (!isNames.has(r.line.toLowerCase()) && !wasNames.has(is[i].line.toLowerCase()) ? [[r.line.toLowerCase(), is[i].line] as const] : []))
+      : [],
+  )
   for (const t of await d.trips.toArray()) {
     if (t.deleted || t.mode !== 'transit') continue
     const id = tripLineIdentity(t)
