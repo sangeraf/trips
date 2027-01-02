@@ -820,10 +820,39 @@ export async function deleteStopGroup(id: string, d: TripsDb = db): Promise<void
 /** `from`'s names move into `into`, also from another city; trips and lines follow the merge without being rewritten. */
 export async function mergeStopGroups(into: string, from: string, d: TripsDb = db): Promise<void> {
   const now = Date.now()
-  await d.transaction('rw', [d.stops], async () => {
+  await d.transaction('rw', [d.stops, d.trips, d.lines], async () => {
     const [a, b] = [await d.stops.get(into), await d.stops.get(from)]
     if (!a || !b || a.id === b.id) return
-    await d.stops.put({ ...a, names: [...a.names, ...b.names], updatedAt: now })
+    // A name spelled the same in both is kept once, and trips and lines on the dropped one move to it.
+    // Ones synced later with the old ref find it by its spelling (resolveStop).
+    const names = [...a.names]
+    const moved = new Map<string, string>()
+    for (const n of b.names) {
+      const i = names.findIndex((x) => sameText(x.name.trim(), n.name.trim()))
+      if (i < 0) names.push(n)
+      else {
+        moved.set(n.id, names[i].id)
+        if (names[i].kind === 'legacy' && n.kind !== 'legacy') names[i] = { ...names[i], kind: n.kind }
+      }
+    }
+    const groups = stopMap(await d.stops.toArray())
+    const remap = (r: StopRef | null | undefined) =>
+      r && moved.has(r.name) && resolveGroup(groups, r.group)?.id === b.id ? { group: a.id, name: moved.get(r.name)! } : r
+    if (moved.size) {
+      for (const t of await d.trips.toArray()) {
+        if (t.deleted || t.mode !== 'transit') continue
+        const [f, to] = [remap(t.fromStop), remap(t.toStop)]
+        if (f === t.fromStop && to === t.toStop) continue
+        const next: TransitTrip = { ...t, fromStop: f, toStop: to, updatedAt: now }
+        await d.trips.put(next)
+      }
+      for (const l of await d.lines.toArray()) {
+        if (l.deleted || !l.stopRefs) continue
+        const refs = Object.fromEntries(Object.entries(l.stopRefs).map(([k, r]) => [k, remap(r)!]))
+        if (Object.entries(refs).some(([k, r]) => r !== l.stopRefs![k])) await d.lines.put({ ...l, stopRefs: refs, updatedAt: now })
+      }
+    }
+    await d.stops.put({ ...a, names, updatedAt: now })
     await d.stops.put({ ...b, deleted: true, mergedInto: a.id, updatedAt: now })
   })
   await tidyAfterSave(d)
@@ -856,7 +885,10 @@ export async function splitStopName(groupId: string, nameId: string, onLines: st
     if (on) for (const l of cityLines) if (lineRoutes(l).some((r) => on.has(r.line.trim().toLowerCase()))) for (const r of lineRoutes(l)) on.add(r.line.trim().toLowerCase())
     const picked = (line: string) => !on || on.has(line.trim().toLowerCase())
     const groups = stopMap(await d.stops.toArray())
-    const uses = (r: StopRef | null | undefined) => !!r && r.name === nameId && resolveGroup(groups, r.group)?.id === groupId
+    const uses = (ref: StopRef | null | undefined) => {
+      const r = resolveStop(groups, ref)
+      return r?.group.id === groupId && r.name?.id === nameId
+    }
     for (const t of await d.trips.toArray()) {
       if (t.deleted || t.mode !== 'transit' || !picked(t.line) || !(uses(t.fromStop) || uses(t.toStop))) continue
       const next: TransitTrip = { ...t, fromStop: uses(t.fromStop) ? ref : t.fromStop, toStop: uses(t.toStop) ? ref : t.toStop, updatedAt: now }

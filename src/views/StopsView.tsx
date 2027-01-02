@@ -7,7 +7,7 @@ import { mergeStopGroups, saveStopGroup, splitStopName, type StopGroupDraft } fr
 import type { Dataset, StopGroup, StopName, StopRef, Trip } from '../db/types'
 import { useBackStep } from '../lib/back'
 import { lineRoutes, sameText } from '../lib/lines'
-import { freeTitle, groupLabel, resolveGroup, stopMap } from '../lib/stops'
+import { freeTitle, groupLabel, resolveGroup, resolveStop, stopMap } from '../lib/stops'
 import type { Option } from '../lib/suggest'
 import { normalize } from '../lib/text'
 import { TripList } from './TripList'
@@ -18,9 +18,11 @@ type Listing = { name?: string } | null
 /** Per name: how many trips and lines use it, and the line numbers they are on. */
 function nameUses(ds: Dataset) {
   const m = new Map<string, { trips: number; lines: Set<string> }>()
-  const at = (r: StopRef | null | undefined) => {
-    if (!r) return undefined
-    const k = `${r.group}|${r.name}`
+  const all = stopMap(ds.stops)
+  const at = (ref: StopRef | null | undefined) => {
+    const r = resolveStop(all, ref)
+    if (!r?.name) return undefined
+    const k = `${r.group.id}|${r.name.id}`
     let u = m.get(k)
     if (!u) m.set(k, (u = { trips: 0, lines: new Set() }))
     return u

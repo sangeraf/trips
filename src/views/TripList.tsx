@@ -14,7 +14,7 @@ import { useSettings } from '../store/settings'
 import { useTripEnds } from '../lib/useTripEnds'
 import { addressText } from '../lib/address'
 import { tripMissing } from '../lib/missing'
-import { resolveGroup, stopMap } from '../lib/stops'
+import { resolveStop, stopMap } from '../lib/stops'
 
 const sameText = (a: string, b: string) => !!a.trim() && normalize(a) === normalize(b)
 
@@ -55,7 +55,10 @@ export function TripList({ ds, modes, onOpen, stopGroup, stopName }: { ds: Datas
   const fields = useMemo(() => liveFields(ds.fields), [ds.fields])
   const list = useMemo(() => {
     const nq = normalize(q)
-    const atStop = (tr: Trip) => !stopGroup || (tr.mode === 'transit' && [tr.fromStop, tr.toStop].some((r) => resolveGroup(stops, r?.group)?.id === stopGroup && (!stopName || r?.name === stopName)))
+    const atStop = (tr: Trip) => !stopGroup || (tr.mode === 'transit' && [tr.fromStop, tr.toStop].some((ref) => {
+          const r = resolveStop(stops, ref)
+          return r?.group.id === stopGroup && (!stopName || r.name?.id === stopName)
+        }))
     return newestFirst(ds.trips.filter((tr) => !tr.deleted && atStop(tr)))
       .filter((tr) => modes.includes(tr.mode) && (!mode || tr.mode === mode) && (tr.mode === 'car' ? !sub || subtypeOf(tr) === sub : matchesCategory(catFilter, cats, tr.categoryId)))
       .filter((tr) => {

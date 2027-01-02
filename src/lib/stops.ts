@@ -76,7 +76,18 @@ export function resolveGroup(groups: Map<string, StopGroup>, id: string | null |
 
 export function resolveStop(groups: Map<string, StopGroup>, ref: StopRef | null | undefined): { group: StopGroup; name: StopName | undefined } | undefined {
   const group = resolveGroup(groups, ref?.group)
-  return group && { group, name: group.names.find((n) => n.id === ref!.name) }
+  if (!group) return undefined
+  // A name dropped as a duplicate when its group was merged lives on as the same-spelled name of the target.
+  let name = group.names.find((n) => n.id === ref!.name)
+  if (!name)
+    for (const g of groups.values()) {
+      const was = g.deleted && g.mergedInto ? g.names.find((n) => n.id === ref!.name) : undefined
+      if (was && resolveGroup(groups, g.id) === group) {
+        name = nameIn(group, was.name)
+        break
+      }
+    }
+  return { group, name }
 }
 
 /** The name shown for a trip or line stop: its picked name as currently spelled, else the saved text, else the stop's main name. */
