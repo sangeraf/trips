@@ -1,5 +1,5 @@
 import { normalize } from '../lib/text'
-import { lineDistance, tripLine } from '../lib/lines'
+import { lineDistance, lineRoutes, sameText, tripLine } from '../lib/lines'
 import { linkStops, stopMap, stopText, tidyStops } from '../lib/stops'
 import { missingCategories } from '../lib/categories'
 import type { Category, CustomAirport, Dataset, ExtraField, Flight, Person, Place, SavedLine, StopGroup, SyncRecord, TransitTrip, Trip, VehicleType, VehicleUnit } from './types'
@@ -102,6 +102,13 @@ function linkLine(t: TransitTrip, lines: SavedLine[], lineMap: Map<string, strin
   const at = moved ? { ...t, lineId: moved } : t
   const line = tripLine(lines, at)
   let next = (line?.id ?? null) === (t.lineId ?? null) ? t : { ...t, lineId: line?.id ?? null }
+  // A trip synced after its line was edited takes the line's details; a number the line no longer has becomes its only one.
+  if (line) {
+    const routes = lineRoutes(line)
+    const number = routes.length === 1 && !sameText(routes[0].line, t.line) ? routes[0].line : t.line
+    if (line.categoryId !== t.categoryId || line.city !== t.city || line.company !== t.company || number !== t.line)
+      next = { ...next, categoryId: line.categoryId, city: line.city, company: line.company, line: number }
+  }
   if (t.kmManual === undefined) {
     const km = line ? lineDistance(line, stopText(groups, t.from ?? '', t.fromStop), stopText(groups, t.to ?? '', t.toStop)) : null
     next = t.distanceKm != null && t.distanceKm !== km ? { ...next, kmManual: true } : { ...next, kmManual: false, distanceKm: null }

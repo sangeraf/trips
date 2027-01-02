@@ -70,4 +70,11 @@ describe('trips linked to a saved line', () => {
     await saveLine({ ...l, line: 'S70', stops: ['Nyugati', 'Rákos'], more: [{ line: 'G40', stops: ['Nyugati', 'Gödöllő'] }] }, d)
     expect(await shown(t.id)).toMatchObject({ lineId: l.id, line: 'S70' })
   })
+  it('a trip synced after its line was edited takes the line details', async () => {
+    const l = await saveLine(z72, d)
+    const t = await saveTrip(trip(), d)
+    await d.lines.put({ ...l, company: 'MÁV-HÉV', line: 'Z70', updatedAt: l.updatedAt + 1 })
+    await runDedupe(d)
+    expect(await d.trips.get(t.id)).toMatchObject({ lineId: l.id, company: 'MÁV-HÉV', line: 'Z70', updatedAt: t.updatedAt })
+  })
 })
