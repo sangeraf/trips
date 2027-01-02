@@ -8,15 +8,15 @@ import { PeopleSelect } from '../components/PeopleSelect'
 import { TimeInput } from '../components/TimeInput'
 import { btnCls, btnDangerCls, btnGhostCls, Field, inputCls, Segmented } from '../components/ui'
 import { alive, deleteTrip, saveTrip, type StopPick, type TripDraft } from '../db/repo'
-import { CAR_TYPES, LEVELS, hasBodyType, plateKind, type Address, type Dataset, type Level, type Place, type VehiclePool } from '../db/types'
+import { CAR_TYPES, LEVELS, hasBodyType, plateKind, type Address, type Dataset, type Level, type Place, type SavedLine, type VehiclePool } from '../db/types'
 import { categoryMap, sortedCategories } from '../lib/categories'
 import { extraOptions, fieldApplies, liveFields, typedVehicleTypes } from '../lib/extras'
 import { bodyTypeFromText, bodyTypeLabel, categoryLabel, useFormat } from '../i18n'
 import { calcDelay, calcDuration, formatDuration, parseDuration, parseTime } from '../lib/duration'
 import type { FieldDefault } from '../lib/useFieldButton'
-import { findLine, lineDistance, lineRoutes, routeIndex, routeStops, sameText, tripLineIdentity, withLineStops } from '../lib/lines'
+import { lineDistance, lineRoutes, routeIndex, routeStops, sameText, tripLine, tripLineIdentity, withLineStops } from '../lib/lines'
 import { peopleStats } from '../lib/stats'
-import { companyOptions, HIERARCHY, hierOptions, placeOptions, type HierField } from '../lib/suggest'
+import { companyOptions, HIERARCHY, hierOptions, placeOptions, type HierField, type Option as Suggestion } from '../lib/suggest'
 import { addressOf, carEnd, usedAddresses } from '../lib/address'
 import { stopUses } from '../lib/stops'
 import { useNoAutofocus } from '../lib/useNoAutofocus'
@@ -102,7 +102,6 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
   const pool: VehiclePool = d.mode === 'car' ? 'car' : (category?.pool ?? 'bus')
   // Actual times and the distance are opened with a button, or shown when they have a value.
   const [actualOpen, setActualOpen] = useState(() => !!(initial.actualDeparture || initial.actualArrival || (initial.actualDurationManual && initial.actualDurationMin != null)))
-  const [kmOpen, setKmOpen] = useState(false)
   const hier = useMemo(() => {
     const scope = { categoryId: d.categoryId, city: cityDc.city, company: d.company, line: d.line, number: d.number }
     return Object.fromEntries(HIERARCHY.map((k) => [k, hierOptions(trips, ds.lines, k, scope)])) as Record<HierField, ReturnType<typeof hierOptions>>
@@ -112,17 +111,31 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
 
   const places = useMemo(() => placeOptions(trips, cityDc.mode, cityDc.city), [trips, cityDc.mode, cityDc.city])
   const lineId = tripLineIdentity(dc)
-  const savedLine = findLine(ds.lines, lineId)
+  const liveLines = useMemo(() => ds.lines.filter((l) => !l.deleted), [ds.lines])
+  const savedLine = tripLine(liveLines, dc)
   const lineNo = lineId?.line ?? ''
   const lineStops = useMemo(() => (savedLine ? routeStops(lineRoutes(savedLine)[Math.max(0, routeIndex(savedLine, lineNo))]) : undefined), [savedLine, lineNo])
   const stops = useMemo(() => (lineStops ? withLineStops(places, lineStops) : places), [places, lineStops])
-  // A line with kilometre posts gives the distance; it is filled in whenever the stops change.
+  // Automatic distance: from the line's kilometre posts between the two stops.
   const lineKm = d.mode === 'transit' && savedLine ? lineDistance(savedLine, d.from, d.to) : null
-  const defaultKm = lineKm
-  // A distance equal to the default follows it until something else is typed.
-  const [kmFollow, setKmFollow] = useState(() => initial.mode === 'transit' && initial.distanceKm === lineKm)
-  const followKm = d.mode === 'transit' && kmFollow
-  const out = followKm ? { ...dc, distanceKm: defaultKm } : dc
+  const out = dc
+  // Saved lines of the category (and the city and company typed) head the line list; picking one links the trip to it.
+  const savedLineOptions = useMemo(() => {
+    if (d.mode !== 'transit') return []
+    const fits = (a: string, b: string) => !b.trim() || sameText(a.trim(), b.trim())
+    return liveLines
+      .filter((l) => l.categoryId === d.categoryId && fits(l.city, cityDc.city) && fits(l.company, d.company))
+      .flatMap((l) => lineRoutes(l).map((r) => ({ value: r.line, label: [l.company, l.city].filter(Boolean).join(' · ') || undefined, count: 0, boost: 3, data: l })))
+  }, [liveLines, d.mode, d.categoryId, cityDc.city, d.company])
+  const lineOptions = useMemo(
+    (): Suggestion<SavedLine | undefined>[] => [...savedLineOptions, ...hier.line.filter((o) => !savedLineOptions.some((s) => sameText(s.value, o.value))).map((o) => ({ ...o, data: undefined }))],
+    [savedLineOptions, hier.line],
+  )
+  const setLineField = (k: 'city' | 'company' | 'line', v: string) => setD((s) => ({ ...s, [k]: v, lineId: null }))
+  const pickLine = (l: SavedLine, line: string) => {
+    setD((s) => ({ ...s, lineId: l.id, line, city: l.city, company: l.company }))
+    setCityOff(!cityHint || !sameText(l.city.trim(), cityHint))
+  }
   const vehicleTypeIds = useMemo(
     () =>
       typedVehicleTypes(ds.vehicleTypes, pool, d.manufacturer, d.model, d.bodyType, d.licence),
@@ -225,7 +238,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
               options={LEVELS.map((v) => ({ value: v, label: t(`level.${v}`) }))}
               onChange={(v) => {
                 setLevel(v)
-                if (category?.level !== v) set('categoryId', '')
+                if (category?.level !== v) setD((s) => ({ ...s, categoryId: '', lineId: null }))
               }}
             />
           </Field>
@@ -234,7 +247,7 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
               <Segmented
                 value={d.categoryId}
                 options={categories.filter((c) => c.level === level).map((c) => ({ value: c.id, label: categoryLabel(c, t) }))}
-                onChange={(v) => set('categoryId', v)}
+                onChange={(v) => setD((s) => ({ ...s, categoryId: v, lineId: s.categoryId === v ? s.lineId : null }))}
               />
             </Field>
           )}
@@ -255,18 +268,38 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
           <Field label={t('field.area')}>
             <Autocomplete
               value={cityHint && !cityOff ? '' : d.city}
-              onChange={(v) => set('city', v)}
+              onChange={(v) => setLineField('city', v)}
               options={hier.city}
               extra={newItem(hier.city)}
-              dflt={cityHint ? { text: cityHint, on: !cityOff, setOn: (on) => setCityOff(!on), plain: !!d.id } : null}
+              dflt={
+                cityHint
+                  ? {
+                      text: cityHint,
+                      on: !cityOff,
+                      setOn: (on) => {
+                        setCityOff(!on)
+                        set('lineId', null)
+                      },
+                      plain: !!d.id,
+                    }
+                  : null
+              }
               autoCapitalize="sentences"
             />
           </Field>
           <Field label={t('field.company')}>
-            <Autocomplete value={d.company} onChange={(v) => set('company', v)} options={hier.company} extra={newItem(hier.company)} autoCapitalize="sentences" />
+            <Autocomplete value={d.company} onChange={(v) => setLineField('company', v)} options={hier.company} extra={newItem(hier.company)} autoCapitalize="sentences" />
           </Field>
           <Field label={t('field.line')}>
-            <Autocomplete value={d.line} onChange={(v) => set('line', v)} options={hier.line} extra={newItem(hier.line)} autoCapitalize="sentences" />
+            <Autocomplete<SavedLine | undefined>
+              value={d.line}
+              onChange={(v) => setLineField('line', v)}
+              onPick={(o) => o.data && pickLine(o.data, o.value)}
+              options={lineOptions}
+              extra={newItem(lineOptions)}
+              autoCapitalize="sentences"
+            />
+            {d.lineId && savedLine && <p className="mt-1 text-xs text-teal-700 dark:text-teal-400">{t('form.linkedLine')}</p>}
           </Field>
           <Field label={t('field.number')}>
             <Autocomplete value={d.number} onChange={(v) => set('number', v)} options={hier.number} extra={newItem(hier.number)} />
@@ -387,46 +420,38 @@ export function TripForm({ initial, ds, onClose, onCopy }: Props) {
         </>
       )}
 
-      {(d.mode === 'car' || kmOpen || d.distanceKm != null || defaultKm != null) && (
-        <Field label={t('field.distance')}>
-          <Input
-            type="number"
-            min="0"
-            step="0.1"
-            inputMode="decimal"
-            value={followKm || d.distanceKm == null ? '' : String(d.distanceKm)}
-            onChange={(v) => {
-              set('distanceKm', v === '' ? null : Number(v))
-              setKmFollow(false)
-            }}
-            dflt={
-              defaultKm == null
-                ? null
-                : {
-                    text: d.id ? String(defaultKm) : f.km(defaultKm),
-                    on: kmFollow,
-                    setOn: setKmFollow,
-                    plain: !!d.id,
-                  }
-            }
-          />
-        </Field>
+      {d.mode === 'transit' && !actualOpen && (
+        <button type="button" className={btnGhostCls} onClick={() => setActualOpen(true)}>
+          {t('form.addActual')}
+        </button>
       )}
 
-      {d.mode === 'transit' && (!actualOpen || !(kmOpen || d.distanceKm != null || defaultKm != null)) && (
-        <div className="grid gap-3">
-          {!actualOpen && (
-            <button type="button" className={btnGhostCls} onClick={() => setActualOpen(true)}>
-              {t('form.addActual')}
-            </button>
-          )}
-          {!(kmOpen || d.distanceKm != null || defaultKm != null) && (
-            <button type="button" className={btnGhostCls} onClick={() => setKmOpen(true)}>
-              {t('form.addDistance')}
-            </button>
-          )}
-        </div>
-      )}
+      <Field label={t('field.distance')} group={d.mode === 'transit'}>
+        {d.mode === 'transit' && (
+          <Segmented
+            value={d.kmManual ? 'manual' : 'auto'}
+            options={[
+              { value: 'auto', label: t('form.kmAuto') },
+              { value: 'manual', label: t('form.kmManual') },
+            ]}
+            onChange={(v) => setD((s) => ({ ...s, kmManual: v === 'manual', distanceKm: v === 'manual' && !s.kmManual ? lineKm : s.distanceKm }))}
+          />
+        )}
+        {d.mode === 'transit' && !d.kmManual ? (
+          <p className="mt-2 px-1 text-sm text-slate-600 dark:text-slate-300">{lineKm == null ? '—' : f.km(lineKm)}</p>
+        ) : (
+          <div className={d.mode === 'transit' ? 'mt-2' : ''}>
+            <Input
+              type="number"
+              min="0"
+              step="0.1"
+              inputMode="decimal"
+              value={d.distanceKm == null ? '' : String(d.distanceKm)}
+              onChange={(v) => set('distanceKm', v === '' ? null : Number(v))}
+            />
+          </div>
+        )}
+      </Field>
 
       <fieldset className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
         <legend className="px-1 text-sm font-semibold text-slate-600 dark:text-slate-300">{t('field.vehicle')}</legend>

@@ -1,8 +1,8 @@
 import { normalize } from '../lib/text'
-import { findLine, tripLineIdentity } from '../lib/lines'
-import { linkStops, tidyStops } from '../lib/stops'
+import { lineDistance, tripLine } from '../lib/lines'
+import { linkStops, stopMap, stopText, tidyStops } from '../lib/stops'
 import { missingCategories } from '../lib/categories'
-import type { Category, CustomAirport, Dataset, ExtraField, Flight, Person, Place, SavedLine, StopGroup, SyncRecord, Trip, VehicleType, VehicleUnit } from './types'
+import type { Category, CustomAirport, Dataset, ExtraField, Flight, Person, Place, SavedLine, StopGroup, SyncRecord, TransitTrip, Trip, VehicleType, VehicleUnit } from './types'
 
 /** Last-writer-wins merge by id. On equal timestamps a tombstone wins so deletions are never lost. */
 export function mergeLww<T extends SyncRecord>(a: T[], b: T[]): T[] {
@@ -93,6 +93,22 @@ export interface DedupeResult {
   }
 }
 
+/**
+ * A trip follows its line when that was merged into another, and is linked to the saved line it matches when it has none (or its line is gone).
+ * Trips from 0.31.1 and earlier: a distance equal to the line's becomes automatic, any other is kept as typed.
+ */
+function linkLine(t: TransitTrip, lines: SavedLine[], lineMap: Map<string, string>, groups: Map<string, StopGroup>): TransitTrip {
+  const moved = t.lineId ? lineMap.get(t.lineId) : undefined
+  const at = moved ? { ...t, lineId: moved } : t
+  const line = tripLine(lines, at)
+  let next = (line?.id ?? null) === (t.lineId ?? null) ? t : { ...t, lineId: line?.id ?? null }
+  if (t.kmManual === undefined) {
+    const km = line ? lineDistance(line, stopText(groups, t.from ?? '', t.fromStop), stopText(groups, t.to ?? '', t.toStop)) : null
+    next = t.distanceKm != null && t.distanceKm !== km ? { ...next, kmManual: true } : { ...next, kmManual: false, distanceKm: null }
+  }
+  return next
+}
+
 /** Merges duplicate people, vehicle types, licences, custom airports and saved lines (e.g. created offline on two devices) and relinks trips and flights. */
 export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
   const people = new Map<string, Person>()
@@ -154,6 +170,8 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
     if (next !== f) flights.set(f.id, next)
   }
 
+  const liveLines = [...(ds.lines ?? []).map((l) => lines.get(l.id) ?? l)].filter((l) => !l.deleted)
+  const groups = stopMap(ds.stops ?? [])
   const trips = new Map<string, Trip>()
   for (const t of ds.trips) {
     if (t.deleted) continue
@@ -161,6 +179,7 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
     const unit = t.vehicleUnitId ? unitMap.get(t.vehicleUnitId) : undefined
     if (unit) next = { ...next, vehicleUnitId: unit }
     if (next.mode === 'transit' && categoryMap.has(next.categoryId)) next = relinkCategory(next)
+    if (next.mode === 'transit') next = linkLine(next, liveLines, lineMap, groups)
     if (next.mode === 'car' && next.driverId && personMap.has(next.driverId)) {
       next = { ...next, driverId: personMap.get(next.driverId)! }
     }
@@ -174,9 +193,7 @@ export function dedupe(ds: Dataset, now = Date.now()): DedupeResult {
   const apply = <T extends SyncRecord>(list: T[], ch: Map<string, T>) => list.map((r) => ch.get(r.id) ?? r)
   // City stops without a group are linked, also those of records synced from an older version.
   const mergedLines = apply(ds.lines ?? [], lines)
-  const linked = linkStops({ trips: apply(ds.trips, trips), lines: mergedLines, stops: ds.stops ?? [] }, (t) =>
-    findLine(mergedLines.filter((l) => !l.deleted), tripLineIdentity(t)),
-  )
+  const linked = linkStops({ trips: apply(ds.trips, trips), lines: mergedLines, stops: ds.stops ?? [] }, (t) => tripLine(mergedLines.filter((l) => !l.deleted), t))
   for (const t of linked.trips) trips.set(t.id, t)
   for (const l of linked.lines) lines.set(l.id, l)
   const stops = new Map(linked.stops.map((g) => [g.id, g]))

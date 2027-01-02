@@ -1,7 +1,7 @@
 import { calcDelay, calcDuration, formatDuration, parseDuration } from '../lib/duration'
 import { deriveFlight, resolveTimes } from '../lib/flights'
 import { addressOf, cleanAddress, emptyAddress } from '../lib/address'
-import { isJunction, isTwin, lineHas, lineRoutes, sameText, tripLineIdentity } from '../lib/lines'
+import { isJunction, isTwin, lineHas, lineRoutes, sameText, tripLine, tripLineIdentity } from '../lib/lines'
 import { freeTitle, groupLabel, groupsWithName, nameIn, older, resolveGroup, resolveStop, stopMap, stopText, upgradeStopGroup } from '../lib/stops'
 import { clean, newId, normalize, todayIso } from '../lib/text'
 import { DEFAULT_CATEGORY, missingCategories, upgradeTransit } from '../lib/categories'
@@ -75,6 +75,10 @@ export interface TripDraft {
   /** Extra field values by field id; the form keeps only those of the fields it shows. */
   extras: Record<string, string>
   number: string
+  /** Transit: the saved line picked, or null for one typed (linked on save if it matches a saved line). */
+  lineId: string | null
+  /** Transit: `distanceKm` is typed; otherwise it comes from the line's km posts. */
+  kmManual: boolean
   actualDeparture: string
   actualArrival: string
   actualDurationMin: number | null
@@ -126,6 +130,8 @@ export function emptyDraft(mode: Mode): TripDraft {
     toGroup: noPick(),
     extras: {},
     number: '',
+    lineId: null,
+    kmManual: false,
     actualDeparture: '',
     actualArrival: '',
     actualDurationMin: null,
@@ -196,6 +202,8 @@ export function tripToDraft(trip: Trip, ds: Pick<Dataset, 'vehicleTypes' | 'vehi
     company: trip.company,
     number: trip.number,
     distanceKm: trip.distanceKm,
+    lineId: trip.lineId ?? null,
+    kmManual: trip.kmManual ?? trip.distanceKm != null,
     actualDeparture: trip.actualDeparture,
     actualArrival: trip.actualArrival,
     actualDurationMin: trip.actualDurationMin,
@@ -296,7 +304,7 @@ export async function createStop(city: string, name: string, group: StopPick, d:
 
 export async function saveTrip(draft: TripDraft, d: TripsDb = db): Promise<Trip> {
   const now = Date.now()
-  const trip = await d.transaction('rw', [d.trips, d.vehicleTypes, d.vehicleUnits, d.people, d.stops, d.categories], async () => {
+  const trip = await d.transaction('rw', [d.trips, d.vehicleTypes, d.vehicleUnits, d.people, d.stops, d.categories, d.lines], async () => {
     const transit = draft.mode === 'transit'
     const fromStop = transit ? await resolveStopPick(d, draft.city, draft.from, draft.fromGroup, now) : null
     const toStop = transit ? await resolveStopPick(d, draft.city, draft.to, draft.toGroup, now) : null
@@ -361,7 +369,9 @@ export async function saveTrip(draft: TripDraft, d: TripsDb = db): Promise<Trip>
             fromStop,
             toStop,
             extras: cleanExtras(draft.extras, () => true),
-            distanceKm: draft.distanceKm,
+            lineId: await tripLineId(d, draft),
+            kmManual: draft.kmManual,
+            distanceKm: draft.kmManual ? draft.distanceKm : null,
             actualDeparture: draft.actualDeparture,
             actualArrival: draft.actualArrival,
             actualDurationMin: actualManual ? draft.actualDurationMin : actualComputed,
@@ -747,10 +757,31 @@ function cleanRoute(r: LineRoute): LineRoute {
   }
 }
 
+/** The picked saved line if it's still there, else the one the typed line matches. */
+async function tripLineId(d: TripsDb, draft: TripDraft): Promise<string | null> {
+  const lines = (await d.lines.toArray()).filter((l) => !l.deleted)
+  const id = { ...draft, city: clean(draft.city), company: clean(draft.company), line: clean(draft.line) }
+  return tripLine(lines, id)?.id ?? null
+}
+
+/** Trips on the line (linked, or matching its old identity) take its category, city, company and renamed numbers. */
+async function followLine(d: TripsDb, old: SavedLine | undefined, rec: SavedLine, now: number) {
+  const [was, is] = [old ? lineRoutes(old) : [], lineRoutes(rec)]
+  const renamed = new Map(was.length === is.length ? was.map((r, i) => [r.line.toLowerCase(), is[i].line]) : [])
+  for (const t of await d.trips.toArray()) {
+    if (t.deleted || t.mode !== 'transit') continue
+    const id = tripLineIdentity(t)
+    if (t.lineId ? t.lineId !== rec.id : !(old && !old.deleted && id && lineHas(old, id))) continue
+    const next: TransitTrip = { ...t, lineId: rec.id, categoryId: rec.categoryId, city: rec.city, company: rec.company, line: renamed.get(t.line.toLowerCase()) ?? t.line }
+    if (next.lineId !== t.lineId || next.categoryId !== t.categoryId || next.city !== t.city || next.company !== t.company || next.line !== t.line)
+      await d.trips.put({ ...next, updatedAt: now })
+  }
+}
+
 export async function saveLine(draft: LineDraft, d: TripsDb = db): Promise<SavedLine> {
   const now = Date.now()
   const [first, ...more] = lineRoutes(draft).map(cleanRoute)
-  const rec = await d.transaction('rw', [d.lines, d.stops], async () => {
+  const rec = await d.transaction('rw', [d.lines, d.stops, d.trips], async () => {
   const city = clean(draft.city)
   const stopRefs: Record<string, StopRef> = {}
   {
@@ -778,6 +809,7 @@ export async function saveLine(draft: LineDraft, d: TripsDb = db): Promise<Saved
     createdAt: draft.createdAt ?? now,
     updatedAt: now,
   }
+  await followLine(d, draft.id ? await d.lines.get(draft.id) : undefined, rec, now)
   await d.lines.put(rec)
   return rec
   })
@@ -928,6 +960,7 @@ async function moveToCategory(d: TripsDb, to: string, pick: (x: { categoryId: st
   const lines = live.filter((l) => l.categoryId !== to && pick(l) && (!lineIds || lineIds.has(l.id)))
   // A line that is already in `to` keeps its record and gets the moved line's numbers added after its own.
   const into = new Map(live.filter((l) => l.categoryId === to).map((l) => [lineKey(l), l]))
+  const joinedInto = new Map<string, string>()
   for (const l of lines) {
     const moved = { ...l, categoryId: to, updatedAt: now }
     const k = lineKey(moved)
@@ -939,14 +972,16 @@ async function moveToCategory(d: TripsDb, to: string, pick: (x: { categoryId: st
     }
     const joined = { ...there, more: [...(there.more ?? []), ...lineRoutes(l)], stopRefs: { ...l.stopRefs, ...there.stopRefs }, updatedAt: now }
     into.set(k, joined)
+    joinedInto.set(l.id, there.id)
     await d.lines.put(joined)
     await d.lines.put({ ...l, deleted: true, updatedAt: now })
   }
   for (const t of await d.trips.toArray()) {
     if (t.deleted || t.mode !== 'transit' || !pick(t)) continue
     const id = tripLineIdentity(t)
-    if (lineIds && (!id || !lines.some((l) => lineHas(l, id)))) continue
-    await d.trips.put({ ...t, categoryId: to, updatedAt: now } as TransitTrip)
+    if (lineIds && !(t.lineId ? lines.some((l) => l.id === t.lineId) : id && lines.some((l) => lineHas(l, id)))) continue
+    const lineId = t.lineId ? (joinedInto.get(t.lineId) ?? t.lineId) : t.lineId
+    await d.trips.put({ ...t, categoryId: to, lineId, updatedAt: now } as TransitTrip)
   }
 }
 
